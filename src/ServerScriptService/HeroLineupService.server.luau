@@ -1,0 +1,556 @@
+--!strict
+
+-- Server-authoritative Murim Heroes: roster ownership, 5-slot lineups (4 team presets), levels, gear,
+-- star-ups, shard recruiting and Archive milestones. Publishes the active team's bond-adjusted totals
+-- as Player attributes (see HeroLineupRemotes.Attributes) for battle systems to read.
+--
+-- Gold costs draw first from the Archive Gold reserve, then from story Coins through
+-- ServerStorage.StoryEconomyBridge.SpendCoins. Hero state lives for the session only.
+
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+
+local BondConfig = require(ReplicatedStorage.BondConfig)
+local HeroLineupRemotes = require(ReplicatedStorage.HeroLineupRemotes)
+local HeroRoster = require(ReplicatedStorage.HeroRoster)
+
+type Snapshot = HeroLineupRemotes.Snapshot
+type HeroState = HeroLineupRemotes.HeroView
+
+type PlayerState = {
+	heroes: { [string]: HeroState },
+	shards: { [string]: number },
+	teams: { { string } },
+	activeTeam: number,
+	reserveGold: number,
+	reserveGems: number,
+	archiveClaimed: { boolean },
+}
+
+local Actions = HeroLineupRemotes.Actions
+local Attributes = HeroLineupRemotes.Attributes
+local EMPTY = HeroLineupRemotes.EMPTY_SLOT
+local TEAM_SIZE = HeroRoster.TEAM_SIZE
+local TEAM_COUNT = HeroRoster.TEAM_COUNT
+local ACTION_COOLDOWN = 0.12
+
+local states: { [Player]: PlayerState } = {}
+local lastAction: { [Player]: number } = {}
+local actionRemote: RemoteEvent
+local syncRemote: RemoteEvent
+local spendCoinsFunction: BindableFunction? = nil
+
+local function createRemotes()
+	local folder = ReplicatedStorage:FindFirstChild(HeroLineupRemotes.FOLDER_NAME)
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = HeroLineupRemotes.FOLDER_NAME
+		folder.Parent = ReplicatedStorage
+	end
+	assert(folder, "HeroLineupRemotes folder missing")
+
+	local function ensure(name: string): RemoteEvent
+		local remote = folder:FindFirstChild(name) :: RemoteEvent?
+		if remote then
+			return remote
+		end
+		local created = Instance.new("RemoteEvent")
+		created.Name = name
+		created.Parent = folder
+		return created
+	end
+	actionRemote = ensure(HeroLineupRemotes.ACTION)
+	syncRemote = ensure(HeroLineupRemotes.SYNC)
+end
+
+local function getSpendCoins(): BindableFunction?
+	if spendCoinsFunction then
+		return spendCoinsFunction
+	end
+	local bridge = ServerStorage:WaitForChild("StoryEconomyBridge", 5)
+	local spend = bridge and bridge:WaitForChild("SpendCoins", 5)
+	if spend and spend:IsA("BindableFunction") then
+		spendCoinsFunction = spend
+		return spend
+	end
+	warn("[HeroLineupService] StoryEconomyBridge.SpendCoins missing; only Archive Gold can be spent")
+	return nil
+end
+
+-- Takes Gold from the Archive reserve first, then story Coins. All-or-nothing.
+local function spendGold(player: Player, state: PlayerState, amount: number): boolean
+	if amount <= 0 then
+		return true
+	end
+	local fromReserve = math.min(state.reserveGold, amount)
+	local remainder = amount - fromReserve
+	if remainder > 0 then
+		local spend = getSpendCoins()
+		if not spend then
+			return false
+		end
+		local ok, paid = pcall(function(): boolean
+			return spend:Invoke(player, remainder) == true
+		end)
+		if not ok or not paid then
+			return false
+		end
+	end
+	state.reserveGold -= fromReserve
+	return true
+end
+
+local function createTeam(): { string }
+	local team = {}
+	for slot = 1, TEAM_SIZE do
+		team[slot] = EMPTY
+	end
+	return team
+end
+
+local function createState(): PlayerState
+	local state: PlayerState = {
+		heroes = {},
+		shards = {},
+		teams = {},
+		activeTeam = 1,
+		reserveGold = 0,
+		reserveGems = 0,
+		archiveClaimed = {},
+	}
+	for index = 1, TEAM_COUNT do
+		state.teams[index] = createTeam()
+	end
+	for index = 1, #HeroRoster.ArchiveMilestones do
+		state.archiveClaimed[index] = false
+	end
+	for slot, heroId in HeroRoster.STARTERS do
+		state.heroes[heroId] = { level = 1, stars = 1, gear = HeroRoster.createGear() }
+		if slot <= TEAM_SIZE then
+			state.teams[1][slot] = heroId
+		end
+	end
+	return state
+end
+
+local function heroCP(heroId: string, hero: HeroState): number
+	return HeroRoster.computeCP(HeroRoster.computeStats(heroId, hero.level, hero.stars, hero.gear))
+end
+
+local function countOwned(state: PlayerState): number
+	local count = 0
+	for _ in state.heroes do
+		count += 1
+	end
+	return count
+end
+
+local function buildSnapshot(state: PlayerState): Snapshot
+	local heroes = {}
+	for heroId, hero in state.heroes do
+		heroes[heroId] = { level = hero.level, stars = hero.stars, gear = table.clone(hero.gear) }
+	end
+	local teams = {}
+	for index, team in state.teams do
+		teams[index] = table.clone(team)
+	end
+	return {
+		heroes = heroes,
+		shards = table.clone(state.shards),
+		teams = teams,
+		activeTeam = state.activeTeam,
+		reserveGold = state.reserveGold,
+		reserveGems = state.reserveGems,
+		archiveClaimed = table.clone(state.archiveClaimed),
+	}
+end
+
+local function publishTeam(player: Player, state: PlayerState)
+	local team = state.teams[state.activeTeam]
+	local entries: { BondConfig.LineupEntry } = {}
+	for _, heroId in team do
+		local hero = state.heroes[heroId]
+		if hero then
+			table.insert(entries, { heroId = heroId, level = hero.level, stars = hero.stars, gear = hero.gear })
+		end
+	end
+	local result = BondConfig.computeTeam(entries)
+
+	local lineup = {}
+	for slot, heroId in team do
+		local hero = state.heroes[heroId]
+		local def = HeroRoster.getHero(heroId)
+		local stats = result.heroStats[heroId]
+		if hero and def and stats then
+			table.insert(lineup, {
+				slot = slot,
+				heroId = heroId,
+				name = def.name,
+				faction = def.faction,
+				style = def.style,
+				level = hero.level,
+				stars = hero.stars,
+				ATK = stats.ATK,
+				HP = stats.HP,
+				DEF = stats.DEF,
+				SPD = stats.SPD,
+				CP = HeroRoster.computeCP(stats),
+			})
+		end
+	end
+
+	player:SetAttribute(Attributes.CP, result.cp)
+	player:SetAttribute(Attributes.ATK, result.stats.ATK)
+	player:SetAttribute(Attributes.HP, result.stats.HP)
+	player:SetAttribute(Attributes.DEF, result.stats.DEF)
+	player:SetAttribute(Attributes.SPD, result.stats.SPD)
+	player:SetAttribute(Attributes.LineupJSON, HttpService:JSONEncode(lineup))
+end
+
+local function sync(player: Player, notice: HeroLineupRemotes.Notice?)
+	local state = states[player]
+	if not state then
+		return
+	end
+	publishTeam(player, state)
+	syncRemote:FireClient(player, buildSnapshot(state), notice)
+end
+
+local function reply(player: Player, ok: boolean, text: string)
+	sync(player, { ok = ok, text = text })
+end
+
+local function heroName(heroId: string): string
+	local def = HeroRoster.getHero(heroId)
+	return if def then def.name else heroId
+end
+
+local function pickWeightedHero(filter: (string) -> boolean): string?
+	local total = 0
+	local pool: { { id: string, weight: number } } = {}
+	for _, def in HeroRoster.Heroes do
+		if filter(def.id) then
+			local weight = HeroRoster.Rarities[def.rarity].recruitWeight
+			total += weight
+			table.insert(pool, { id = def.id, weight = weight })
+		end
+	end
+	if total <= 0 then
+		return nil
+	end
+	local roll = math.random() * total
+	for _, entry in pool do
+		roll -= entry.weight
+		if roll <= 0 then
+			return entry.id
+		end
+	end
+	return pool[#pool].id
+end
+
+local function isSlot(value: unknown): boolean
+	return typeof(value) == "number" and value == math.floor(value) and value >= 1 and value <= TEAM_SIZE
+end
+
+-- Actions ---------------------------------------------------------------------------------------
+
+local function setActiveTeam(player: Player, state: PlayerState, index: unknown)
+	if typeof(index) ~= "number" or index ~= math.floor(index) or index < 1 or index > TEAM_COUNT then
+		return
+	end
+	state.activeTeam = index
+	sync(player)
+end
+
+local function deploy(player: Player, state: PlayerState, heroId: unknown, slot: unknown)
+	if typeof(heroId) ~= "string" or not state.heroes[heroId] then
+		return
+	end
+	if slot ~= nil and not isSlot(slot) then
+		return
+	end
+	local team = state.teams[state.activeTeam]
+	local current = table.find(team, heroId)
+	local target = slot :: number?
+	if current then
+		if target and target ~= current then
+			team[current], team[target] = team[target], team[current]
+			sync(player)
+		end
+		return
+	end
+	if not target then
+		target = table.find(team, EMPTY)
+	end
+	if not target then
+		reply(player, false, "Lineup is full. Remove a hero first.")
+		return
+	end
+	team[target] = heroId
+	sync(player)
+end
+
+local function removeSlot(player: Player, state: PlayerState, slot: unknown)
+	if not isSlot(slot) then
+		return
+	end
+	state.teams[state.activeTeam][slot :: number] = EMPTY
+	sync(player)
+end
+
+local function removeAll(player: Player, state: PlayerState)
+	state.teams[state.activeTeam] = createTeam()
+	sync(player)
+end
+
+local function autoDeploy(player: Player, state: PlayerState)
+	local ranked: { { id: string, cp: number } } = {}
+	for heroId, hero in state.heroes do
+		table.insert(ranked, { id = heroId, cp = heroCP(heroId, hero) })
+	end
+	table.sort(ranked, function(a, b)
+		if a.cp == b.cp then
+			return a.id < b.id
+		end
+		return a.cp > b.cp
+	end)
+	local team = createTeam()
+	for slot = 1, math.min(TEAM_SIZE, #ranked) do
+		team[slot] = ranked[slot].id
+	end
+	state.teams[state.activeTeam] = team
+	sync(player)
+end
+
+local function levelUp(player: Player, state: PlayerState, heroId: unknown, amount: unknown)
+	if typeof(heroId) ~= "string" then
+		return
+	end
+	local hero = state.heroes[heroId]
+	if not hero then
+		return
+	end
+	local cap = HeroRoster.getLevelCap(hero.stars)
+	local headroom = cap - hero.level
+	if headroom <= 0 then
+		reply(player, false, `{heroName(heroId)} is at the Lv {cap} cap. Star Up to raise it.`)
+		return
+	end
+	local requested: number
+	if amount == "max" then
+		requested = headroom
+	elseif amount == 1 or amount == 10 then
+		requested = math.min(amount :: number, headroom)
+	else
+		return
+	end
+
+	-- Greedy halving: buy the largest affordable block of levels, then smaller blocks.
+	local startLevel = hero.level
+	local remaining = requested
+	local chunk = remaining
+	while chunk >= 1 and remaining > 0 do
+		chunk = math.min(chunk, remaining)
+		local cost = HeroRoster.getLevelRangeCost(hero.level, chunk)
+		if spendGold(player, state, cost) then
+			hero.level += chunk
+			remaining -= chunk
+		else
+			chunk = math.floor(chunk / 2)
+		end
+	end
+
+	local gained = hero.level - startLevel
+	if gained == 0 then
+		reply(player, false, `Not enough Gold. Next level costs {HeroRoster.getLevelCost(hero.level)} Gold.`)
+	else
+		reply(player, true, `{heroName(heroId)} reached Lv {hero.level} (+{gained}).`)
+	end
+end
+
+local function upgradeGear(player: Player, state: PlayerState, heroId: unknown, gearSlotId: unknown)
+	if typeof(heroId) ~= "string" or typeof(gearSlotId) ~= "string" then
+		return
+	end
+	local hero = state.heroes[heroId]
+	if not hero then
+		return
+	end
+	local slotDef: HeroRoster.GearSlot? = nil
+	for _, candidate in HeroRoster.GearSlots do
+		if candidate.id == gearSlotId then
+			slotDef = candidate
+		end
+	end
+	if not slotDef then
+		return
+	end
+	local gear = hero.gear :: any
+	local current = gear[slotDef.id] :: number
+	local cost = HeroRoster.getGearCost(current)
+	if not cost then
+		reply(player, false, `{slotDef.name} is already at max level.`)
+		return
+	end
+	if not spendGold(player, state, cost) then
+		reply(player, false, `Not enough Gold. {slotDef.name} upgrade costs {cost} Gold.`)
+		return
+	end
+	gear[slotDef.id] = current + 1
+	reply(player, true, `{heroName(heroId)}'s {slotDef.name} is now +{current + 1}.`)
+end
+
+local function starUp(player: Player, state: PlayerState, heroId: unknown)
+	if typeof(heroId) ~= "string" then
+		return
+	end
+	local hero = state.heroes[heroId]
+	if not hero then
+		return
+	end
+	local shardCost, goldCost = HeroRoster.getStarUpCost(hero.stars)
+	if not shardCost or not goldCost then
+		reply(player, false, `{heroName(heroId)} is already at {HeroRoster.MAX_STARS} stars.`)
+		return
+	end
+	local owned = state.shards[heroId] or 0
+	if owned < shardCost then
+		reply(player, false, `Ascending needs {shardCost} shards (you have {owned}).`)
+		return
+	end
+	if not spendGold(player, state, goldCost) then
+		reply(player, false, `Not enough Gold. Ascending costs {goldCost} Gold.`)
+		return
+	end
+	state.shards[heroId] = owned - shardCost
+	hero.stars += 1
+	reply(
+		player,
+		true,
+		`{heroName(heroId)} ascended to {hero.stars} stars. Level cap {HeroRoster.getLevelCap(hero.stars)}.`
+	)
+end
+
+local function unlock(player: Player, state: PlayerState, heroId: unknown)
+	if typeof(heroId) ~= "string" or state.heroes[heroId] then
+		return
+	end
+	local def = HeroRoster.getHero(heroId)
+	if not def then
+		return
+	end
+	local need = HeroRoster.Rarities[def.rarity].unlockShards
+	local owned = state.shards[heroId] or 0
+	if owned < need then
+		reply(player, false, `{def.name} needs {need} shards to unlock (you have {owned}).`)
+		return
+	end
+	state.shards[heroId] = owned - need
+	state.heroes[heroId] = { level = 1, stars = 1, gear = HeroRoster.createGear() }
+	reply(player, true, `{def.name} joined your roster.`)
+end
+
+local function recruit(player: Player, state: PlayerState, currency: unknown)
+	if currency == "gems" then
+		if state.reserveGems < HeroRoster.RECRUIT_GEM_COST then
+			reply(player, false, `Recruiting costs {HeroRoster.RECRUIT_GEM_COST} Jade Gems.`)
+			return
+		end
+		state.reserveGems -= HeroRoster.RECRUIT_GEM_COST
+	elseif currency == "gold" then
+		if not spendGold(player, state, HeroRoster.RECRUIT_GOLD_COST) then
+			reply(player, false, `Recruiting costs {HeroRoster.RECRUIT_GOLD_COST} Gold.`)
+			return
+		end
+	else
+		return
+	end
+	local heroId = pickWeightedHero(function()
+		return true
+	end) :: string
+	state.shards[heroId] = (state.shards[heroId] or 0) + HeroRoster.RECRUIT_SHARDS
+	reply(player, true, `Recruited {HeroRoster.RECRUIT_SHARDS} shards of {heroName(heroId)}.`)
+end
+
+local function claimArchive(player: Player, state: PlayerState)
+	local owned = countOwned(state)
+	for index, milestone in HeroRoster.ArchiveMilestones do
+		if not state.archiveClaimed[index] and owned >= milestone.owned then
+			state.archiveClaimed[index] = true
+			state.reserveGold += milestone.gold
+			state.reserveGems += milestone.gems
+			local shardHero = pickWeightedHero(function(heroId)
+				return state.heroes[heroId] == nil
+			end) or pickWeightedHero(function()
+				return true
+			end) :: string
+			state.shards[shardHero] = (state.shards[shardHero] or 0) + milestone.shards
+			reply(
+				player,
+				true,
+				`Archive {milestone.owned}/16 chest: +{milestone.gold} Gold, +{milestone.gems} Jade Gems, +{milestone.shards} {heroName(
+					shardHero
+				)} shards.`
+			)
+			return
+		end
+	end
+	reply(player, false, "No Archive reward ready. Collect more heroes.")
+end
+
+local handlers: { [string]: (Player, PlayerState, ...any) -> () } = {
+	[Actions.SetActiveTeam] = setActiveTeam,
+	[Actions.Deploy] = deploy,
+	[Actions.RemoveSlot] = removeSlot,
+	[Actions.RemoveAll] = removeAll,
+	[Actions.Auto] = autoDeploy,
+	[Actions.Level] = levelUp,
+	[Actions.Gear] = upgradeGear,
+	[Actions.StarUp] = starUp,
+	[Actions.Unlock] = unlock,
+	[Actions.Recruit] = recruit,
+	[Actions.ClaimArchive] = claimArchive,
+	[Actions.Sync] = function(player: Player)
+		sync(player)
+	end,
+}
+
+local function onAction(player: Player, action: unknown, ...: unknown)
+	local state = states[player]
+	if not state or typeof(action) ~= "string" then
+		return
+	end
+	local handler = handlers[action]
+	if not handler then
+		return
+	end
+	local now = os.clock()
+	if now - (lastAction[player] or 0) < ACTION_COOLDOWN then
+		return
+	end
+	lastAction[player] = now
+	handler(player, state, ...)
+end
+
+local function onPlayerAdded(player: Player)
+	if states[player] then
+		return
+	end
+	states[player] = createState()
+	sync(player)
+end
+
+local function onPlayerRemoving(player: Player)
+	states[player] = nil
+	lastAction[player] = nil
+end
+
+createRemotes()
+actionRemote.OnServerEvent:Connect(onAction)
+Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(onPlayerRemoving)
+for _, player in Players:GetPlayers() do
+	task.spawn(onPlayerAdded, player)
+end
