@@ -9,6 +9,7 @@ local Characters = require(ReplicatedStorage.Shared.Characters)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Gear = require(ReplicatedStorage.Shared.Gear)
 local Realms = require(ReplicatedStorage.Shared.Realms)
+local SectConfig = require(ReplicatedStorage.Shared.SectConfig)
 local StoryActs = require(ReplicatedStorage.Shared.StoryActs)
 local Summons = require(ReplicatedStorage.Shared.Summons)
 
@@ -33,6 +34,7 @@ export type Profile = {
 	gear: Gear.GearLevels,
 	tutorialDone: boolean,
 	lastSeen: number,
+	sect: SectConfig.Sect,
 }
 
 local ProfileSchema = {
@@ -62,6 +64,7 @@ function ProfileSchema.createDefault(): Profile
 		gear = Gear.createDefaultLevels(),
 		tutorialDone = false,
 		lastSeen = 0,
+		sect = SectConfig.createDefault(),
 	}
 end
 
@@ -181,7 +184,10 @@ function ProfileSchema.migrate(raw: unknown): (Profile, boolean)
 		gear = readGear(data.gear),
 		tutorialDone = readBoolean(data.tutorialDone, false),
 		lastSeen = readInteger(data.lastSeen, 0, 0, math.huge),
+		sect = SectConfig.createDefault(),
 	}
+	-- Optional key added without a version bump; missing or invalid data falls back to an empty sect.
+	profile.sect = SectConfig.sanitize(data.sect, profile.characters, profile.realm)
 
 	return profile, storedVersion <= ProfileSchema.VERSION
 end
