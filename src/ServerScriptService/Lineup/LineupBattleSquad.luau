@@ -45,12 +45,21 @@ local WEAPONS: { [string]: string } = {
 	Chain = "fists",
 }
 
+-- Keyed by the part of HeroRoster `roles` after "/" (e.g. "Palm / Support"); anything else is a striker.
+-- Only true supports heal in the arena, so damage mages like "Sword / Mage" stay strikers.
 local ROLES: { [string]: string } = {
-	Bastion = "guardian",
-	Swift = "striker",
-	Command = "striker",
-	Arcane = "support",
+	Support = "support",
+	Vanguard = "guardian",
+	Archer = "ranged",
 }
+
+local function battleRole(hero: HeroRoster.Hero): string
+	if hero.visual.weapon == "Needles" then
+		return "ranged"
+	end
+	local kind = string.match(hero.roles, "/%s*(%a+)%s*$")
+	return if kind then ROLES[kind] or "striker" else "striker"
+end
 
 local function scaled(value: number, factor: number): number
 	return math.max(1, math.floor(value * factor))
@@ -69,7 +78,7 @@ function LineupBattleSquad.build(heroIds: { string }, heroStats: { [string]: Her
 				name = hero.name,
 				faction = FACTION_PALETTE[hero.faction] or "jade",
 				weapon = WEAPONS[hero.visual.weapon] or "sword",
-				role = if hero.visual.weapon == "Needles" then "ranged" else ROLES[hero.style] or "striker",
+				role = battleRole(hero),
 				hp = scaled(stats.HP, scale.HP),
 				atk = scaled(stats.ATK, scale.ATK),
 				def = scaled(stats.DEF, scale.DEF),
