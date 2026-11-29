@@ -16,6 +16,8 @@ local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 local HeroUpgradeConfig = require(ReplicatedStorage.HeroUpgradeConfig)
 local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
 
+local GearPanel = require(script.Parent.GearPanel)
+
 type Hero = HeroRoster.Hero
 type Snapshot = HeroLineupRemotes.Snapshot
 type Notice = HeroLineupRemotes.Notice
@@ -1705,17 +1707,29 @@ local function renderGearTab(content: Frame, hero: Hero, state: HeroLineupRemote
 			TextColor3 = C.GoldPale,
 		})
 		label(content, `{slot.name}  +{level} / {HeroRoster.MAX_GEAR_LEVEL}`, {
-			Position = UDim2.fromOffset(62, y + 2),
-			Size = UDim2.fromOffset(200, 22),
+			Position = UDim2.fromOffset(62, y),
+			Size = UDim2.fromOffset(140, 18),
 			Font = SANS_BOLD,
 			TextSize = 14,
 		})
 		label(content, `{BondConfig.describeBonus(slot.bonus)} per level`, {
-			Position = UDim2.fromOffset(62, y + 24),
-			Size = UDim2.fromOffset(200, 18),
-			TextSize = 12,
+			Position = UDim2.fromOffset(62, y + 18),
+			Size = UDim2.fromOffset(140, 16),
+			TextSize = 11,
 			TextColor3 = C.InkSoft,
 		})
+		label(content, GearPanel.getEquippedName(hero.id, slot.id), {
+			Position = UDim2.fromOffset(62, y + 34),
+			Size = UDim2.fromOffset(140, 16),
+			TextSize = 11,
+			TextColor3 = C.Maroon,
+			TextWrapped = false,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		button(content, "Armory", C.Lacquer, UDim2.fromOffset(62, 38), UDim2.fromOffset(204, y + 5), function()
+			GearPanel.open(hero.id, slot.id)
+		end).TextSize =
+			12
 		button(
 			content,
 			if cost then `Upgrade {formatNumber(cost)}` else "MAX",
@@ -2385,6 +2399,12 @@ syncRemote.OnClientEvent:Connect(function(nextSnapshot: Snapshot, notice: Notice
 	render()
 	if notice and isOpen then
 		showNotice(notice)
+	end
+end)
+
+GearPanel.onChanged(function()
+	if isOpen and view == "detail" and detailTab == "Gear" then
+		render()
 	end
 end)
 

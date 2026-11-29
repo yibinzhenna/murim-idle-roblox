@@ -20,6 +20,7 @@ local HeroLineupRemotes = require(ReplicatedStorage.HeroLineupRemotes)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
 local HeroUpgradeConfig = require(ReplicatedStorage.HeroUpgradeConfig)
 
+local GearService = require(ServerScriptService.Gear.GearService)
 local LineupBattleSquad = require(ServerScriptService.Lineup.LineupBattleSquad)
 local LineupSaveData = require(ServerScriptService.Lineup.LineupSaveData)
 local PlayerData = require(ServerScriptService.Persistence.PlayerData)
@@ -304,6 +305,7 @@ local function publishTeam(player: Player, state: PlayerState)
 		end
 	end
 	local result = BondConfig.computeTeam(entries)
+	GearService.applyToTeam(player, result)
 
 	local lineup = {}
 	for slot, heroId in team do
@@ -734,6 +736,12 @@ PlayerData.registerSection(SAVE_SECTION, function(player: Player, profile: Playe
 end)
 createRemotes()
 createBridge()
+GearService.bindHeroes(function(player: Player, heroId: string): boolean
+	local state = states[player]
+	return state ~= nil and state.heroes[heroId] ~= nil
+end, function(player: Player)
+	sync(player)
+end)
 actionRemote.OnServerEvent:Connect(onAction)
 Players.PlayerAdded:Connect(onPlayerAdded)
 Players.PlayerRemoving:Connect(onPlayerRemoving)
