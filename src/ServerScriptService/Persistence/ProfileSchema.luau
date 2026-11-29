@@ -13,6 +13,7 @@ local GearConfig = require(ReplicatedStorage.GearConfig)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local SectConfig = require(ReplicatedStorage.Shared.SectConfig)
 local StoryActs = require(ReplicatedStorage.Shared.StoryActs)
+local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
 local SummoningConfig = require(ReplicatedStorage.Shared.SummoningConfig)
 local Summons = require(ReplicatedStorage.Shared.Summons)
 
@@ -44,6 +45,7 @@ export type Profile = {
 	summoning: SummoningConfig.Summoning,
 	heroes: LineupSaveData.SaveData?,
 	heroGear: GearConfig.Armory,
+	storyline: StorylineConfig.Progress,
 }
 
 local ProfileSchema = {
@@ -77,6 +79,7 @@ function ProfileSchema.createDefault(): Profile
 		alchemy = AlchemyConfig.createDefault(),
 		summoning = SummoningConfig.createDefault(),
 		heroGear = GearConfig.createDefault(),
+		storyline = StorylineConfig.createDefault(),
 	}
 end
 
@@ -202,6 +205,8 @@ function ProfileSchema.migrate(raw: unknown): (Profile, boolean)
 		summoning = SummoningConfig.sanitize(data.summoning, os.time()),
 		-- Optional hero gear key; missing data starts an empty armory.
 		heroGear = GearConfig.sanitize(data.heroGear),
+		-- Optional key added without a version bump; missing data starts Act I from stage 1.
+		storyline = StorylineConfig.sanitize(data.storyline),
 	}
 	-- Optional key added without a version bump; missing or invalid data falls back to an empty sect.
 	profile.sect = SectConfig.sanitize(data.sect, profile.characters, profile.realm)
