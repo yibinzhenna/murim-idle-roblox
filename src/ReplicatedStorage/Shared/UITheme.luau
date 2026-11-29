@@ -24,6 +24,15 @@ local UITheme = {
 		Serif = Enum.Font.Garamond,
 	},
 
+	-- Single-glyph seals for each rarity tier, stamped on summon reveals and manual cards.
+	RarityMarks = {
+		common = "凡",
+		rare = "珍",
+		epic = "玄",
+		legendary = "皇",
+		heavenly = "天",
+	} :: { [string]: string },
+
 	Sizes = {
 		TitleText = 24,
 		BodyText = 16,
