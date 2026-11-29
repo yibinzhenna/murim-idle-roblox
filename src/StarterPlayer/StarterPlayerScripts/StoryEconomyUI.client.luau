@@ -6,7 +6,6 @@ local TweenService = game:GetService("TweenService")
 
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Gear = require(ReplicatedStorage.Shared.Gear)
-local StoryActs = require(ReplicatedStorage.Shared.StoryActs)
 local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
@@ -33,20 +32,16 @@ local Palette = {
 local Fonts = {
 	Title = UITheme.Fonts.Title,
 	Body = UITheme.Fonts.Body,
-	Prose = Enum.Font.Garamond,
 }
 
-local ROMAN = { "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X" }
 local EASE = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local PANEL_SIZE = Vector2.new(640, 480)
-local PANEL_POSITION = UDim2.new(0, 20, 1, -80)
+local PANEL_POSITION = UDim2.fromScale(0.5, 0.5)
 
 type PageName = string
 
 local snapshot: Snapshot? = nil
 local activePage: PageName? = nil
-local selectedActNumber = 1
-local selectedEpisodeId: string? = nil
 local selectedCharacterId = Gear.Characters[1].id
 local useScroll = false
 local toastToken = 0
@@ -223,63 +218,33 @@ screenGui.DisplayOrder = 5
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
 
--- Toggle bar (bottom-left) --------------------------------------------------------
+-- Gear / Shop toggles (bottom-right, beside Codex) --------------------------------
 
-local bar = frame(screenGui, UDim2.fromOffset(0, 48), UDim2.new(0, 20, 1, -20), Palette.Lacquer)
+local bar = frame(screenGui, UDim2.fromOffset(132, 44), UDim2.new(1, -168, 1, -24), UITheme.Colors.Lacquer)
 bar.Name = "ToggleBar"
-bar.AnchorPoint = Vector2.new(0, 1)
-bar.AutomaticSize = Enum.AutomaticSize.X
-bar.BackgroundTransparency = 0.05
-corner(bar, 8)
-stroke(bar, Palette.GoldDim, 0.35)
-local barPadding = Instance.new("UIPadding")
-barPadding.PaddingLeft = UDim.new(0, 8)
-barPadding.PaddingRight = UDim.new(0, 12)
-barPadding.Parent = bar
-listLayout(bar, Enum.FillDirection.Horizontal, 6)
+bar.AnchorPoint = Vector2.new(1, 1)
+corner(bar, 6)
+stroke(bar, UITheme.Colors.GoldMuted, 0.35)
+pad(bar, 6)
+listLayout(bar, Enum.FillDirection.Horizontal, 8)
 
 local tabButtons: { [PageName]: TextButton } = {}
 local setPage: (page: PageName?) -> ()
 
-for index, page in { "Story", "Gear", "Shop" } do
-	local tab = button(bar, page, UDim2.fromOffset(78, 32), "ghost", function()
+for index, page in { "Gear", "Shop" } do
+	local tab = button(bar, page, UDim2.fromOffset(56, 32), "ghost", function()
 		setPage(if activePage == page then nil else page)
 	end)
 	tab.LayoutOrder = index
 	tabButtons[page] = tab
 end
 
-local divider = frame(bar, UDim2.fromOffset(1, 26), nil, Palette.GoldDim)
-divider.BackgroundTransparency = 0.5
-divider.LayoutOrder = 10
-
-local function currencyChip(order: number, dotColor: Color3, caption: string): TextLabel
-	local chip = frame(bar, UDim2.fromOffset(112, 32))
-	chip.LayoutOrder = order
-	local dot = frame(chip, UDim2.fromOffset(10, 10), UDim2.new(0, 6, 0.5, -5), dotColor)
-	corner(dot, 5)
-	label(chip, caption, UDim2.fromOffset(40, 32), {
-		position = UDim2.fromOffset(22, 0),
-		color = Palette.PaperDim,
-		textSize = 12,
-	})
-	return label(chip, "—", UDim2.fromOffset(52, 32), {
-		position = UDim2.fromOffset(60, 0),
-		font = Fonts.Title,
-		textSize = 15,
-		xAlign = Enum.TextXAlignment.Right,
-	})
-end
-
-local coinsValue = currencyChip(11, Palette.Gold, "Coins")
-local gemsValue = currencyChip(12, Palette.Jade, "Gems")
-
 -- Panel ---------------------------------------------------------------------------
 
 local panel = Instance.new("CanvasGroup")
 panel.Name = "Panel"
 panel.Size = UDim2.fromOffset(PANEL_SIZE.X, PANEL_SIZE.Y)
-panel.AnchorPoint = Vector2.new(0, 1)
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = PANEL_POSITION
 panel.BackgroundColor3 = Palette.Lacquer
 panel.BorderSizePixel = 0
@@ -312,7 +277,6 @@ closeButton.TextSize = 20
 local body = frame(panel, UDim2.new(1, 0, 1, -64), UDim2.fromOffset(0, 64))
 
 local pages: { [PageName]: Frame } = {
-	Story = frame(body, UDim2.fromScale(1, 1)),
 	Gear = frame(body, UDim2.fromScale(1, 1)),
 	Shop = frame(body, UDim2.fromScale(1, 1)),
 }
@@ -372,218 +336,6 @@ local function showNotice(notice: Notice)
 			end
 		end)
 	end)
-end
-
--- Story page --------------------------------------------------------------------
-
-local storyPage = pages.Story
-local actTabs = frame(storyPage, UDim2.new(1, 0, 0, 32))
-listLayout(actTabs, Enum.FillDirection.Horizontal, 8)
-local episodeList = Instance.new("ScrollingFrame")
-episodeList.Size = UDim2.new(0, 232, 1, -44)
-episodeList.Position = UDim2.fromOffset(0, 44)
-episodeList.BackgroundTransparency = 1
-episodeList.BorderSizePixel = 0
-episodeList.ScrollBarThickness = 3
-episodeList.ScrollBarImageColor3 = Palette.GoldDim
-episodeList.AutomaticCanvasSize = Enum.AutomaticSize.Y
-episodeList.CanvasSize = UDim2.fromOffset(0, 0)
-episodeList.Parent = storyPage
-
-local detail = frame(storyPage, UDim2.new(1, -244, 1, -44), UDim2.fromOffset(244, 44), Palette.LacquerRaised)
-corner(detail, 8)
-stroke(detail, Palette.GoldDim, 0.6)
-pad(detail, 14)
-local detailContent = frame(detail, UDim2.new(1, 0, 1, -44))
-local detailLayout = listLayout(detailContent, Enum.FillDirection.Vertical, 6)
-detailLayout.VerticalAlignment = Enum.VerticalAlignment.Top
-local battleButton = button(detail, "Battle", UDim2.new(1, 0, 0, 36), "primary", function()
-	if selectedEpisodeId then
-		fire(StoryEconomyNet.ClearEpisode, selectedEpisodeId)
-	end
-end)
-battleButton.AnchorPoint = Vector2.new(0, 1)
-battleButton.Position = UDim2.fromScale(0, 1)
-
-local function defaultEpisodeFor(actNumber: number, cleared: { [string]: number }): string?
-	local act = StoryActs.getAct(actNumber)
-	if not act then
-		return nil
-	end
-	local fallback = act.episodes[1].id
-	for _, episode in act.episodes do
-		if StoryActs.isUnlocked(cleared, episode.id) then
-			fallback = episode.id
-			if (cleared[episode.id] or 0) == 0 then
-				return episode.id
-			end
-		end
-	end
-	return fallback
-end
-
-local function renderStory()
-	local state = snapshot
-	if not state then
-		return
-	end
-	local cleared = state.clearedEpisodes
-
-	clearChildren(actTabs)
-	for _, act in StoryActs.Acts do
-		local isSelected = act.actNumber == selectedActNumber
-		local suffix = if state.clearedActs[act.id] then " · Cleared" else ""
-		local tab = button(
-			actTabs,
-			`Act {ROMAN[act.actNumber] or act.actNumber} · {act.title}{suffix}`,
-			UDim2.fromOffset(290, 32),
-			if isSelected then "primary" else "ghost",
-			function()
-				selectedActNumber = act.actNumber
-				selectedEpisodeId = defaultEpisodeFor(act.actNumber, cleared)
-				renderStory()
-			end
-		)
-		tab.LayoutOrder = act.actNumber
-		tab.TextSize = 13
-	end
-
-	local act = StoryActs.getAct(selectedActNumber)
-	if not act then
-		return
-	end
-	local selectedEpisode = if selectedEpisodeId then StoryActs.getEpisode(selectedEpisodeId) else nil
-	if not selectedEpisode or selectedEpisode.actNumber ~= selectedActNumber then
-		selectedEpisodeId = defaultEpisodeFor(selectedActNumber, cleared)
-		selectedEpisode = if selectedEpisodeId then StoryActs.getEpisode(selectedEpisodeId) else nil
-	end
-
-	clearChildren(episodeList)
-	local listLayoutInstance = episodeList:FindFirstChildOfClass("UIListLayout")
-	if not listLayoutInstance then
-		local l = listLayout(episodeList, Enum.FillDirection.Vertical, 6)
-		l.VerticalAlignment = Enum.VerticalAlignment.Top
-	end
-
-	for _, episode in act.episodes do
-		local unlocked = StoryActs.isUnlocked(cleared, episode.id)
-		local clears = cleared[episode.id] or 0
-		local isSelected = selectedEpisode ~= nil and selectedEpisode.id == episode.id
-
-		local row = Instance.new("TextButton")
-		row.Size = UDim2.new(1, -6, 0, 54)
-		row.LayoutOrder = episode.episodeNumber
-		row.Text = ""
-		row.AutoButtonColor = false
-		row.BorderSizePixel = 0
-		row.BackgroundColor3 = if isSelected then Palette.LacquerHover else Palette.LacquerRaised
-		row.Parent = episodeList
-		corner(row, 6)
-		stroke(row, if isSelected then Palette.Gold else Palette.GoldDim, if isSelected then 0.2 else 0.75)
-
-		local indicatorColor = if clears > 0
-			then Palette.Jade
-			elseif unlocked then Palette.Gold
-			else Palette.LacquerHover
-		frame(row, UDim2.new(0, 3, 1, -16), UDim2.fromOffset(8, 8), indicatorColor)
-
-		label(row, `{episode.episodeNumber}. {episode.title}`, UDim2.new(1, -24, 0, 22), {
-			position = UDim2.fromOffset(18, 7),
-			font = Fonts.Title,
-			textSize = 13,
-			color = if unlocked then Palette.Paper else Palette.PaperDim,
-		})
-		local status = if clears > 0 then `Cleared ×{clears}` elseif unlocked then "Available" else "Sealed"
-		label(row, `{status}  ·  Power {episode.recommendedPower}`, UDim2.new(1, -24, 0, 18), {
-			position = UDim2.fromOffset(18, 29),
-			textSize = 12,
-			color = if clears > 0 then Palette.Jade elseif unlocked then Palette.Gold else Palette.PaperDim,
-		})
-
-		row.MouseEnter:Connect(function()
-			if not isSelected then
-				tween(row, { BackgroundColor3 = Palette.LacquerHover })
-			end
-		end)
-		row.MouseLeave:Connect(function()
-			if not isSelected then
-				tween(row, { BackgroundColor3 = Palette.LacquerRaised })
-			end
-		end)
-		row.Activated:Connect(function()
-			selectedEpisodeId = episode.id
-			renderStory()
-		end)
-	end
-
-	clearChildren(detailContent)
-	if not selectedEpisode then
-		return
-	end
-	local episode = selectedEpisode
-	local unlocked = StoryActs.isUnlocked(cleared, episode.id)
-	local clears = cleared[episode.id] or 0
-
-	label(
-		detailContent,
-		`ACT {ROMAN[episode.actNumber] or episode.actNumber}  ·  EPISODE {episode.episodeNumber}`,
-		UDim2.new(1, 0, 0, 14),
-		{ textSize = 11, color = Palette.GoldDim, font = Fonts.Title, order = 1 }
-	)
-	label(detailContent, episode.title, UDim2.fromScale(1, 0), {
-		autoY = true,
-		font = Fonts.Title,
-		textSize = 19,
-		color = Palette.Gold,
-		order = 2,
-	})
-	label(detailContent, episode.synopsis, UDim2.fromScale(1, 0), {
-		autoY = true,
-		textSize = 13,
-		color = Palette.PaperDim,
-		order = 3,
-	})
-	local rule = frame(detailContent, UDim2.new(1, 0, 0, 1), nil, Palette.GoldDim)
-	rule.BackgroundTransparency = 0.65
-	rule.LayoutOrder = 4
-
-	local vignette = if unlocked
-		then table.concat(episode.vignette, "\n")
-		else "The path ahead is veiled in mist. Clear the previous episode to continue the tale."
-	label(detailContent, vignette, UDim2.fromScale(1, 0), {
-		autoY = true,
-		font = Fonts.Prose,
-		textSize = 17,
-		color = Palette.Paper,
-		yAlign = Enum.TextYAlignment.Top,
-		order = 5,
-	})
-
-	local meetsPower = state.powerRating >= episode.recommendedPower
-	label(
-		detailContent,
-		`Recommended Power {episode.recommendedPower}  ·  Yours {state.powerRating}`,
-		UDim2.new(1, 0, 0, 18),
-		{ textSize = 13, color = if meetsPower then Palette.Jade else Palette.Cinnabar, order = 6 }
-	)
-	local rewardText = if clears == 0
-		then `First clear: {formatNumber(episode.firstClearCoins)} Coins · {episode.firstClearGems} Gems`
-		else `Replay: {formatNumber(episode.repeatCoins)} Coins`
-	label(detailContent, rewardText, UDim2.new(1, 0, 0, 18), { textSize = 13, color = Palette.Gold, order = 7 })
-
-	local battleStroke = battleButton:FindFirstChildOfClass("UIStroke")
-	if battleStroke then
-		if not unlocked then
-			battleButton.Text = "Sealed"
-			styleButton(battleButton, battleStroke, "disabled")
-		elseif clears > 0 then
-			battleButton.Text = "Battle Again"
-			styleButton(battleButton, battleStroke, "ghost")
-		else
-			battleButton.Text = "Battle"
-			styleButton(battleButton, battleStroke, "primary")
-		end
-	end
 end
 
 -- Gear page ---------------------------------------------------------------------
@@ -788,7 +540,6 @@ end
 -- Page switching ------------------------------------------------------------------
 
 local PAGE_HEADERS: { [PageName]: { string } } = {
-	Story = { "Chronicle of the Jianghu", "Clear episodes in order to unseal the next chapter." },
 	Gear = { "Forge & Refine", "Spend Coins to strengthen each disciple's equipment." },
 	Shop = { "Pavilion of Treasures", "Spend Gems on Coins, Spirit Stones, and Refinement Scrolls." },
 }
@@ -803,9 +554,7 @@ local function renderActive()
 		end
 	end
 
-	if activePage == "Story" then
-		renderStory()
-	elseif activePage == "Gear" then
+	if activePage == "Gear" then
 		renderGear()
 	elseif activePage == "Shop" then
 		renderShop()
@@ -849,8 +598,6 @@ end
 
 local function onSync(newSnapshot: Snapshot)
 	snapshot = newSnapshot
-	coinsValue.Text = formatNumber(newSnapshot.coins)
-	gemsValue.Text = formatNumber(newSnapshot.gems)
 	renderActive()
 end
 

@@ -5,6 +5,7 @@
 	Renders server battle events from BattleRemotes; owns no game state of its own.
 ]]
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
@@ -73,7 +74,7 @@ local BOLD_FONT = Enum.Font.GothamBold
 local BODY_FONT = Enum.Font.Gotham
 
 local REF_HEIGHT = 720
-local MIN_WIDTH = 960
+local MIN_WIDTH = 1280
 
 -- Instance helpers ----------------------------------------------------------------------------------
 
@@ -166,7 +167,15 @@ end
 
 player:SetAttribute("MurimArenaActive", true)
 
-for _, coreType in { Enum.CoreGuiType.Backpack, Enum.CoreGuiType.Health, Enum.CoreGuiType.EmotesMenu } do
+for _, coreType in
+	{
+		Enum.CoreGuiType.PlayerList,
+		Enum.CoreGuiType.Chat,
+		Enum.CoreGuiType.Backpack,
+		Enum.CoreGuiType.Health,
+		Enum.CoreGuiType.EmotesMenu,
+	}
+do
 	pcall(function()
 		StarterGui:SetCoreGuiEnabled(coreType, false)
 	end)
@@ -562,9 +571,19 @@ end
 
 -- Top HUD -------------------------------------------------------------------------------------------
 
-local playerBadge = frame(root, UDim2.fromOffset(280, 92), UDim2.fromOffset(14, 12))
+local BADGE_MIN_X = 140
+local playerBadge = frame(root, UDim2.fromOffset(280, 92), UDim2.fromOffset(BADGE_MIN_X, 12))
 playerBadge.Name = "PlayerBadge"
 playerBadge.ZIndex = 30
+
+-- Keep the badge right of Roblox's top-left menu buttons (TopbarInset is in screen pixels).
+local function placeBadge()
+	local insetRight = GuiService.TopbarInset.Min.X / rootScale.Scale
+	playerBadge.Position = UDim2.fromOffset(math.max(BADGE_MIN_X, insetRight + 12), 12)
+end
+placeBadge()
+rootScale:GetPropertyChangedSignal("Scale"):Connect(placeBadge)
+GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(placeBadge)
 
 local avatarRing = frame(playerBadge, UDim2.fromOffset(64, 64), UDim2.new(), C.Espresso, 31)
 round(avatarRing)
@@ -1140,9 +1159,9 @@ end
 
 dialogueButton.Activated:Connect(advanceDialogue)
 
--- Skip / speed controls (bottom-left, above the story-economy bar) ---------------------------------
+-- Skip / speed controls (bottom-left strip below the field, beside Summon) ------------------------
 
-local controls = frame(root, UDim2.fromOffset(150, 30), UDim2.new(0, 16, 1, -80))
+local controls = frame(root, UDim2.fromOffset(150, 30), UDim2.new(0, 104, 1, -58))
 controls.AnchorPoint = Vector2.new(0, 1)
 controls.ZIndex = 45
 make("UIListLayout", {
@@ -1227,7 +1246,8 @@ end
 local summonButton: TextButton = make("TextButton", {
 	Name = "Summon",
 	Size = UDim2.fromOffset(76, 96),
-	Position = UDim2.new(0, 16, 0.52, -48),
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.new(0, 16, 1, -12),
 	BackgroundTransparency = 1,
 	Text = "",
 	ZIndex = 45,
@@ -1254,11 +1274,6 @@ local summonPlate = frame(summonButton, UDim2.fromOffset(76, 20), UDim2.fromOffs
 round(summonPlate)
 stroke(summonPlate, C.Trim, 1.5)
 label(summonPlate, "Summon", UDim2.fromScale(1, 1), UDim2.new(), 13, C.Cream, BOLD_FONT, 49)
-local summonBadge = frame(summonButton, UDim2.fromOffset(22, 22), UDim2.fromOffset(60, -6), C.HpEnemy, 50)
-round(summonBadge)
-stroke(summonBadge, C.Cream, 2)
-local summonBadgeText = label(summonBadge, "0", UDim2.fromScale(1, 1), UDim2.new(), 12, C.Cream, BOLD_FONT, 51)
-summonBadge.Visible = false
 
 -- Story stage selector ------------------------------------------------------------------------------
 
@@ -1436,9 +1451,6 @@ local function onSync(payload: BattleRemotes.SyncPayload)
 	challengeStroke.Color = if ready then C.Coin else C.Trim
 	challengeStroke.Thickness = if ready then 3 else 2
 
-	summonBadge.Visible = payload.scrolls > 0
-	summonBadgeText.Text = if payload.scrolls > 99 then "99+" else tostring(payload.scrolls)
-
 	if modalShade.Visible then
 		refreshStageList()
 	end
@@ -1602,26 +1614,23 @@ battleNav.Activated:Connect(function()
 	modalShade.Visible = false
 	setPanel("Battle")
 end)
-heroesNav.Activated:Connect(function()
+local function togglePanel(name: string)
 	modalShade.Visible = false
-	setPanel("Heroes")
+	setPanel(if player:GetAttribute("ActivePanel") == name then "Battle" else name)
+end
+
+heroesNav.Activated:Connect(function()
+	togglePanel("Heroes")
 end)
 storyNav.Activated:Connect(openStages)
 
 summonButton.Activated:Connect(function()
-	local module = script.Parent and script.Parent:FindFirstChild("SummonUI")
-	if module and module:IsA("ModuleScript") then
-		local ok, summonUI = pcall(require, module)
-		if ok and type(summonUI) == "table" and type((summonUI :: any).ToggleSummonUI) == "function" then
-			(summonUI :: any).ToggleSummonUI()
-		end
-	end
-	setPanel("Summon")
+	togglePanel("SummoningHall")
 end)
 
 player:GetAttributeChangedSignal("ActivePanel"):Connect(function()
 	local panel = player:GetAttribute("ActivePanel")
-	highlightNav(if type(panel) == "string" then panel else "Battle")
+	highlightNav(if type(panel) == "string" and navButtons[panel] then panel else "Battle")
 end)
 highlightNav("Battle")
 

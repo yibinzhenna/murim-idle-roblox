@@ -2,7 +2,7 @@
 
 -- Summoning Hall: parchment-and-lacquer screen for 1x / 10x hero summons, the pity thread and results.
 -- Display only: every summon is a SummoningAction request; SummoningSync / SummoningResult are the truth.
--- Opens when LocalPlayer.ActivePanel == "SummoningHall" or from the Summoning Hall button.
+-- Opens when LocalPlayer.ActivePanel == "SummoningHall" (the Summon button in MurimArenaUI).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -191,40 +191,6 @@ local screenGui = new("ScreenGui", {
 	DisplayOrder = 7,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
-
-local toggle = new("TextButton", {
-	Name = "SummoningHallButton",
-	AnchorPoint = Vector2.new(0, 0.5),
-	Position = UDim2.new(0, 16, 0.52, 76),
-	Size = UDim2.fromOffset(150, 40),
-	BackgroundColor3 = C.Lacquer,
-	AutoButtonColor = true,
-	Text = "",
-}, screenGui)
-corner(toggle, 6)
-border(toggle, C.Gold, 1.5)
-local toggleSeal = frame(toggle, {
-	AnchorPoint = Vector2.new(0, 0.5),
-	Position = UDim2.new(0, 7, 0.5, 0),
-	Size = UDim2.fromOffset(26, 26),
-	BackgroundColor3 = C.Seal,
-})
-corner(toggleSeal, 4)
-border(toggleSeal, C.Gold, 1)
-label(toggleSeal, "召", {
-	TextXAlignment = Enum.TextXAlignment.Center,
-	TextColor3 = C.Cream,
-	Font = SERIF_BOLD,
-	TextSize = 16,
-})
-local toggleLabel = label(toggle, "Summoning Hall", {
-	Position = UDim2.fromOffset(40, 0),
-	Size = UDim2.new(1, -44, 1, 0),
-	Font = SERIF_BOLD,
-	TextSize = 15,
-	TextColor3 = C.GoldPale,
-})
-outline(toggleLabel, 1)
 
 local panel = new("CanvasGroup", {
 	Name = "Panel",
@@ -1105,15 +1071,6 @@ end)
 
 closeButton.Activated:Connect(function()
 	setOpen(false)
-end)
-
-toggle.Activated:Connect(function()
-	if isOpen then
-		setOpen(false)
-	else
-		player:SetAttribute(ACTIVE_PANEL, PANEL_NAME)
-		setOpen(true)
-	end
 end)
 
 player:GetAttributeChangedSignal(ACTIVE_PANEL):Connect(function()
