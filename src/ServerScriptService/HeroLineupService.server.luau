@@ -6,6 +6,7 @@
 --
 -- Gold costs draw first from the Archive Gold reserve, then from story Coins through
 -- ServerStorage.StoryEconomyBridge.SpendCoins. Hero state lives for the session only.
+-- Summoned heroes arrive through ServerStorage.HeroLineupBridge.GrantSummons (see createBridge).
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -35,6 +36,8 @@ local EMPTY = HeroLineupRemotes.EMPTY_SLOT
 local TEAM_SIZE = HeroRoster.TEAM_SIZE
 local TEAM_COUNT = HeroRoster.TEAM_COUNT
 local ACTION_COOLDOWN = 0.12
+local MAX_GRANTS_PER_CALL = 10
+local MAX_SHARDS_PER_GRANT = 1000
 
 local states: { [Player]: PlayerState } = {}
 local lastAction: { [Player]: number } = {}
@@ -63,6 +66,74 @@ local function createRemotes()
 	end
 	actionRemote = ensure(HeroLineupRemotes.ACTION)
 	syncRemote = ensure(HeroLineupRemotes.SYNC)
+end
+
+export type SummonGrant = { heroId: string, isNew: boolean, shardsGained: number, shardsOwned: number, stars: number }
+
+local sync: (Player, HeroLineupRemotes.Notice?) -> ()
+
+-- Server-only: GrantSummons:Invoke(player, { { heroId: string, shards: number } }) -> { SummonGrant }?
+-- Unowned heroes join the roster; owned heroes gain `shards`. All-or-nothing: nil if anything is invalid.
+local function onGrantSummons(player: Player, requests: unknown): { SummonGrant }?
+	local state = states[player]
+	if not state or typeof(requests) ~= "table" then
+		return nil
+	end
+	local list = requests :: { any }
+	if #list == 0 or #list > MAX_GRANTS_PER_CALL then
+		return nil
+	end
+	for _, request in list do
+		if typeof(request) ~= "table" or not HeroRoster.isHero(request.heroId) then
+			return nil
+		end
+		local shards = request.shards
+		if
+			typeof(shards) ~= "number"
+			or shards ~= math.floor(shards)
+			or shards < 0
+			or shards > MAX_SHARDS_PER_GRANT
+		then
+			return nil
+		end
+	end
+	local grants: { SummonGrant } = {}
+	for _, request in list do
+		local heroId = request.heroId :: string
+		local isNew = state.heroes[heroId] == nil
+		if isNew then
+			state.heroes[heroId] = { level = 1, stars = 1, gear = HeroRoster.createGear() }
+		else
+			state.shards[heroId] = (state.shards[heroId] or 0) + request.shards
+		end
+		table.insert(grants, {
+			heroId = heroId,
+			isNew = isNew,
+			shardsGained = if isNew then 0 else request.shards,
+			shardsOwned = state.shards[heroId] or 0,
+			stars = state.heroes[heroId].stars,
+		})
+	end
+	sync(player)
+	return grants
+end
+
+local function createBridge()
+	local bridge = ServerStorage:FindFirstChild("HeroLineupBridge")
+	if not bridge then
+		bridge = Instance.new("Folder")
+		bridge.Name = "HeroLineupBridge"
+		bridge.Parent = ServerStorage
+	end
+	assert(bridge, "HeroLineupBridge folder missing")
+	local grant = bridge:FindFirstChild("GrantSummons") :: BindableFunction?
+	if not grant then
+		local created = Instance.new("BindableFunction")
+		created.Name = "GrantSummons"
+		created.Parent = bridge
+		grant = created
+	end
+	(grant :: BindableFunction).OnInvoke = onGrantSummons
 end
 
 local function getSpendCoins(): BindableFunction?
@@ -209,7 +280,7 @@ local function publishTeam(player: Player, state: PlayerState)
 	player:SetAttribute(Attributes.LineupJSON, HttpService:JSONEncode(lineup))
 end
 
-local function sync(player: Player, notice: HeroLineupRemotes.Notice?)
+sync = function(player: Player, notice: HeroLineupRemotes.Notice?)
 	local state = states[player]
 	if not state then
 		return
@@ -548,6 +619,7 @@ local function onPlayerRemoving(player: Player)
 end
 
 createRemotes()
+createBridge()
 actionRemote.OnServerEvent:Connect(onAction)
 Players.PlayerAdded:Connect(onPlayerAdded)
 Players.PlayerRemoving:Connect(onPlayerRemoving)

@@ -12,6 +12,7 @@ local Gear = require(ReplicatedStorage.Shared.Gear)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local SectConfig = require(ReplicatedStorage.Shared.SectConfig)
 local StoryActs = require(ReplicatedStorage.Shared.StoryActs)
+local SummoningConfig = require(ReplicatedStorage.Shared.SummoningConfig)
 local Summons = require(ReplicatedStorage.Shared.Summons)
 
 export type StoryProgress = {
@@ -37,6 +38,7 @@ export type Profile = {
 	lastSeen: number,
 	sect: SectConfig.Sect,
 	alchemy: AlchemyConfig.Alchemy,
+	summoning: SummoningConfig.Summoning,
 }
 
 local ProfileSchema = {
@@ -68,6 +70,7 @@ function ProfileSchema.createDefault(): Profile
 		lastSeen = 0,
 		sect = SectConfig.createDefault(),
 		alchemy = AlchemyConfig.createDefault(),
+		summoning = SummoningConfig.createDefault(),
 	}
 end
 
@@ -189,6 +192,8 @@ function ProfileSchema.migrate(raw: unknown): (Profile, boolean)
 		lastSeen = readInteger(data.lastSeen, 0, 0, math.huge),
 		sect = SectConfig.createDefault(),
 		alchemy = AlchemyConfig.sanitize(data.alchemy, os.time()),
+		-- Optional key added without a version bump; missing data gets the starter Edict grant.
+		summoning = SummoningConfig.sanitize(data.summoning, os.time()),
 	}
 	-- Optional key added without a version bump; missing or invalid data falls back to an empty sect.
 	profile.sect = SectConfig.sanitize(data.sect, profile.characters, profile.realm)
