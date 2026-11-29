@@ -1,12 +1,14 @@
 --!strict
 
 -- Storyline acts with VS intro dialogue. Act I "Mountain Gate": stages 1-10 across 2 episodes.
--- Act II "Shadow Bamboo Valley": stages 11-15, unlocked once Act I is cleared. Stage indexes are global so
+-- Act II "Shadow Bamboo Valley": stages 11-15, unlocked once Act I is cleared. Act III "Tang Clan Citadel": stages
+-- 16-20 (data in StorylineActIII), unlocked once Act II is cleared. Stage indexes are global so
 -- progress stays a single `highestStage`. Pure data + helpers shared by StorylineService (authoritative) and StorylineUI (display only).
 -- Saved as the optional profile key `storyline` (see `sanitize`).
 
 local BattleConfig = require(script.Parent.Parent.BattleConfig)
 local EconomyConfig = require(script.Parent.Parent.EconomyConfig)
+local StorylineActIII = require(script.Parent.StorylineActIII)
 
 export type Side = "ally" | "enemy" | "narrator"
 
@@ -86,6 +88,7 @@ local StorylineConfig = {}
 StorylineConfig.Acts = {
 	{ number = 1, numeral = "I", title = "Mountain Gate", glyph = "山門", firstStage = 1, lastStage = 10 },
 	{ number = 2, numeral = "II", title = "Shadow Bamboo Valley", glyph = "竹影", firstStage = 11, lastStage = 15 },
+	StorylineActIII.act,
 } :: { Act }
 
 -- Ally speakers reuse the uploaded starter sprites.
@@ -157,6 +160,9 @@ StorylineConfig.Episodes = {
 		},
 	},
 } :: { Episode }
+for _, episode in StorylineActIII.episodes do
+	table.insert(StorylineConfig.Episodes, episode)
+end
 
 local function boss(
 	id: string,
@@ -543,6 +549,10 @@ local SPECS: { StageSpec } = {
 		spiritIron = true,
 	},
 }
+
+for _, spec in StorylineActIII.specs do
+	table.insert(SPECS, spec)
+end
 
 local actByNumber: { [number]: Act } = {}
 local actByStage: { [number]: Act } = {}

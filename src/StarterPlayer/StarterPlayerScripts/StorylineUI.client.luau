@@ -1,6 +1,6 @@
 --!strict
 
--- Storyline stage-select scroll (Act I / Act II tabs) and scene flow.
+-- Storyline stage-select scroll (one tab per act) and scene flow.
 -- Display only: challenges are StorylineAction requests; StorylineSync / StorylineResult are the truth.
 -- Opens when LocalPlayer.ActivePanel == "Storyline" (the Mountain Gate button in MurimArenaUI's stage modal).
 
@@ -252,6 +252,7 @@ for _, act in StorylineConfig.Acts do
 		LayoutOrder = act.number,
 		Font = SANS_BOLD,
 		TextSize = 13,
+		TextWrapped = true,
 		Text = `Act {act.numeral} · {act.title}`,
 		AutoButtonColor = false,
 	}, tabBar)

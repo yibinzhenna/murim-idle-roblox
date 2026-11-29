@@ -1,11 +1,11 @@
 --!strict
 
--- Server-authoritative Storyline (Act I: Mountain Gate, Act II: Shadow Bamboo Valley). Stage battles
--- are resolved here with the BattleConfig combat rules, using the arena squad (Player attributes `MurimLineup` and
+-- Server-authoritative Storyline (Act I: Mountain Gate, Act II: Shadow Bamboo Valley, Act III: Tang Clan Citadel).
+-- Stage battles are resolved here with the BattleConfig combat rules, using the arena squad (Player attributes `MurimLineup` and
 -- `BattleSquadLevel`, both written by the server). First clears grant Recruitment Edicts through
 -- ServerStorage.SummoningBridge.GrantEdicts and hero shards through HeroLineupBridge.GrantSummons;
--- Act II first clears pay Coins/Gems through StoryEconomyBridge and Spirit Iron through GearService.
--- Act II stages are rejected until every Act I stage is cleared (StorylineConfig.isActUnlocked).
+-- Act II/III first clears pay Coins/Gems through StoryEconomyBridge and Spirit Iron through GearService.
+-- Each act's stages are rejected until every stage of the previous act is cleared (StorylineConfig.isActUnlocked).
 -- Progress saves as the optional profile key `storyline` (highest stage cleared + episodes seen).
 
 local HttpService = game:GetService("HttpService")
