@@ -9,6 +9,17 @@ export type RarityTier = {
 	titlePrefix: string,
 }
 
+export type SummonPull = {
+	kind: string,
+	id: string,
+}
+
+export type SummonResult = {
+	pulls: { SummonPull },
+	highestRarity: string,
+	isTutorial: boolean,
+}
+
 export type Manual = {
 	id: string,
 	name: string,
@@ -23,6 +34,7 @@ local Summons = {
 	MULTI_COUNT = 10,
 	STARTER_GRANT = 100,
 	BREAKTHROUGH_REWARD = 25,
+	TUTORIAL_REGULAR_PULLS = 7,
 }
 
 Summons.RarityTiers = {
@@ -169,6 +181,15 @@ function Summons.getRarityTier(rarityId: string): RarityTier?
 		end
 	end
 	return nil
+end
+
+function Summons.getRarityRank(rarityId: string): number
+	for index, tier in Summons.RarityTiers do
+		if tier.id == rarityId then
+			return index
+		end
+	end
+	return 0
 end
 
 function Summons.getManual(manualId: string): Manual?
