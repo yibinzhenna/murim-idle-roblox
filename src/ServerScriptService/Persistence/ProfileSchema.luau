@@ -1,0 +1,204 @@
+--!strict
+
+-- Versioned, DataStore-serializable player profile. Every read from storage goes through
+-- `ProfileSchema.migrate`, which fills missing keys with defaults and drops invalid values.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Characters = require(ReplicatedStorage.Shared.Characters)
+local Economy = require(ReplicatedStorage.Shared.Economy)
+local Gear = require(ReplicatedStorage.Shared.Gear)
+local Realms = require(ReplicatedStorage.Shared.Realms)
+local StoryActs = require(ReplicatedStorage.Shared.StoryActs)
+local Summons = require(ReplicatedStorage.Shared.Summons)
+
+export type StoryProgress = {
+	prologueDone: boolean,
+	clearedEpisodes: { [string]: number },
+	clearedActs: { [string]: boolean },
+}
+
+export type Profile = {
+	version: number,
+	qi: number,
+	realm: number,
+	coins: number,
+	gems: number,
+	spiritStones: number,
+	spiritStonesPurchased: number,
+	refinementScrolls: number,
+	manuals: { [string]: number },
+	characters: { [string]: number },
+	story: StoryProgress,
+	gear: Gear.GearLevels,
+	tutorialDone: boolean,
+	lastSeen: number,
+}
+
+local ProfileSchema = {
+	VERSION = 1,
+}
+
+local MAX_AMOUNT = 1e15
+local MAX_COUNT = 1e6
+
+function ProfileSchema.createDefault(): Profile
+	return {
+		version = ProfileSchema.VERSION,
+		qi = 0,
+		realm = 1,
+		coins = Economy.STARTING_COINS,
+		gems = Economy.STARTING_GEMS,
+		spiritStones = Summons.STARTER_GRANT,
+		spiritStonesPurchased = 0,
+		refinementScrolls = 0,
+		manuals = {},
+		characters = {},
+		story = {
+			prologueDone = false,
+			clearedEpisodes = {},
+			clearedActs = {},
+		},
+		gear = Gear.createDefaultLevels(),
+		tutorialDone = false,
+		lastSeen = 0,
+	}
+end
+
+local function isFiniteNumber(value: any): boolean
+	return typeof(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+local function readNumber(value: any, fallback: number, minValue: number, maxValue: number): number
+	if not isFiniteNumber(value) then
+		return fallback
+	end
+	return math.clamp(value, minValue, maxValue)
+end
+
+local function readInteger(value: any, fallback: number, minValue: number, maxValue: number): number
+	return math.floor(readNumber(value, fallback, minValue, maxValue))
+end
+
+local function readBoolean(value: any, fallback: boolean): boolean
+	if typeof(value) == "boolean" then
+		return value
+	end
+	return fallback
+end
+
+local function readCounts(value: any, isKnown: (string) -> boolean): { [string]: number }
+	local counts: { [string]: number } = {}
+	if typeof(value) ~= "table" then
+		return counts
+	end
+	for key, count in value do
+		if typeof(key) == "string" and isKnown(key) then
+			local amount = readInteger(count, 0, 0, MAX_COUNT)
+			if amount > 0 then
+				counts[key] = amount
+			end
+		end
+	end
+	return counts
+end
+
+local function readClearedActs(value: any): { [string]: boolean }
+	local acts: { [string]: boolean } = {}
+	if typeof(value) ~= "table" then
+		return acts
+	end
+	for key, cleared in value do
+		if typeof(key) == "string" and cleared == true then
+			local actNumber = tonumber(string.match(key, "^act(%d+)$"))
+			if actNumber and StoryActs.getAct(actNumber) then
+				acts[key] = true
+			end
+		end
+	end
+	return acts
+end
+
+local function readGear(value: any): Gear.GearLevels
+	local levels = Gear.createDefaultLevels()
+	if typeof(value) ~= "table" then
+		return levels
+	end
+	for characterId, slotLevels in levels do
+		local stored = value[characterId]
+		if typeof(stored) == "table" then
+			for slotId in slotLevels do
+				slotLevels[slotId] = readInteger(stored[slotId], 0, 0, Gear.MAX_LEVEL)
+			end
+		end
+	end
+	return levels
+end
+
+local function isKnownManual(manualId: string): boolean
+	return Summons.getManual(manualId) ~= nil
+end
+
+local function isKnownCharacter(characterId: string): boolean
+	return Characters.get(characterId) ~= nil
+end
+
+local function isKnownEpisode(episodeId: string): boolean
+	return StoryActs.getEpisode(episodeId) ~= nil
+end
+
+-- Returns a sanitized profile at the current VERSION, plus whether this server may write it back.
+-- Data written by a newer schema version is loaded read-only so an older server never downgrades it.
+function ProfileSchema.migrate(raw: unknown): (Profile, boolean)
+	local defaults = ProfileSchema.createDefault()
+	if typeof(raw) ~= "table" then
+		return defaults, true
+	end
+
+	local data = raw :: any
+	local storedVersion = readInteger(data.version, 0, 0, math.huge)
+	local story = if typeof(data.story) == "table" then data.story else {}
+
+	-- Version 0 -> 1: first versioned schema; every key is read with a default below.
+	-- Future migrations go here as `if storedVersion < N then ... end` before sanitizing.
+
+	local profile: Profile = {
+		version = ProfileSchema.VERSION,
+		qi = readNumber(data.qi, defaults.qi, 0, MAX_AMOUNT),
+		realm = readInteger(data.realm, defaults.realm, 1, #Realms),
+		coins = readInteger(data.coins, defaults.coins, 0, MAX_AMOUNT),
+		gems = readInteger(data.gems, defaults.gems, 0, MAX_AMOUNT),
+		spiritStones = readInteger(data.spiritStones, defaults.spiritStones, 0, MAX_AMOUNT),
+		spiritStonesPurchased = readInteger(data.spiritStonesPurchased, 0, 0, MAX_AMOUNT),
+		refinementScrolls = readInteger(data.refinementScrolls, 0, 0, MAX_COUNT),
+		manuals = readCounts(data.manuals, isKnownManual),
+		characters = readCounts(data.characters, isKnownCharacter),
+		story = {
+			prologueDone = readBoolean(story.prologueDone, false),
+			clearedEpisodes = readCounts(story.clearedEpisodes, isKnownEpisode),
+			clearedActs = readClearedActs(story.clearedActs),
+		},
+		gear = readGear(data.gear),
+		tutorialDone = readBoolean(data.tutorialDone, false),
+		lastSeen = readInteger(data.lastSeen, 0, 0, math.huge),
+	}
+
+	return profile, storedVersion <= ProfileSchema.VERSION
+end
+
+local function deepCopy(value: any): any
+	if typeof(value) ~= "table" then
+		return value
+	end
+	local copy = {}
+	for key, child in value do
+		copy[key] = deepCopy(child)
+	end
+	return copy
+end
+
+function ProfileSchema.clone(profile: Profile): Profile
+	return deepCopy(profile) :: Profile
+end
+
+return ProfileSchema

@@ -1,0 +1,289 @@
+--!strict
+
+-- Aggregates per-player persistent state across server services.
+--
+-- Services:
+--   1. `PlayerData.registerSection(name, writer)` once at startup; `writer` copies the service's live
+--      state into the profile and must no-op when it has no state for the player.
+--   2. `PlayerData.waitForProfile(player)` on join (yields); apply the returned profile. nil = player left.
+--   3. `PlayerData.releaseSection(player, name)` in PlayerRemoving *before* clearing their state.
+--
+-- PlayerData loads on join (applying offline gains), autosaves, saves once on leave after every section
+-- has released (or after a short timeout), and flushes everything on BindToClose.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local OfflineGains = require(script.Parent.OfflineGains)
+local ProfileSchema = require(script.Parent.ProfileSchema)
+local ProfileStore = require(script.Parent.ProfileStore)
+
+export type Profile = ProfileSchema.Profile
+export type SectionWriter = (player: Player, profile: Profile) -> ()
+
+type Session = {
+	userId: number,
+	profile: Profile,
+	loaded: boolean,
+	canSave: boolean,
+	leaving: boolean,
+	finished: boolean,
+	saving: boolean,
+	saveQueued: boolean,
+	released: { [string]: boolean },
+	loadedEvent: BindableEvent,
+}
+
+local AUTOSAVE_INTERVAL = 60
+local RELEASE_TIMEOUT = 5
+local SUMMARY_DELAY = 3
+local SHUTDOWN_TIMEOUT = 25
+
+local REMOTES_FOLDER_NAME = "PersistenceRemotes"
+local OFFLINE_SUMMARY_REMOTE_NAME = "OfflineSummary"
+
+local PlayerData = {}
+
+local sessions: { [Player]: Session } = {}
+local writers: { [string]: SectionWriter } = {}
+local activeSaves = 0
+local offlineSummaryRemote: RemoteEvent
+
+local function exportSection(name: string, writer: SectionWriter, player: Player, profile: Profile)
+	local ok, err = pcall(function(): string?
+		writer(player, profile)
+		return nil
+	end)
+	if not ok then
+		warn(`[PlayerData] section '{name}' failed to export for {player.UserId}: {err}`)
+	end
+end
+
+local function runWriters(player: Player, session: Session, skipReleased: boolean)
+	for name, writer in writers do
+		if not (skipReleased and session.released[name]) then
+			exportSection(name, writer, player, session.profile)
+		end
+	end
+end
+
+-- Saves are serialized per session so an older snapshot never lands after a newer one.
+local function saveSession(session: Session)
+	if not session.loaded or not session.canSave then
+		return
+	end
+	if session.saving then
+		session.saveQueued = true
+		return
+	end
+	session.saving = true
+	activeSaves += 1
+	repeat
+		session.saveQueued = false
+		local snapshot = ProfileSchema.clone(session.profile)
+		snapshot.version = ProfileSchema.VERSION
+		snapshot.lastSeen = os.time()
+		if not ProfileStore.save(session.userId, snapshot) then
+			warn(`[PlayerData] save failed for {session.userId}; will retry on next autosave/leave`)
+		end
+	until not session.saveQueued
+	activeSaves -= 1
+	session.saving = false
+end
+
+local function finishSession(player: Player, session: Session)
+	if session.finished then
+		return
+	end
+	session.finished = true
+	runWriters(player, session, true)
+	if sessions[player] == session then
+		sessions[player] = nil
+	end
+	saveSession(session)
+end
+
+local function tryFinishSession(player: Player)
+	local session = sessions[player]
+	if not session or not session.leaving or not session.loaded then
+		return
+	end
+	for name in writers do
+		if not session.released[name] then
+			return
+		end
+	end
+	finishSession(player, session)
+end
+
+local function loadSession(player: Player, session: Session)
+	local ok, raw = ProfileStore.load(session.userId)
+	local summary: OfflineGains.Summary? = nil
+
+	if ok then
+		local profile, writable = ProfileSchema.migrate(raw)
+		local qiGained, elapsed = OfflineGains.compute(profile, os.time())
+		profile.qi += qiGained
+		summary = OfflineGains.buildSummary(qiGained, elapsed)
+		session.profile = profile
+		session.canSave = writable
+		if not writable then
+			warn(`[PlayerData] profile for {session.userId} is from a newer version; saving disabled`)
+		end
+	else
+		warn(`[PlayerData] could not load profile for {session.userId}; this session will not be saved`)
+	end
+
+	session.loaded = true
+
+	-- Lock-lite: a player who left mid-load never had live state, so leave their stored data untouched.
+	if session.leaving or player.Parent == nil then
+		session.leaving = true
+		session.finished = true
+		if sessions[player] == session then
+			sessions[player] = nil
+		end
+	end
+	session.loadedEvent:Fire()
+
+	if summary and not session.finished then
+		local message = summary
+		task.delay(SUMMARY_DELAY, function()
+			if sessions[player] == session and not session.leaving then
+				offlineSummaryRemote:FireClient(player, message)
+			end
+		end)
+	end
+end
+
+local function getOrStartSession(player: Player): Session
+	local existing = sessions[player]
+	if existing then
+		return existing
+	end
+	local session: Session = {
+		userId = player.UserId,
+		profile = ProfileSchema.createDefault(),
+		loaded = false,
+		canSave = false,
+		leaving = false,
+		finished = false,
+		saving = false,
+		saveQueued = false,
+		released = {},
+		loadedEvent = Instance.new("BindableEvent"),
+	}
+	sessions[player] = session
+	task.spawn(loadSession, player, session)
+	return session
+end
+
+function PlayerData.registerSection(name: string, writer: SectionWriter)
+	assert(writers[name] == nil, `PlayerData section '{name}' registered twice`)
+	writers[name] = writer
+end
+
+-- Yields until the player's profile is loaded. Returns nil if the player left meanwhile.
+-- If loading failed, returns defaults and the session is never saved (stored data stays intact).
+function PlayerData.waitForProfile(player: Player): Profile?
+	if player.Parent == nil then
+		return nil
+	end
+	local session = getOrStartSession(player)
+	if not session.loaded then
+		session.loadedEvent.Event:Wait()
+	end
+	if session.leaving or session.finished then
+		return nil
+	end
+	return session.profile
+end
+
+function PlayerData.releaseSection(player: Player, name: string)
+	local session = sessions[player]
+	if not session or session.finished then
+		return
+	end
+	if session.loaded then
+		local writer = writers[name]
+		if writer then
+			exportSection(name, writer, player, session.profile)
+		end
+	end
+	session.released[name] = true
+	tryFinishSession(player)
+end
+
+local function onPlayerRemoving(player: Player)
+	local session = sessions[player]
+	if not session then
+		return
+	end
+	session.leaving = true
+	tryFinishSession(player)
+	task.delay(RELEASE_TIMEOUT, function()
+		if session.loaded and not session.finished then
+			finishSession(player, session)
+		end
+	end)
+end
+
+local function autosaveLoop()
+	while true do
+		task.wait(AUTOSAVE_INTERVAL)
+		for player, session in sessions do
+			if session.loaded and session.canSave and not session.leaving and player.Parent ~= nil then
+				runWriters(player, session, false)
+				task.spawn(saveSession, session)
+			end
+		end
+	end
+end
+
+local function onClose()
+	for player, session in sessions do
+		if session.loaded and not session.finished then
+			session.leaving = true
+			task.spawn(finishSession, player, session)
+		end
+	end
+	local deadline = os.clock() + SHUTDOWN_TIMEOUT
+	while activeSaves > 0 and os.clock() < deadline do
+		task.wait(0.1)
+	end
+end
+
+local function createRemotes()
+	local folder = ReplicatedStorage:FindFirstChild(REMOTES_FOLDER_NAME)
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = REMOTES_FOLDER_NAME
+		folder.Parent = ReplicatedStorage
+	end
+	assert(folder, "PersistenceRemotes folder missing")
+
+	-- Server -> client only ({ title, text }); the server never listens on it.
+	local remote = folder:FindFirstChild(OFFLINE_SUMMARY_REMOTE_NAME) :: RemoteEvent?
+	if not remote then
+		local created = Instance.new("RemoteEvent")
+		created.Name = OFFLINE_SUMMARY_REMOTE_NAME
+		created.Parent = folder
+		remote = created
+	end
+	offlineSummaryRemote = remote :: RemoteEvent
+end
+
+local function initialize()
+	createRemotes()
+	Players.PlayerAdded:Connect(getOrStartSession)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, player in Players:GetPlayers() do
+		getOrStartSession(player)
+	end
+	game:BindToClose(onClose)
+	task.spawn(autosaveLoop)
+end
+
+initialize()
+
+return PlayerData

@@ -8,6 +8,8 @@ local Realms = require(ReplicatedStorage.Shared.Realms)
 local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
 local Summons = require(ReplicatedStorage.Shared.Summons)
 
+local PlayerData = require(script.Parent.Persistence.PlayerData)
+
 type Realm = typeof(Realms[1])
 
 type PlayerState = {
@@ -109,6 +111,31 @@ local function calculateQiMultiplier(state: PlayerState): number
 	return bestManualMultiplier * Characters.calculateQiBonus(state.ownedCharacters)
 end
 
+local function applyProfile(state: PlayerState, profile: PlayerData.Profile)
+	state.qi = profile.qi
+	state.realmIndex = profile.realm
+	state.spiritStones = profile.spiritStones
+	state.ownedSummons = table.clone(profile.manuals)
+	state.ownedCharacters = table.clone(profile.characters)
+	state.prologueCompleted = profile.story.prologueDone
+	state.tutorialSummonClaimed = profile.tutorialDone
+	state.qiMultiplier = calculateQiMultiplier(state)
+end
+
+local function writeProfile(player: Player, profile: PlayerData.Profile)
+	local state = playerStates[player]
+	if not state then
+		return
+	end
+	profile.qi = state.qi
+	profile.realm = state.realmIndex
+	profile.spiritStones = state.spiritStones
+	profile.manuals = table.clone(state.ownedSummons)
+	profile.characters = table.clone(state.ownedCharacters)
+	profile.story.prologueDone = state.prologueCompleted
+	profile.tutorialDone = state.tutorialSummonClaimed
+end
+
 local function sendStateSync(player: Player, state: PlayerState)
 	local currentRealm = getCurrentRealm(state)
 	local nextRealm = getNextRealm(state)
@@ -135,13 +162,19 @@ local function sendStateSync(player: Player, state: PlayerState)
 end
 
 local function onPlayerAdded(player: Player)
+	local profile = PlayerData.waitForProfile(player)
+	if not profile then
+		return
+	end
 	local state = initializePlayerState(player)
+	applyProfile(state, profile)
 	playerStates[player] = state
 	task.wait(0.1)
 	sendStateSync(player, state)
 end
 
 local function onPlayerRemoving(player: Player)
+	PlayerData.releaseSection(player, "cultivation")
 	playerStates[player] = nil
 end
 
@@ -362,12 +395,13 @@ end
 
 local function initialize()
 	createRemotes()
+	PlayerData.registerSection("cultivation", writeProfile)
 
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 
 	for _, player in Players:GetPlayers() do
-		onPlayerAdded(player)
+		task.spawn(onPlayerAdded, player)
 	end
 
 	getRemote(RemotesModule.ToggleMeditate).OnServerEvent:Connect(onToggleMeditate)
