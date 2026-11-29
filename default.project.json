@@ -31,6 +31,15 @@
       },
       "HeroSpriteAssets": {
         "$path": "src/ReplicatedStorage/HeroSpriteAssets.luau"
+      },
+      "GearConfig": {
+        "$path": "src/ReplicatedStorage/GearConfig.luau"
+      },
+      "GearRemotes": {
+        "$path": "src/ReplicatedStorage/GearRemotes.luau"
+      },
+      "EconomyConfig": {
+        "$path": "src/ReplicatedStorage/EconomyConfig.luau"
       }
     },
 

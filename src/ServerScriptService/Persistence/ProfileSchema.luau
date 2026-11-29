@@ -9,6 +9,7 @@ local AlchemyConfig = require(ReplicatedStorage.Shared.AlchemyConfig)
 local Characters = require(ReplicatedStorage.Shared.Characters)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Gear = require(ReplicatedStorage.Shared.Gear)
+local GearConfig = require(ReplicatedStorage.GearConfig)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local SectConfig = require(ReplicatedStorage.Shared.SectConfig)
 local StoryActs = require(ReplicatedStorage.Shared.StoryActs)
@@ -42,6 +43,7 @@ export type Profile = {
 	alchemy: AlchemyConfig.Alchemy,
 	summoning: SummoningConfig.Summoning,
 	heroes: LineupSaveData.SaveData?,
+	heroGear: GearConfig.Armory,
 }
 
 local ProfileSchema = {
@@ -74,6 +76,7 @@ function ProfileSchema.createDefault(): Profile
 		sect = SectConfig.createDefault(),
 		alchemy = AlchemyConfig.createDefault(),
 		summoning = SummoningConfig.createDefault(),
+		heroGear = GearConfig.createDefault(),
 	}
 end
 
@@ -197,6 +200,8 @@ function ProfileSchema.migrate(raw: unknown): (Profile, boolean)
 		alchemy = AlchemyConfig.sanitize(data.alchemy, os.time()),
 		-- Optional key added without a version bump; missing data gets the starter Edict grant.
 		summoning = SummoningConfig.sanitize(data.summoning, os.time()),
+		-- Optional hero gear key; missing data starts an empty armory.
+		heroGear = GearConfig.sanitize(data.heroGear),
 	}
 	-- Optional key added without a version bump; missing or invalid data falls back to an empty sect.
 	profile.sect = SectConfig.sanitize(data.sect, profile.characters, profile.realm)

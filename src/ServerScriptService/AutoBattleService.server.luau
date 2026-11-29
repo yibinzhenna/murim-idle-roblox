@@ -23,6 +23,8 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
 
+local GearService = require(ServerScriptService.Gear.GearService)
+
 type Unit = BattleConfig.Unit
 type UnitTemplate = BattleConfig.UnitTemplate
 type Battle = BattleConfig.Battle
@@ -388,6 +390,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 			rewards = applyIdleRewards(state, stage, wave)
 		end
 		levelUp = grantXp(state, (rewards :: BattleConfig.Rewards).xp)
+		GearService.grantArenaRewards(player, mode, stage, firstClear)
 	end
 
 	local line = if story and result == "victory"

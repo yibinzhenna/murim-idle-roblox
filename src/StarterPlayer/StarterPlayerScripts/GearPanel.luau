@@ -1,0 +1,379 @@
+--!strict
+
+-- Armory panel for one hero gear slot, opened from the Gear tab of the hero detail screen (HeroesLineupUI).
+-- Display only: every Forge / Equip / Unequip / Upgrade (refine) goes through GearRemotes to GearService.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local EconomyConfig = require(ReplicatedStorage.EconomyConfig)
+local GearConfig = require(ReplicatedStorage.GearConfig)
+local GearRemotes = require(ReplicatedStorage.GearRemotes)
+local HeroRoster = require(ReplicatedStorage.HeroRoster)
+
+type Snapshot = GearRemotes.Snapshot
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local actionRemote = GearRemotes.getRemote(GearRemotes.ACTION)
+local syncRemote = GearRemotes.getRemote(GearRemotes.SYNC)
+local Actions = GearRemotes.Actions
+
+local rgb = Color3.fromRGB
+local C = {
+	Parchment = rgb(239, 224, 190),
+	Tan = rgb(217, 195, 152),
+	TanDeep = rgb(196, 170, 124),
+	Lacquer = rgb(42, 20, 15),
+	LacquerSoft = rgb(66, 34, 26),
+	Gold = rgb(217, 169, 78),
+	GoldPale = rgb(240, 214, 150),
+	Ink = rgb(52, 32, 22),
+	InkSoft = rgb(112, 88, 66),
+	Crimson = rgb(178, 44, 36),
+	JadeButton = rgb(64, 142, 92),
+	JadeDeep = rgb(40, 104, 66),
+	White = rgb(250, 246, 236),
+}
+local SERIF_BOLD = Enum.Font.Merriweather
+local SANS = Enum.Font.GothamMedium
+local SANS_BOLD = Enum.Font.GothamBold
+local PANEL_SIZE = Vector2.new(500, 400)
+local ROW_HEIGHT = 56
+
+local GearPanel = {}
+
+local snapshot: Snapshot? = nil
+local openHeroId: string? = nil
+local openSlotId: string? = nil
+local noticeText = ""
+local listeners: { () -> () } = {}
+
+local function new(className: string, props: { [string]: any }, parent: Instance?): any
+	local instance = Instance.new(className)
+	for key, value in props do
+		(instance :: any)[key] = value
+	end
+	instance.Parent = parent
+	return instance
+end
+
+local function decorate(target: GuiObject, radius: number, strokeColor: Color3, thickness: number)
+	new("UICorner", { CornerRadius = UDim.new(0, radius) }, target)
+	new("UIStroke", {
+		Color = strokeColor,
+		Thickness = thickness,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}, target)
+end
+
+local function label(parent: Instance, text: string, props: { [string]: any }): TextLabel
+	local l = new("TextLabel", {
+		BackgroundTransparency = 1,
+		Text = text,
+		Font = SANS,
+		TextSize = 13,
+		TextColor3 = C.Ink,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextWrapped = true,
+	}, nil)
+	for key, value in props do
+		(l :: any)[key] = value
+	end
+	l.Parent = parent
+	return l
+end
+
+local function button(parent: Instance, text: string, color: Color3, x: number, y: number, onClick: () -> ())
+	local b = new("TextButton", {
+		Text = text,
+		Font = SANS_BOLD,
+		TextSize = 12,
+		TextColor3 = C.White,
+		BackgroundColor3 = color,
+		AutoButtonColor = true,
+		BorderSizePixel = 0,
+		Size = UDim2.fromOffset(96, 34),
+		Position = UDim2.fromOffset(x, y),
+	}, parent)
+	decorate(b, 6, color:Lerp(C.Lacquer, 0.45), 1.5)
+	b.Activated:Connect(onClick)
+end
+
+local function formatStats(stats: { [string]: number }): string
+	local parts = {}
+	for _, stat in HeroRoster.STAT_ORDER do
+		local value = stats[stat] or 0
+		if value > 0 then
+			table.insert(parts, `{stat} +{value}`)
+		end
+	end
+	return if #parts > 0 then table.concat(parts, "  ") else "No bonus"
+end
+
+local function slotName(slotId: string): string
+	for _, slot in HeroRoster.GearSlots do
+		if slot.id == slotId then
+			return slot.name
+		end
+	end
+	return slotId
+end
+
+local function getSlotState(heroId: string, slotId: string): GearConfig.SlotState
+	local heroGear = if snapshot then snapshot.heroes[heroId] else nil
+	local slot = if heroGear then heroGear[slotId] else nil
+	return slot or { item = "", refine = 0 }
+end
+
+-- Short name of the item on a hero slot, for the Gear tab.
+function GearPanel.getEquippedName(heroId: string, slotId: string): string
+	local slot = getSlotState(heroId, slotId)
+	local item = GearConfig.getItem(slot.item)
+	return if item then `{item.name} +{slot.refine}` else "No item equipped"
+end
+
+function GearPanel.describeSlot(heroId: string, slotId: string): string
+	local slot = getSlotState(heroId, slotId)
+	local item = GearConfig.getItem(slot.item)
+	if not item then
+		return if slot.refine > 0 then `No item · refine +{slot.refine} kept` else "No item equipped"
+	end
+	return `{item.name} +{slot.refine} · {formatStats(GearConfig.getItemStats(item.id, slot.refine))}`
+end
+
+function GearPanel.onChanged(callback: () -> ())
+	table.insert(listeners, callback)
+end
+
+local function send(action: string, ...: any)
+	actionRemote:FireServer(action, ...)
+end
+
+local screenGui = new("ScreenGui", {
+	Name = "GearPanel",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	DisplayOrder = 7,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	Enabled = false,
+}, playerGui)
+
+local shade = new("TextButton", {
+	Text = "",
+	AutoButtonColor = false,
+	BackgroundColor3 = C.Lacquer,
+	BackgroundTransparency = 0.55,
+	BorderSizePixel = 0,
+	Size = UDim2.fromScale(1, 1),
+}, screenGui)
+
+local panel = new("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(PANEL_SIZE.X, PANEL_SIZE.Y),
+	BackgroundColor3 = C.Parchment,
+	BorderSizePixel = 0,
+}, screenGui)
+decorate(panel, 10, C.Gold, 2.5)
+local panelScale = new("UIScale", {}, panel)
+
+local header = new("Frame", {
+	Size = UDim2.new(1, 0, 0, 44),
+	BackgroundColor3 = C.Lacquer,
+	BorderSizePixel = 0,
+}, panel)
+new("UICorner", { CornerRadius = UDim.new(0, 10) }, header)
+new("Frame", {
+	Position = UDim2.new(0, 0, 1, -2),
+	Size = UDim2.new(1, 0, 0, 2),
+	BackgroundColor3 = C.Gold,
+	BorderSizePixel = 0,
+}, header)
+local titleLabel = label(header, "", {
+	Position = UDim2.fromOffset(16, 0),
+	Size = UDim2.fromOffset(270, 44),
+	TextTruncate = Enum.TextTruncate.AtEnd,
+	Font = SERIF_BOLD,
+	TextSize = 20,
+	TextColor3 = C.GoldPale,
+})
+local walletLabel = label(header, "", {
+	Position = UDim2.fromOffset(0, 0),
+	Size = UDim2.new(1, -56, 1, 0),
+	TextXAlignment = Enum.TextXAlignment.Right,
+	TextColor3 = C.GoldPale,
+})
+
+local body = new("Frame", {
+	Position = UDim2.fromOffset(0, 44),
+	Size = UDim2.new(1, 0, 1, -44),
+	BackgroundTransparency = 1,
+}, panel)
+
+function GearPanel.close()
+	openHeroId = nil
+	openSlotId = nil
+	screenGui.Enabled = false
+end
+
+local closeButton = new("TextButton", {
+	Text = "X",
+	Font = SANS_BOLD,
+	TextSize = 14,
+	TextColor3 = C.White,
+	BackgroundColor3 = C.Crimson,
+	BorderSizePixel = 0,
+	Size = UDim2.fromOffset(30, 30),
+	Position = UDim2.new(1, -38, 0, 7),
+}, header)
+decorate(closeButton, 6, C.Gold, 1)
+closeButton.Activated:Connect(GearPanel.close)
+shade.Activated:Connect(GearPanel.close)
+
+local function render()
+	for _, child in body:GetChildren() do
+		child:Destroy()
+	end
+	local heroId, slotId = openHeroId, openSlotId
+	local hero = if heroId then HeroRoster.getHero(heroId) else nil
+	if not heroId or not slotId or not hero then
+		return
+	end
+	local balance = if snapshot then snapshot.spiritIron else 0
+	titleLabel.Text = `{hero.name} · {slotName(slotId)}`
+	walletLabel.Text = `{EconomyConfig.CURRENCY_HANZI} {balance} {EconomyConfig.CURRENCY_NAME}`
+
+	-- Equipped item and refinement.
+	local slot = getSlotState(heroId, slotId)
+	local equipped = GearConfig.getItem(slot.item)
+	local card = new("Frame", {
+		Position = UDim2.fromOffset(12, 10),
+		Size = UDim2.new(1, -24, 0, 62),
+		BackgroundColor3 = C.LacquerSoft,
+		BorderSizePixel = 0,
+	}, body)
+	decorate(card, 8, C.Gold, 1.5)
+	label(card, `Equipped: {if equipped then `{equipped.name} +{slot.refine}` else "none"}`, {
+		Position = UDim2.fromOffset(12, 6),
+		Size = UDim2.fromOffset(250, 24),
+		Font = SANS_BOLD,
+		TextSize = 14,
+		TextColor3 = C.GoldPale,
+	})
+	label(card, GearPanel.describeSlot(heroId, slotId), {
+		Position = UDim2.fromOffset(12, 30),
+		Size = UDim2.fromOffset(250, 26),
+		TextSize = 12,
+		TextColor3 = C.Tan,
+	})
+	if equipped then
+		local cost = GearConfig.getRefineCost(slot.refine, equipped.tier)
+		button(
+			card,
+			if cost then `Refine {cost}` else "Max Refine",
+			if cost then C.JadeButton else C.TanDeep,
+			268,
+			14,
+			function()
+				send(Actions.Upgrade, heroId, slotId)
+			end
+		)
+		button(card, "Unequip", C.Crimson, 370, 14, function()
+			send(Actions.Unequip, heroId, slotId)
+		end)
+	end
+
+	-- Forgeable items for this slot, lowest tier first.
+	for index, item in GearConfig.getSlotItems(slotId) do
+		local y = 82 + (index - 1) * ROW_HEIGHT
+		local owned = if snapshot then snapshot.inventory[item.id] or 0 else 0
+		local row = new("Frame", {
+			Position = UDim2.fromOffset(12, y),
+			Size = UDim2.new(1, -24, 0, ROW_HEIGHT - 6),
+			BackgroundColor3 = C.Tan,
+			BorderSizePixel = 0,
+		}, body)
+		decorate(row, 8, C.TanDeep, 1.5)
+		new("Frame", {
+			Position = UDim2.fromOffset(8, 8),
+			Size = UDim2.fromOffset(6, ROW_HEIGHT - 22),
+			BackgroundColor3 = GearConfig.TIER_COLORS[item.tier],
+			BorderSizePixel = 0,
+		}, row)
+		label(row, `{item.name}  ·  {GearConfig.TIER_NAMES[item.tier]}`, {
+			Position = UDim2.fromOffset(22, 4),
+			Size = UDim2.fromOffset(240, 22),
+			Font = SANS_BOLD,
+		})
+		label(row, `{formatStats(GearConfig.getItemStats(item.id, 0))}   ·   Owned {owned}`, {
+			Position = UDim2.fromOffset(22, 24),
+			Size = UDim2.fromOffset(240, 20),
+			TextSize = 12,
+			TextColor3 = C.InkSoft,
+		})
+		button(row, `Forge {item.forgeCost}`, C.LacquerSoft, 268, 8, function()
+			send(Actions.Forge, item.id)
+		end)
+		if owned > 0 and slot.item ~= item.id then
+			button(row, "Equip", C.JadeDeep, 370, 8, function()
+				send(Actions.Equip, heroId, item.id)
+			end)
+		end
+	end
+
+	label(body, noticeText, {
+		Position = UDim2.new(0, 14, 1, -34),
+		Size = UDim2.new(1, -28, 0, 28),
+		TextSize = 12,
+		TextColor3 = C.InkSoft,
+	})
+end
+
+function GearPanel.open(heroId: string, slotId: string)
+	if not GearConfig.isSlot(slotId) or not HeroRoster.getHero(heroId) then
+		return
+	end
+	openHeroId = heroId
+	openSlotId = slotId
+	noticeText = `Win arena waves and stage clears to earn {EconomyConfig.CURRENCY_NAME}.`
+	screenGui.Enabled = true
+	render()
+end
+
+local function updateScale()
+	local camera = Workspace.CurrentCamera
+	if camera then
+		local viewport = camera.ViewportSize
+		panelScale.Scale = math.min(1, (viewport.X - 24) / PANEL_SIZE.X, (viewport.Y - 24) / PANEL_SIZE.Y)
+	end
+end
+updateScale()
+local camera = Workspace.CurrentCamera
+if camera then
+	camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+end
+
+syncRemote.OnClientEvent:Connect(function(nextSnapshot: Snapshot, notice: GearRemotes.Notice?)
+	snapshot = nextSnapshot
+	if notice then
+		noticeText = notice.text
+	end
+	if screenGui.Enabled then
+		render()
+	end
+	for _, callback in listeners do
+		task.spawn(callback)
+	end
+end)
+
+player:GetAttributeChangedSignal("ActivePanel"):Connect(function()
+	if player:GetAttribute("ActivePanel") ~= "Heroes" then
+		GearPanel.close()
+	end
+end)
+
+actionRemote:FireServer(Actions.Sync)
+
+return GearPanel
