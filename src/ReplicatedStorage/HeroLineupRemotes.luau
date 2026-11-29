@@ -1,0 +1,74 @@
+--!strict
+
+-- Remote names and payload types for the Heroes / Lineup system.
+-- Client -> server: HeroAction:FireServer(action, ...args). Server -> client: HeroSync:FireClient(snapshot, notice?).
+--
+-- Battle integration (read-only, no require needed): HeroLineupService publishes these Player attributes
+-- for the active team, already including bond multipliers:
+--   MurimTeamCP, MurimTeamATK, MurimTeamHP, MurimTeamDEF, MurimTeamSPD (numbers)
+--   MurimLineupJSON (string): JSON array of { slot, heroId, name, faction, style, level, stars,
+--                             ATK, HP, DEF, SPD, CP } for each deployed hero.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+export type HeroView = {
+	level: number,
+	stars: number,
+	gear: { weapon: number, robe: number, talisman: number },
+}
+
+export type Snapshot = {
+	heroes: { [string]: HeroView },
+	shards: { [string]: number },
+	teams: { { string } }, -- TEAM_COUNT arrays of TEAM_SIZE hero ids ("" = empty slot)
+	activeTeam: number,
+	reserveGold: number,
+	reserveGems: number,
+	archiveClaimed: { boolean },
+}
+
+export type Notice = {
+	ok: boolean,
+	text: string,
+}
+
+local HeroLineupRemotes = {
+	FOLDER_NAME = "HeroLineupRemotes",
+	ACTION = "HeroAction",
+	SYNC = "HeroSync",
+	EMPTY_SLOT = "",
+}
+
+HeroLineupRemotes.Actions = {
+	Sync = "Sync",
+	SetActiveTeam = "SetActiveTeam", -- (teamIndex)
+	Deploy = "Deploy", -- (heroId, slot?) first free slot when slot is nil; swaps if already deployed
+	RemoveSlot = "RemoveSlot", -- (slot)
+	RemoveAll = "RemoveAll",
+	Auto = "Auto",
+	Level = "Level", -- (heroId, amount: 1 | 10 | "max")
+	Gear = "Gear", -- (heroId, gearSlotId)
+	StarUp = "StarUp", -- (heroId)
+	Unlock = "Unlock", -- (heroId)
+	Recruit = "Recruit", -- ("gold" | "gems")
+	ClaimArchive = "ClaimArchive",
+}
+
+HeroLineupRemotes.Attributes = {
+	CP = "MurimTeamCP",
+	ATK = "MurimTeamATK",
+	HP = "MurimTeamHP",
+	DEF = "MurimTeamDEF",
+	SPD = "MurimTeamSPD",
+	LineupJSON = "MurimLineupJSON",
+	ActivePanel = "ActivePanel",
+}
+
+HeroLineupRemotes.PANEL_NAME = "Heroes"
+
+function HeroLineupRemotes.getRemote(name: string): RemoteEvent
+	local folder = ReplicatedStorage:WaitForChild(HeroLineupRemotes.FOLDER_NAME)
+	return folder:WaitForChild(name) :: RemoteEvent
+end
+
+return HeroLineupRemotes

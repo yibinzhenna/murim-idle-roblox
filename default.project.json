@@ -8,6 +8,15 @@
       "Shared": {
         "$path": "src/ReplicatedStorage/Shared"
       },
+      "HeroRoster": {
+        "$path": "src/ReplicatedStorage/HeroRoster.luau"
+      },
+      "BondConfig": {
+        "$path": "src/ReplicatedStorage/BondConfig.luau"
+      },
+      "HeroLineupRemotes": {
+        "$path": "src/ReplicatedStorage/HeroLineupRemotes.luau"
+      },
       "Remotes": {
         "$className": "Folder"
       }
