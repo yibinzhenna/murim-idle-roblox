@@ -111,3 +111,13 @@ GitHub Actions automatically runs on PRs:
 ## License
 
 MIT
+
+## Story Mode & Economy
+
+- `Shared/StoryActs.luau` — Acts → Episodes story tree; each episode unlocks once the previous one is cleared.
+- `Shared/Gear.luau` — per-character gear slots (Weapon, Robe, Talisman, Manual), Coin upgrade costs and power scaling.
+- `Shared/Economy.luau` — Gem shop: Coin Pouches, Spirit Stone Bundles, Refinement Scrolls.
+- `ServerScriptService/StoryEconomyService.server.luau` — server-authoritative Coins, Gems, story progress, gear and power; remotes live in `ReplicatedStorage.StoryEconomyRemotes`.
+- `StarterPlayerScripts/StoryEconomyUI.client.luau` — bottom-left Story / Gear / Shop bar with live Coins and Gems.
+
+Purchased Spirit Stones fire `ServerStorage.StoryEconomyBridge.SpiritStonesGranted` (`player, amount`) so the summon service can credit them.

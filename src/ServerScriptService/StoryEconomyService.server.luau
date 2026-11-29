@@ -1,0 +1,318 @@
+--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+
+local Economy = require(ReplicatedStorage.Shared.Economy)
+local Gear = require(ReplicatedStorage.Shared.Gear)
+local StoryActs = require(ReplicatedStorage.Shared.StoryActs)
+local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
+
+type Snapshot = StoryEconomyNet.Snapshot
+type Notice = StoryEconomyNet.Notice
+
+-- Persistent, DataStore-serializable state (plain numbers, strings, booleans and tables only).
+type StoryEconomyState = {
+	version: number,
+	coins: number,
+	gems: number,
+	spiritStonesPurchased: number,
+	refinementScrolls: number,
+	clearedEpisodes: { [string]: number },
+	clearedActs: { [string]: boolean },
+	gearLevels: Gear.GearLevels,
+	powerRating: number,
+}
+
+local STATE_VERSION = 1
+
+local RATE_LIMITS = {
+	[StoryEconomyNet.ClearEpisode] = 1.0,
+	[StoryEconomyNet.UpgradeGear] = 0.2,
+	[StoryEconomyNet.BuyShopItem] = 0.4,
+	[StoryEconomyNet.StoryEconomySync] = 1.0,
+}
+
+local playerStates: { [Player]: StoryEconomyState } = {}
+local lastActionTimes: { [Player]: { [string]: number } } = {}
+local remotes: { [string]: RemoteEvent } = {}
+local spiritStonesGranted: BindableEvent
+
+local function createRemotes()
+	local folder = ReplicatedStorage:FindFirstChild(StoryEconomyNet.FOLDER_NAME)
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = StoryEconomyNet.FOLDER_NAME
+		folder.Parent = ReplicatedStorage
+	end
+	assert(folder, "StoryEconomyRemotes folder missing")
+
+	for _, remoteName in StoryEconomyNet.RemoteNames do
+		local remote = folder:FindFirstChild(remoteName) :: RemoteEvent?
+		if not remote then
+			local created = Instance.new("RemoteEvent")
+			created.Name = remoteName
+			created.Parent = folder
+			remote = created
+		end
+		remotes[remoteName] = remote :: RemoteEvent
+	end
+end
+
+-- Server-only hook so the cultivation/summon service can credit purchased Spirit Stones:
+-- ServerStorage.StoryEconomyBridge.SpiritStonesGranted:Fire(player, amount)
+local function createBridge()
+	local bridge = ServerStorage:FindFirstChild("StoryEconomyBridge")
+	if not bridge then
+		bridge = Instance.new("Folder")
+		bridge.Name = "StoryEconomyBridge"
+		bridge.Parent = ServerStorage
+	end
+	assert(bridge, "StoryEconomyBridge folder missing")
+
+	local event = bridge:FindFirstChild("SpiritStonesGranted") :: BindableEvent?
+	if not event then
+		local created = Instance.new("BindableEvent")
+		created.Name = "SpiritStonesGranted"
+		created.Parent = bridge
+		event = created
+	end
+	spiritStonesGranted = event :: BindableEvent
+end
+
+local function createDefaultState(): StoryEconomyState
+	local gearLevels = Gear.createDefaultLevels()
+	return {
+		version = STATE_VERSION,
+		coins = Economy.STARTING_COINS,
+		gems = Economy.STARTING_GEMS,
+		spiritStonesPurchased = 0,
+		refinementScrolls = 0,
+		clearedEpisodes = {},
+		clearedActs = {},
+		gearLevels = gearLevels,
+		powerRating = Gear.computePowerRating(gearLevels),
+	}
+end
+
+local function copyGearLevels(levels: Gear.GearLevels): Gear.GearLevels
+	local copy: Gear.GearLevels = {}
+	for characterId, slots in levels do
+		copy[characterId] = table.clone(slots)
+	end
+	return copy
+end
+
+local function buildSnapshot(state: StoryEconomyState): Snapshot
+	return {
+		coins = state.coins,
+		gems = state.gems,
+		spiritStonesPurchased = state.spiritStonesPurchased,
+		refinementScrolls = state.refinementScrolls,
+		clearedEpisodes = table.clone(state.clearedEpisodes),
+		clearedActs = table.clone(state.clearedActs),
+		gearLevels = copyGearLevels(state.gearLevels),
+		powerRating = state.powerRating,
+	}
+end
+
+local function sync(player: Player)
+	local state = playerStates[player]
+	if state then
+		remotes[StoryEconomyNet.StoryEconomySync]:FireClient(player, buildSnapshot(state))
+	end
+end
+
+local function notify(player: Player, kind: string, title: string, text: string)
+	local notice: Notice = { kind = kind, title = title, text = text }
+	remotes[StoryEconomyNet.StoryEconomyNotice]:FireClient(player, notice)
+end
+
+local function passRateLimit(player: Player, action: string): boolean
+	local times = lastActionTimes[player]
+	if not times then
+		return false
+	end
+	local now = os.clock()
+	local last = times[action]
+	if last and now - last < RATE_LIMITS[action] then
+		return false
+	end
+	times[action] = now
+	return true
+end
+
+local function onClearEpisode(player: Player, episodeId: unknown)
+	local state = playerStates[player]
+	if not state or typeof(episodeId) ~= "string" then
+		return
+	end
+	if not passRateLimit(player, StoryEconomyNet.ClearEpisode) then
+		return
+	end
+
+	local episode = StoryActs.getEpisode(episodeId)
+	if not episode then
+		return
+	end
+	if not StoryActs.isUnlocked(state.clearedEpisodes, episode.id) then
+		notify(player, "error", "Sealed Path", "Clear the previous episode first.")
+		return
+	end
+
+	local label = `Act {episode.actNumber} · Episode {episode.episodeNumber}`
+	if state.powerRating < episode.recommendedPower then
+		notify(
+			player,
+			"defeat",
+			"Defeated",
+			`{label} requires {episode.recommendedPower} power (you have {state.powerRating}). Refine your gear.`
+		)
+		return
+	end
+
+	local priorClears = state.clearedEpisodes[episode.id] or 0
+	state.clearedEpisodes[episode.id] = priorClears + 1
+
+	if priorClears == 0 then
+		state.coins += episode.firstClearCoins
+		state.gems += episode.firstClearGems
+		local rewardText = `+{episode.firstClearCoins} Coins, +{episode.firstClearGems} Gems`
+
+		local actKey = `act{episode.actNumber}`
+		local act = StoryActs.getAct(episode.actNumber)
+		if act and not state.clearedActs[actKey] and StoryActs.isActCleared(state.clearedEpisodes, act.actNumber) then
+			state.clearedActs[actKey] = true
+			state.gems += act.actClearGems
+			rewardText ..= ` · Act complete: +{act.actClearGems} Gems`
+		end
+
+		notify(player, "victory", "Victory", `{label} first clear. {rewardText}`)
+	else
+		state.coins += episode.repeatCoins
+		notify(player, "victory", "Victory", `{label} replayed. +{episode.repeatCoins} Coins`)
+	end
+
+	sync(player)
+end
+
+local function onUpgradeGear(player: Player, characterId: unknown, slotId: unknown, useScroll: unknown)
+	local state = playerStates[player]
+	if not state or typeof(characterId) ~= "string" or typeof(slotId) ~= "string" then
+		return
+	end
+	if not passRateLimit(player, StoryEconomyNet.UpgradeGear) then
+		return
+	end
+
+	local character = Gear.getCharacter(characterId)
+	local slot = Gear.getSlot(slotId)
+	local slotLevels = state.gearLevels[characterId]
+	if not character or not slot or not slotLevels then
+		return
+	end
+
+	local wantsScroll = useScroll == true
+	if wantsScroll and state.refinementScrolls <= 0 then
+		notify(player, "error", "No Scrolls", "You have no Refinement Scrolls.")
+		return
+	end
+
+	local currentLevel = slotLevels[slot.id] or 0
+	local cost = Gear.getUpgradeCost(slot.id, currentLevel, wantsScroll)
+	if not cost then
+		notify(player, "error", "Perfected", `{character.name}'s {slot.name} is at max level.`)
+		return
+	end
+	if state.coins < cost then
+		notify(player, "error", "Insufficient Coins", `Upgrading needs {cost} Coins.`)
+		return
+	end
+
+	state.coins -= cost
+	if wantsScroll then
+		state.refinementScrolls -= 1
+	end
+	slotLevels[slot.id] = currentLevel + 1
+	state.powerRating = Gear.computePowerRating(state.gearLevels)
+
+	local verb = if currentLevel == 0 then "Forged" else "Refined"
+	notify(
+		player,
+		"success",
+		verb,
+		`{character.name}'s {slot.name} is now Lv {currentLevel + 1}. Power {state.powerRating}.`
+	)
+	sync(player)
+end
+
+local function onBuyShopItem(player: Player, itemId: unknown)
+	local state = playerStates[player]
+	if not state or typeof(itemId) ~= "string" then
+		return
+	end
+	if not passRateLimit(player, StoryEconomyNet.BuyShopItem) then
+		return
+	end
+
+	local item = Economy.getShopItem(itemId)
+	if not item then
+		return
+	end
+	if state.gems < item.gemCost then
+		notify(player, "error", "Insufficient Gems", `{item.name} costs {item.gemCost} Gems.`)
+		return
+	end
+
+	state.gems -= item.gemCost
+	local grant = item.grant
+	if grant.coins then
+		state.coins += grant.coins
+	end
+	if grant.refinementScrolls then
+		state.refinementScrolls += grant.refinementScrolls
+	end
+	if grant.spiritStones then
+		state.spiritStonesPurchased += grant.spiritStones
+		spiritStonesGranted:Fire(player, grant.spiritStones)
+	end
+
+	notify(player, "success", "Purchased", `{item.name}: {Economy.describeGrant(grant)}`)
+	sync(player)
+end
+
+local function onSyncRequest(player: Player)
+	if passRateLimit(player, StoryEconomyNet.StoryEconomySync) then
+		sync(player)
+	end
+end
+
+local function onPlayerAdded(player: Player)
+	playerStates[player] = createDefaultState()
+	lastActionTimes[player] = {}
+	sync(player)
+end
+
+local function onPlayerRemoving(player: Player)
+	playerStates[player] = nil
+	lastActionTimes[player] = nil
+end
+
+local function initialize()
+	createRemotes()
+	createBridge()
+
+	remotes[StoryEconomyNet.ClearEpisode].OnServerEvent:Connect(onClearEpisode)
+	remotes[StoryEconomyNet.UpgradeGear].OnServerEvent:Connect(onUpgradeGear)
+	remotes[StoryEconomyNet.BuyShopItem].OnServerEvent:Connect(onBuyShopItem)
+	remotes[StoryEconomyNet.StoryEconomySync].OnServerEvent:Connect(onSyncRequest)
+
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, player in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, player)
+	end
+end
+
+initialize()
