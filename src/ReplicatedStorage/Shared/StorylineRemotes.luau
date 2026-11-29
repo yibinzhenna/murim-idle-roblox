@@ -1,6 +1,6 @@
 --!strict
 
--- Remote names and payload types for the Storyline (Act I: Mountain Gate).
+-- Remote names and payload types for the Storyline (Act I: Mountain Gate, Act II: Shadow Bamboo Valley).
 -- Client -> server: StorylineAction:FireServer(action, ...args).
 -- Server -> client: StorylineSync:FireClient(snapshot) and StorylineResult:FireClient(result).
 

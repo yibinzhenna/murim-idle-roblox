@@ -1,10 +1,12 @@
 --!strict
 
--- Storyline Act I "Mountain Gate": 10 boss stages across 2 episodes, with VS intro dialogue.
--- Pure data + helpers shared by StorylineService (authoritative) and StorylineUI (display only).
+-- Storyline acts with VS intro dialogue. Act I "Mountain Gate": stages 1-10 across 2 episodes.
+-- Act II "Shadow Bamboo Valley": stages 11-15, unlocked once Act I is cleared. Stage indexes are global so
+-- progress stays a single `highestStage`. Pure data + helpers shared by StorylineService (authoritative) and StorylineUI (display only).
 -- Saved as the optional profile key `storyline` (see `sanitize`).
 
 local BattleConfig = require(script.Parent.Parent.BattleConfig)
+local EconomyConfig = require(script.Parent.Parent.EconomyConfig)
 
 export type Side = "ally" | "enemy" | "narrator"
 
@@ -34,10 +36,15 @@ export type Boss = {
 export type Rewards = {
 	edicts: number,
 	shards: { heroId: string, amount: number }?,
+	coins: number?,
+	gems: number?,
+	-- Spirit Iron paid through GearService's story first-clear cache for this stage index.
+	spiritIron: number?,
 }
 
 export type Stage = {
 	index: number,
+	actNumber: number,
 	episodeId: string,
 	name: string,
 	boss: Boss,
@@ -51,6 +58,7 @@ export type Stage = {
 
 export type Episode = {
 	id: string,
+	actNumber: number,
 	number: number,
 	title: string,
 	synopsis: string,
@@ -64,11 +72,21 @@ export type Progress = {
 	seenEpisodes: { [string]: boolean },
 }
 
-local StorylineConfig = {
-	ACT_NUMBER = 1,
-	ACT_TITLE = "Mountain Gate",
-	ACT_GLYPH = "山門",
+export type Act = {
+	number: number,
+	numeral: string,
+	title: string,
+	glyph: string,
+	firstStage: number,
+	lastStage: number,
 }
+
+local StorylineConfig = {}
+
+StorylineConfig.Acts = {
+	{ number = 1, numeral = "I", title = "Mountain Gate", glyph = "山門", firstStage = 1, lastStage = 10 },
+	{ number = 2, numeral = "II", title = "Shadow Bamboo Valley", glyph = "竹影", firstStage = 11, lastStage = 15 },
+} :: { Act }
 
 -- Ally speakers reuse the uploaded starter sprites.
 local function lin(text: string): Line
@@ -83,6 +101,9 @@ end
 local function narrate(text: string): Line
 	return { speaker = "Mountain Gate", side = "narrator", text = text }
 end
+local function valley(text: string): Line
+	return { speaker = "Shadow Bamboo Valley", side = "narrator", text = text }
+end
 
 local function bossLine(boss: Boss, text: string): Line
 	return { speaker = boss.name, sprite = boss.sprite, faction = boss.faction, side = "enemy", text = text }
@@ -91,6 +112,7 @@ end
 StorylineConfig.Episodes = {
 	{
 		id = "mg_ep1",
+		actNumber = 1,
 		number = 1,
 		title = "The Shuttered Gate",
 		synopsis = "Bandits and turncoats hold the mountain road below the sect.",
@@ -106,6 +128,7 @@ StorylineConfig.Episodes = {
 	},
 	{
 		id = "mg_ep2",
+		actNumber = 1,
 		number = 2,
 		title = "A Thousand Steps",
 		synopsis = "Past the gate, the Blood Sect waits on the stair to the summit.",
@@ -117,6 +140,20 @@ StorylineConfig.Episodes = {
 			),
 			wei("Blood Sect colours. I have seen them on a battlefield before. Stay in formation."),
 			shen("Breathe with the mountain. Every step we take is one they did not expect."),
+		},
+	},
+	{
+		id = "sbv_ep1",
+		actNumber = 2,
+		number = 1,
+		title = "Shadow Bamboo Valley",
+		synopsis = "Xue Mo's masters wait in the silent bamboo below the summit.",
+		firstStage = 11,
+		lastStage = 15,
+		opening = {
+			valley("South of the summit, the bamboo has stopped rustling."),
+			shen("Xue Mo had a teacher. He lives down there."),
+			wei("Then we go down. Blades low, eyes open."),
 		},
 	},
 } :: { Episode }
@@ -158,6 +195,7 @@ type StageSpec = {
 	victory: Line,
 	defeat: string,
 	rewards: Rewards,
+	spiritIron: boolean?,
 }
 
 -- Enemy stats are base values; `scale` grows them stage by stage.
@@ -388,7 +426,132 @@ local SPECS: { StageSpec } = {
 		defeat = "The mountain does not remember you.",
 		rewards = { edicts = 8, shards = { heroId = "general_wei", amount = 10 } },
 	},
+	-- Act II: Shadow Bamboo Valley
+	{
+		name = "Bamboo Ambush",
+		boss = boss(
+			"viper_mo",
+			"Bamboo Viper Mo",
+			"Shadow Ambusher",
+			"tang_yu",
+			"ink",
+			"saber",
+			"Falling Leaf Strike",
+			2400,
+			80,
+			20,
+			126
+		),
+		minions = { "shadow_assassin", "shadow_assassin", "mountain_bandit" },
+		intro = { "Every stalk in this valley hides a blade." },
+		reply = lin("Then I'll cut the forest down."),
+		victory = lin("Quiet again. Too quiet. Keep moving."),
+		defeat = "The bamboo keeps its dead.",
+		rewards = { edicts = 0, coins = 800, gems = 40 },
+		spiritIron = true,
+	},
+	{
+		name = "Tang Poison Mist",
+		boss = boss(
+			"tang_hui",
+			"Tang Hui",
+			"Tang Clan Mistweaver",
+			"tang_yu",
+			"violet",
+			"fan",
+			"Seven-Step Mist",
+			1950,
+			80,
+			14,
+			118
+		),
+		minions = { "poison_disciple", "poison_disciple", "poison_disciple", "rogue_cultivator" },
+		intro = { "The Tang Clan sells to anyone.", "Today, the Blood Sect bought the mist." },
+		reply = shen("Seal your breath. Fight from the dantian."),
+		victory = shen("Her poison is spent. Her loyalty never existed."),
+		defeat = "Sleep sweetly.",
+		rewards = { edicts = 0, coins = 950, gems = 50 },
+		spiritIron = true,
+	},
+	{
+		name = "Broken Bridge Duel",
+		boss = boss(
+			"ye_qing",
+			"Ye Qing",
+			"Bridge-Breaker Swordsman",
+			"elder_shen",
+			"jade",
+			"sword",
+			"Severed Plank",
+			2200,
+			78,
+			22,
+			112
+		),
+		minions = { "rogue_cultivator", "rogue_cultivator", "shadow_assassin" },
+		intro = { "One bridge. One plank. One of us crosses." },
+		reply = lin("Then step aside, or step off."),
+		victory = lin("He fell like a leaf. I'll remember that stance."),
+		defeat = "The river takes the loser.",
+		rewards = { edicts = 0, coins = 1100, gems = 60 },
+		spiritIron = true,
+	},
+	{
+		name = "Blood Sect Vanguard",
+		boss = boss(
+			"commander_hong",
+			"Commander Hong",
+			"Blood Sect Vanguard",
+			"sovereign_xuan",
+			"blood",
+			"guandao",
+			"Crimson Tide",
+			2600,
+			76,
+			28,
+			90
+		),
+		minions = { "blood_acolyte", "blood_acolyte", "blood_acolyte", "shadow_assassin" },
+		intro = { "You took the mountain. We take the valley.", "Blood for every step." },
+		reply = wei("Shields up. Let them break on us."),
+		victory = wei("Vanguard broken. The valley floor is open."),
+		defeat = "Your blood waters the bamboo.",
+		rewards = { edicts = 0, coins = 1300, gems = 70 },
+		spiritIron = true,
+	},
+	{
+		name = "Shadow Valley Boss",
+		boss = boss(
+			"yan_wuying",
+			"Yan Wuying",
+			"Master of Shadow Bamboo Valley",
+			"sovereign_xuan",
+			"ink",
+			"saber",
+			"Thousand Shadow Bamboo",
+			3000,
+			84,
+			26,
+			116
+		),
+		minions = { "shadow_assassin", "shadow_assassin", "blood_acolyte", "poison_disciple" },
+		intro = { "Xue Mo was my student. A loud one.", "I do not shout. I simply end things." },
+		reply = shen("Then end it. We're listening."),
+		victory = shen("The shadows lift. The valley breathes again."),
+		defeat = "Silence. As promised.",
+		rewards = { edicts = 0, coins = 2000, gems = 120 },
+		spiritIron = true,
+	},
 }
+
+local actByNumber: { [number]: Act } = {}
+local actByStage: { [number]: Act } = {}
+for _, act in StorylineConfig.Acts do
+	actByNumber[act.number] = act
+	for index = act.firstStage, act.lastStage do
+		actByStage[index] = act
+	end
+end
 
 local episodeByStage: { [number]: Episode } = {}
 local episodeById: { [string]: Episode } = {}
@@ -408,8 +571,13 @@ for index, spec in SPECS do
 		table.insert(intro, bossLine(spec.boss, text))
 	end
 	table.insert(intro, spec.reply)
+	local rewards = table.clone(spec.rewards)
+	if spec.spiritIron then
+		rewards.spiritIron = EconomyConfig.getStageClearReward(index, true)
+	end
 	table.insert(stages, {
 		index = index,
+		actNumber = actByStage[index].number,
 		episodeId = episodeByStage[index].id,
 		name = spec.name,
 		boss = spec.boss,
@@ -418,7 +586,7 @@ for index, spec in SPECS do
 		intro = intro,
 		victory = spec.victory,
 		defeat = bossLine(spec.boss, spec.defeat),
-		rewards = spec.rewards,
+		rewards = rewards,
 	})
 end
 StorylineConfig.Stages = stages
@@ -436,8 +604,33 @@ function StorylineConfig.getEpisodeForStage(index: number): Episode?
 	return episodeByStage[index]
 end
 
+function StorylineConfig.getAct(actNumber: number): Act?
+	return actByNumber[actNumber]
+end
+
+function StorylineConfig.getActForStage(index: number): Act?
+	return actByStage[index]
+end
+
+-- An act opens once every stage of the previous act is cleared.
+function StorylineConfig.isActUnlocked(progress: Progress, actNumber: number): boolean
+	local act = actByNumber[actNumber]
+	return act ~= nil and progress.highestStage >= act.firstStage - 1
+end
+
 function StorylineConfig.isStageUnlocked(progress: Progress, index: number): boolean
-	return index >= 1 and index <= StorylineConfig.STAGE_COUNT and index <= progress.highestStage + 1
+	local act = actByStage[index]
+	return act ~= nil
+		and StorylineConfig.isActUnlocked(progress, act.number)
+		and index >= 1
+		and index <= StorylineConfig.STAGE_COUNT
+		and index <= progress.highestStage + 1
+end
+
+-- Stage number within its act (Act II stage 11 shows as 1).
+function StorylineConfig.stageNumberInAct(index: number): number
+	local act = actByStage[index]
+	return if act then index - act.firstStage + 1 else index
 end
 
 -- Scaled enemy squad in formation order; the boss is always slot 1.

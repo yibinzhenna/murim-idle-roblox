@@ -42,6 +42,7 @@ local remotes: { [string]: RemoteEvent } = {}
 local spiritStonesGranted: BindableEvent
 local spendCoins: BindableFunction
 local grantCoins: BindableFunction
+local grantGems: BindableFunction
 
 local function createRemotes()
 	local folder = ReplicatedStorage:FindFirstChild(StoryEconomyNet.FOLDER_NAME)
@@ -103,6 +104,16 @@ local function createBridge()
 		grant = created
 	end
 	grantCoins = grant :: BindableFunction
+
+	-- ServerStorage.StoryEconomyBridge.GrantGems:Invoke(player, amount) -> boolean (server-only).
+	local gemGrant = bridge:FindFirstChild("GrantGems") :: BindableFunction?
+	if not gemGrant then
+		local created = Instance.new("BindableFunction")
+		created.Name = "GrantGems"
+		created.Parent = bridge
+		gemGrant = created
+	end
+	grantGems = gemGrant :: BindableFunction
 end
 
 local function createDefaultState(): StoryEconomyState
@@ -360,6 +371,16 @@ local function onGrantCoins(player: Player, amount: unknown): boolean
 	return true
 end
 
+local function onGrantGems(player: Player, amount: unknown): boolean
+	local state = playerStates[player]
+	if not state or typeof(amount) ~= "number" or amount <= 0 or amount ~= math.floor(amount) or amount > 1e9 then
+		return false
+	end
+	state.gems = math.min(state.gems + amount, 1e12)
+	sync(player)
+	return true
+end
+
 local function onPlayerAdded(player: Player)
 	local profile = PlayerData.waitForProfile(player)
 	if not profile then
@@ -389,6 +410,7 @@ local function initialize()
 	remotes[StoryEconomyNet.StoryEconomySync].OnServerEvent:Connect(onSyncRequest)
 	spendCoins.OnInvoke = onSpendCoins
 	grantCoins.OnInvoke = onGrantCoins
+	grantGems.OnInvoke = onGrantGems
 
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)

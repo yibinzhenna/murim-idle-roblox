@@ -1,6 +1,6 @@
 --!strict
 
--- Storyline stage-select scroll (Act I: Mountain Gate) and scene flow.
+-- Storyline stage-select scroll (Act I / Act II tabs) and scene flow.
 -- Display only: challenges are StorylineAction requests; StorylineSync / StorylineResult are the truth.
 -- Opens when LocalPlayer.ActivePanel == "Storyline" (the Mountain Gate button in MurimArenaUI's stage modal).
 
@@ -17,6 +17,7 @@ local StorylineRemotes = require(ReplicatedStorage.Shared.StorylineRemotes)
 type Snapshot = StorylineRemotes.Snapshot
 type Result = StorylineRemotes.Result
 type Stage = StorylineConfig.Stage
+type Act = StorylineConfig.Act
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -56,6 +57,7 @@ local latestResult: Result? = nil
 local isOpen = false
 local busy = false
 local noticeToken = 0
+local selectedAct = 1
 
 -- Helpers ----------------------------------------------------------------------------------------
 
@@ -107,7 +109,21 @@ local function formatNumber(value: number): string
 end
 
 local function rewardText(rewards: StorylineConfig.Rewards): string
-	local parts = { `{rewards.edicts} Edicts` }
+	local parts = {}
+	if rewards.edicts > 0 then
+		table.insert(parts, `{rewards.edicts} Edicts`)
+	end
+	local currencies: { { amount: number?, label: string } } = {
+		{ amount = rewards.coins, label = "Coins" },
+		{ amount = rewards.gems, label = "Gems" },
+		{ amount = rewards.spiritIron, label = "Spirit Iron" },
+	}
+	for _, currency in currencies do
+		local amount = currency.amount
+		if amount and amount > 0 then
+			table.insert(parts, `{formatNumber(amount)} {currency.label}`)
+		end
+	end
 	local shards = rewards.shards
 	if shards then
 		local hero = HeroRoster.getHero(shards.heroId)
@@ -181,18 +197,16 @@ local seal = new("Frame", {
 }, body)
 corner(seal, 8)
 stroke(seal, C.Gold, 1.5)
-text(seal, {
+local sealGlyph = text(seal, {
 	Size = UDim2.fromScale(1, 1),
-	Text = StorylineConfig.ACT_GLYPH,
 	Font = SERIF_BOLD,
 	TextSize = 20,
 	TextColor3 = C.Cream,
 	TextXAlignment = Enum.TextXAlignment.Center,
 })
-text(body, {
+local actTitle = text(body, {
 	Size = UDim2.fromOffset(360, 32),
 	Position = UDim2.fromOffset(92, 24),
-	Text = `Act {StorylineConfig.ACT_NUMBER} · {StorylineConfig.ACT_TITLE}`,
 	Font = SERIF_BOLD,
 	TextSize = 26,
 })
@@ -219,9 +233,40 @@ new("Frame", {
 	BorderSizePixel = 0,
 }, body)
 
+-- Act selector tabs.
+local tabBar = new("Frame", {
+	Size = UDim2.new(1, -44, 0, 32),
+	Position = UDim2.fromOffset(22, 106),
+	BackgroundTransparency = 1,
+}, body)
+new("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	Padding = UDim.new(0, 8),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, tabBar)
+local tabs: { [number]: TextButton } = {}
+local render: () -> ()
+for _, act in StorylineConfig.Acts do
+	local tab: TextButton = new("TextButton", {
+		Size = UDim2.new(1 / #StorylineConfig.Acts, -8, 1, 0),
+		LayoutOrder = act.number,
+		Font = SANS_BOLD,
+		TextSize = 13,
+		Text = `Act {act.numeral} · {act.title}`,
+		AutoButtonColor = false,
+	}, tabBar)
+	corner(tab, 8)
+	stroke(tab, C.Gold, 1)
+	tab.Activated:Connect(function()
+		selectedAct = act.number
+		render()
+	end)
+	tabs[act.number] = tab
+end
+
 local list: ScrollingFrame = new("ScrollingFrame", {
-	Size = UDim2.new(1, -36, 1, -150),
-	Position = UDim2.fromOffset(18, 106),
+	Size = UDim2.new(1, -36, 1, -194),
+	Position = UDim2.fromOffset(18, 148),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ScrollBarThickness = 5,
@@ -239,8 +284,9 @@ local notice = text(body, {
 	TextXAlignment = Enum.TextXAlignment.Center,
 })
 
-type StageRow = { button: TextButton, status: TextLabel, power: TextLabel }
+type StageRow = { frame: Frame, button: TextButton, status: TextLabel, power: TextLabel }
 local rows: { [number]: StageRow } = {}
+local episodeHeaders: { [Frame]: number } = {}
 local onChallenge: (index: number) -> ()
 
 local order = 0
@@ -251,6 +297,7 @@ for _, episode in StorylineConfig.Episodes do
 		BackgroundTransparency = 1,
 		LayoutOrder = order,
 	}, list)
+	episodeHeaders[header] = episode.actNumber
 	text(header, {
 		Size = UDim2.new(1, -8, 0, 26),
 		Position = UDim2.fromOffset(4, 4),
@@ -287,7 +334,7 @@ for _, episode in StorylineConfig.Episodes do
 		stroke(badge, C.Gold, 1.5)
 		text(badge, {
 			Size = UDim2.fromScale(1, 1),
-			Text = tostring(index),
+			Text = tostring(StorylineConfig.stageNumberInAct(index)),
 			Font = SERIF_BOLD,
 			TextSize = 20,
 			TextColor3 = C.GoldPale,
@@ -324,19 +371,37 @@ for _, episode in StorylineConfig.Episodes do
 		button.Activated:Connect(function()
 			onChallenge(index)
 		end)
-		rows[index] = { button = button, status = status, power = power }
+		rows[index] = { frame = row, button = button, status = status, power = power }
 	end
 end
 
 -- Rendering --------------------------------------------------------------------------------------
 
-local function render()
+render = function()
 	local s = snapshot
 	local highest = if s then s.highestStage else 0
 	local teamPower = if s then s.teamPower else 0
-	progressLabel.Text = `Cleared {highest} / {StorylineConfig.STAGE_COUNT}  ·  Team power {formatNumber(teamPower)}`
+	local act = StorylineConfig.getAct(selectedAct) :: Act
+	local actOpen = s ~= nil and StorylineConfig.isActUnlocked(s, act.number)
+	sealGlyph.Text = act.glyph
+	actTitle.Text = `Act {act.numeral} · {act.title}`
+	local actCleared = math.clamp(highest - act.firstStage + 1, 0, act.lastStage - act.firstStage + 1)
+	local actTotal = act.lastStage - act.firstStage + 1
+	progressLabel.Text = if actOpen
+		then `Cleared {actCleared} / {actTotal}  ·  Team power {formatNumber(teamPower)}`
+		else `Sealed · Clear Act {(StorylineConfig.getAct(act.number - 1) :: Act).numeral} to enter`
+	for number, tab in tabs do
+		local selected = number == selectedAct
+		local open = s ~= nil and StorylineConfig.isActUnlocked(s, number)
+		tab.BackgroundColor3 = if selected then C.Lacquer else C.ParchmentDeep
+		tab.TextColor3 = if selected then C.GoldPale elseif open then C.Ink else C.InkSoft
+	end
+	for header, actNumber in episodeHeaders do
+		header.Visible = actNumber == selectedAct
+	end
 	for index, row in rows do
 		local stage = StorylineConfig.getStage(index) :: Stage
+		row.frame.Visible = stage.actNumber == selectedAct
 		local cleared = index <= highest
 		local open = s ~= nil and StorylineConfig.isStageUnlocked(s, index)
 		row.button.Text = if cleared then "Replay" elseif open then "Challenge" else "Locked"
@@ -373,6 +438,11 @@ local function setOpen(open: boolean)
 	end
 	isOpen = open
 	if open then
+		local s = snapshot
+		if s then
+			local next = StorylineConfig.getActForStage(math.min(s.highestStage + 1, StorylineConfig.STAGE_COUNT))
+			selectedAct = if next then next.number else 1
+		end
 		rescale()
 		render()
 		gui.Enabled = true
@@ -428,7 +498,9 @@ onChallenge = function(index: number)
 	local lastLine = stage.intro[#stage.intro]
 	playScene({
 		title = stage.name,
-		subtitle = `Stage {index} · {stage.boss.name}, {stage.boss.title}`,
+		subtitle = `Act {(StorylineConfig.getActForStage(index) :: Act).numeral} · Stage {StorylineConfig.stageNumberInAct(
+			index
+		)} · {stage.boss.name}, {stage.boss.title}`,
 		versus = { ally = lastLine, enemy = stage.defeat },
 		lines = stage.intro,
 	})
@@ -445,6 +517,12 @@ onChallenge = function(index: number)
 			banner = if rewards then `Victory · {rewardText(rewards)}` else "Victory",
 			lines = { stage.victory },
 		})
+		local act = StorylineConfig.getActForStage(index)
+		local nextAct = if act then StorylineConfig.getAct(act.number + 1) else nil
+		if result.firstClear and act and nextAct and index == act.lastStage then
+			selectedAct = nextAct.number
+			showNotice(`Act {nextAct.numeral} · {nextAct.title} is open.`)
+		end
 	else
 		playScene({
 			banner = if result.outcome == "timeout"
