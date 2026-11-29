@@ -198,6 +198,20 @@ local function snapshot(unit: Unit): BattleRemotes.UnitSnapshot
 	}
 end
 
+local function actionFx(actor: Unit, action: BattleConfig.Action): BattleRemotes.ActionFx
+	local crit = false
+	for _, hit in action.hits do
+		crit = crit or hit.crit
+	end
+	return {
+		faction = actor.faction,
+		heroId = actor.id,
+		weapon = actor.weapon,
+		crit = crit,
+		ultimate = action.kind == "skill",
+	}
+end
+
 local function currentStage(state: PlayerState): number
 	return state.highestCleared + 1
 end
@@ -361,7 +375,8 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 			end
 			local action = BattleConfig.act(battle, actor, random)
 			if action then
-				local payload: BattleRemotes.ActionPayload = { id = id, round = round, action = action }
+				local payload: BattleRemotes.ActionPayload =
+					{ id = id, round = round, action = action, fx = actionFx(actor, action) }
 				remotes[BattleRemotes.BattleAction]:FireClient(player, payload)
 				if not pause(player, state, BattleConfig.ACTION_SECONDS) then
 					return
@@ -497,7 +512,7 @@ end)
 
 remotes[BattleRemotes.SetSpeed].OnServerEvent:Connect(function(player: Player, speed: unknown)
 	local state = states[player]
-	if not state or type(speed) ~= "number" or not table.find(BattleConfig.SPEEDS, speed) then
+	if not state or type(speed) ~= "number" or not table.find(BattleRemotes.SPEEDS, speed) then
 		return
 	end
 	state.speed = speed

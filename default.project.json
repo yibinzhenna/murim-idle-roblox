@@ -29,6 +29,9 @@
       "BattleRemotes": {
         "$path": "src/ReplicatedStorage/BattleRemotes.luau"
       },
+      "CombatVFXConfig": {
+        "$path": "src/ReplicatedStorage/CombatVFXConfig.luau"
+      },
       "HeroSpriteAssets": {
         "$path": "src/ReplicatedStorage/HeroSpriteAssets.luau"
       },

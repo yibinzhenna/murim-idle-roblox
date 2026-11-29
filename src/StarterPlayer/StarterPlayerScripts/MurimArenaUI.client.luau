@@ -14,7 +14,10 @@ local Workspace = game:GetService("Workspace")
 
 local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
+local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
 local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
+
+local CombatVFX = require(script.Parent.CombatVFX)
 
 type UnitSnapshot = BattleRemotes.UnitSnapshot
 type DialogueLine = BattleConfig.DialogueLine
@@ -318,6 +321,7 @@ field.ZIndex = 5
 -- Warrior figures -----------------------------------------------------------------------------------
 
 local FIG_W, FIG_H = 110, 150
+CombatVFX.mount(field, FIG_H)
 
 local function shade(color: Color3, amount: number): Color3
 	return color:Lerp(Color3.new(0, 0, 0), amount)
@@ -962,13 +966,6 @@ local function applyHit(hit: BattleConfig.Hit, kind: string)
 		floatingText(view.container, `+{formatNumber(hit.amount)}`, C.Heal, 22)
 		impactRing(view, C.Jade)
 	else
-		floatingText(
-			view.container,
-			formatNumber(hit.amount),
-			if hit.crit then C.Crit else C.Cream,
-			if hit.crit then 30 else 22
-		)
-		impactRing(view, if hit.crit then C.Coin else C.Trim)
 		view.figure.GroupColor3 = Color3.fromRGB(255, 190, 180)
 		tween(view.figure, 0.25, { GroupColor3 = Color3.new(1, 1, 1) })
 	end
@@ -978,26 +975,6 @@ local function applyHit(hit: BattleConfig.Hit, kind: string)
 			view.container.Visible = false
 		end)
 	end
-end
-
-local function skillCaption(view: UnitView, text: string)
-	local caption = label(
-		field,
-		text,
-		UDim2.fromOffset(200, 24),
-		view.home + UDim2.fromOffset(0, -FIG_H * 1.3 - 30),
-		18,
-		C.Cream,
-		TITLE_FONT,
-		121
-	)
-	caption.AnchorPoint = Vector2.new(0.5, 1)
-	outline(caption, C.CrimsonDeep)
-	task.delay(0.9, function()
-		tween(caption, 0.3, { TextTransparency = 1, TextStrokeTransparency = 1 })
-		task.wait(0.32)
-		caption:Destroy()
-	end)
 end
 
 -- Dialogue overlay ----------------------------------------------------------------------------------
@@ -1434,6 +1411,7 @@ end
 local function onSync(payload: BattleRemotes.SyncPayload)
 	syncState = payload
 	speed = payload.speed
+	CombatVFX.setSpeed(payload.speed)
 	speedButton.Text = `{payload.speed}x`
 	animateValue(goldValue, payload.gold)
 	animateValue(gemValue, payload.gems)
@@ -1488,6 +1466,7 @@ local function onStart(payload: BattleRemotes.StartPayload)
 		closeDialogue()
 	end
 	clearField()
+	CombatVFX.clear()
 	local bossUid: string? = nil
 	for _, unit in payload.allies do
 		spawnUnit(unit)
@@ -1538,11 +1517,36 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 		return
 	end
 	local firstTarget = if action.hits[1] then views[action.hits[1].target] else nil
+	local fx = payload.fx
+	local style = CombatVFXConfig.resolveStyle(
+		if fx then fx.faction else actor.snapshot.faction,
+		if fx then fx.heroId else nil,
+		actor.snapshot.name
+	)
 	if action.kind == "skill" and action.skill then
-		skillCaption(actor, action.skill)
+		CombatVFX.ultimate(style, action.skill)
 	end
 	local target = if action.kind == "heal" then nil else firstTarget
 	lunge(actor, target, function()
+		if action.kind ~= "heal" then
+			local hits: { CombatVFX.HitInfo } = {}
+			local crit = false
+			for _, hit in action.hits do
+				local view = views[hit.target]
+				if view then
+					table.insert(hits, { at = view.home, amount = hit.amount, crit = hit.crit })
+					crit = crit or hit.crit
+				end
+			end
+			CombatVFX.strike({
+				style = style,
+				from = actor.home,
+				facing = if actor.snapshot.side == "ally" then 1 else -1,
+				hits = hits,
+				crit = if fx then fx.crit else crit,
+				ultimate = action.kind == "skill",
+			})
+		end
 		for _, hit in action.hits do
 			applyHit(hit, action.kind)
 		end
@@ -1599,7 +1603,9 @@ BattleRemotes.get(BattleRemotes.BattleEnd).OnClientEvent:Connect(onEnd)
 BattleRemotes.get(BattleRemotes.BattleSync).OnClientEvent:Connect(onSync)
 
 speedButton.Activated:Connect(function()
-	local nextSpeed = if speed == 1 then 2 else 1
+	local speeds = BattleRemotes.SPEEDS
+	local index = table.find(speeds, speed) or 0
+	local nextSpeed = speeds[index % #speeds + 1]
 	BattleRemotes.get(BattleRemotes.SetSpeed):FireServer(nextSpeed)
 end)
 
