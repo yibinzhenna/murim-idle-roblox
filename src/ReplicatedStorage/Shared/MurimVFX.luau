@@ -1,0 +1,333 @@
+--!strict
+
+--[[
+	Calm, reusable UI effects for murim moments. Every helper parents a self-cleaning,
+	non-interactive layer to `parent` and returns it; destroying the layer cancels the effect.
+]]
+
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+
+local MurimVFX = {}
+
+MurimVFX.Colors = {
+	Ink = Color3.fromRGB(24, 22, 26),
+	Jade = Color3.fromRGB(150, 200, 172),
+	Gold = Color3.fromRGB(204, 172, 108),
+	Parchment = Color3.fromRGB(236, 222, 194),
+	Cinnabar = Color3.fromRGB(168, 44, 36),
+}
+
+local LAYER_Z = 50
+local rng = Random.new()
+
+local function play(
+	instance: Instance,
+	duration: number,
+	goals: { [string]: any },
+	style: Enum.EasingStyle?,
+	direction: Enum.EasingDirection?
+): Tween
+	local tween = TweenService:Create(
+		instance,
+		TweenInfo.new(duration, style or Enum.EasingStyle.Sine, direction or Enum.EasingDirection.Out),
+		goals
+	)
+	tween:Play()
+	return tween
+end
+
+local function makeLayer(parent: Instance, name: string, zIndex: number): Frame
+	local layer = Instance.new("Frame")
+	layer.Name = name
+	layer.BackgroundTransparency = 1
+	layer.BorderSizePixel = 0
+	layer.Size = UDim2.fromScale(1, 1)
+	layer.Active = false
+	layer.ZIndex = zIndex
+	layer.Parent = parent
+	return layer
+end
+
+local function makeCircle(parent: Instance, zIndex: number, color: Color3, transparency: number): Frame
+	local circle = Instance.new("Frame")
+	circle.AnchorPoint = Vector2.new(0.5, 0.5)
+	circle.Position = UDim2.fromScale(0.5, 0.5)
+	circle.BackgroundColor3 = color
+	circle.BackgroundTransparency = transparency
+	circle.BorderSizePixel = 0
+	circle.ZIndex = zIndex
+
+	local aspect = Instance.new("UIAspectRatioConstraint")
+	aspect.AspectRatio = 1
+	aspect.Parent = circle
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(1, 0)
+	corner.Parent = circle
+
+	circle.Parent = parent
+	return circle
+end
+
+local function destroyLater(instance: Instance, delaySeconds: number)
+	task.delay(delaySeconds, function()
+		if instance.Parent then
+			instance:Destroy()
+		end
+	end)
+end
+
+--[[
+	Three concentric ink rings bloom outward from the centre of `parent` and dissolve.
+	Rings scale with the parent's shorter side and never cover it with solid colour.
+]]
+function MurimVFX.PlayInkRipple(parent: Instance, color: Color3?, duration: number?): Frame
+	local inkColor = color or MurimVFX.Colors.Jade
+	local length = math.max(0.3, duration or 1.4)
+	local layer = makeLayer(parent, "InkRipple", LAYER_Z)
+
+	local ringCount = 3
+	local stagger = length * 0.16
+	for i = 1, ringCount do
+		task.delay((i - 1) * stagger, function()
+			if not layer.Parent then
+				return
+			end
+			local ring = makeCircle(layer, 1, inkColor, 0.86)
+			ring.Size = UDim2.fromScale(0.08, 0.08)
+
+			local stroke = Instance.new("UIStroke")
+			stroke.Color = inkColor
+			stroke.Thickness = 2.5 - (i - 1) * 0.5
+			stroke.Transparency = 0.25 + (i - 1) * 0.15
+			stroke.Parent = ring
+
+			local reach = 1.5 - (i - 1) * 0.25
+			play(ring, length, {
+				Size = UDim2.fromScale(reach, reach),
+				BackgroundTransparency = 1,
+			}, Enum.EasingStyle.Quint)
+			play(stroke, length, { Transparency = 1, Thickness = 0.5 }, Enum.EasingStyle.Sine)
+		end)
+	end
+
+	destroyLater(layer, length + stagger * ringCount + 0.1)
+	return layer
+end
+
+type Mote = {
+	dot: Frame,
+	halo: Frame,
+	baseX: number,
+	startY: number,
+	rise: number,
+	swayAmplitude: number,
+	swayFrequency: number,
+	phase: number,
+	delay: number,
+	life: number,
+	peakAlpha: number,
+}
+
+local function moteAlpha(progress: number): number
+	if progress < 0.2 then
+		return progress / 0.2
+	elseif progress > 0.65 then
+		return (1 - progress) / 0.35
+	end
+	return 1
+end
+
+--[[
+	Slow spirit motes rise from the lower edge of `parent` with a gentle sine sway, fading in and out.
+	Motes are clipped to the parent so they never wander across the rest of the screen.
+]]
+function MurimVFX.PlayJadeMistDrift(parent: Instance, accentColor: Color3?, count: number?): Frame
+	local tint = accentColor or MurimVFX.Colors.Jade
+	local moteCount = math.clamp(math.floor(count or 14), 1, 40)
+	local layer = makeLayer(parent, "JadeMistDrift", LAYER_Z - 1)
+	layer.ClipsDescendants = true
+
+	local motes: { Mote } = {}
+	for _ = 1, moteCount do
+		local diameter = rng:NextInteger(3, 6)
+		local color = tint:Lerp(MurimVFX.Colors.Parchment, rng:NextNumber(0, 0.35))
+
+		local halo = makeCircle(layer, 1, color, 1)
+		halo.Size = UDim2.fromOffset(diameter * 3, diameter * 3)
+
+		local dot = makeCircle(layer, 2, color, 1)
+		dot.Size = UDim2.fromOffset(diameter, diameter)
+
+		table.insert(motes, {
+			dot = dot,
+			halo = halo,
+			baseX = rng:NextNumber(0.06, 0.94),
+			startY = rng:NextNumber(0.92, 1.04),
+			rise = rng:NextNumber(0.45, 0.85),
+			swayAmplitude = rng:NextNumber(0.012, 0.032),
+			swayFrequency = rng:NextNumber(0.5, 0.9),
+			phase = rng:NextNumber(0, math.pi * 2),
+			delay = rng:NextNumber(0, 1.8),
+			life = rng:NextNumber(4.5, 7.5),
+			peakAlpha = rng:NextNumber(0.55, 0.8),
+		})
+	end
+
+	local elapsed = 0
+	local connection: RBXScriptConnection? = nil
+	connection = RunService.Heartbeat:Connect(function(deltaTime: number)
+		if not layer.Parent then
+			if connection then
+				connection:Disconnect()
+			end
+			return
+		end
+		elapsed += deltaTime
+
+		local active = false
+		for _, mote in motes do
+			local progress = (elapsed - mote.delay) / mote.life
+			if progress < 1 then
+				active = true
+			end
+			if progress >= 0 and progress <= 1 then
+				local t = elapsed - mote.delay
+				local x = mote.baseX + math.sin(t * mote.swayFrequency + mote.phase) * mote.swayAmplitude
+				local y = mote.startY - mote.rise * progress
+				local position = UDim2.fromScale(x, y)
+				local alpha = moteAlpha(progress) * mote.peakAlpha
+				mote.dot.Position = position
+				mote.halo.Position = position
+				mote.dot.BackgroundTransparency = 1 - alpha
+				mote.halo.BackgroundTransparency = 1 - alpha * 0.14
+			end
+		end
+
+		if not active then
+			if connection then
+				connection:Disconnect()
+			end
+			layer:Destroy()
+		end
+	end)
+
+	return layer
+end
+
+--[[
+	A cinnabar seal descends and presses into place over a soft, rarity-tinted aura bloom,
+	followed by a single ink ripple. The whole reveal settles, holds, then fades away.
+]]
+function MurimVFX.PlaySealReveal(parent: Instance, kanjiMark: string, rarityColor: Color3?, holdTime: number?): Frame
+	local auraColor = rarityColor or MurimVFX.Colors.Gold
+	local hold = math.max(0.2, holdTime or 1.6)
+	local layer = makeLayer(parent, "SealReveal", LAYER_Z + 10)
+
+	local auraRings: { Frame } = {}
+	local auraSpec = { { 0.5, 0.74 }, { 0.78, 0.84 }, { 1.08, 0.92 } }
+	for i, spec in auraSpec do
+		local aura = makeCircle(layer, i, auraColor, 1)
+		aura.Size = UDim2.fromScale(0.2, 0.2)
+		table.insert(auraRings, aura)
+		play(aura, 1.1 + i * 0.15, {
+			Size = UDim2.fromScale(spec[1], spec[1]),
+			BackgroundTransparency = spec[2],
+		}, Enum.EasingStyle.Sine)
+	end
+
+	local seal = Instance.new("CanvasGroup")
+	seal.Name = "Seal"
+	seal.AnchorPoint = Vector2.new(0.5, 0.5)
+	seal.Position = UDim2.fromScale(0.5, 0.5)
+	seal.Size = UDim2.fromScale(0.28, 0.28)
+	seal.BackgroundColor3 = MurimVFX.Colors.Cinnabar
+	seal.BorderSizePixel = 0
+	seal.GroupTransparency = 1
+	seal.Rotation = -14
+	seal.ZIndex = 10
+	seal.Parent = layer
+
+	local sealAspect = Instance.new("UIAspectRatioConstraint")
+	sealAspect.AspectRatio = 1
+	sealAspect.Parent = seal
+
+	local sealLimit = Instance.new("UISizeConstraint")
+	sealLimit.MaxSize = Vector2.new(150, 150)
+	sealLimit.Parent = seal
+
+	local sealCorner = Instance.new("UICorner")
+	sealCorner.CornerRadius = UDim.new(0.08, 0)
+	sealCorner.Parent = seal
+
+	local inset = Instance.new("Frame")
+	inset.Name = "Inset"
+	inset.AnchorPoint = Vector2.new(0.5, 0.5)
+	inset.Position = UDim2.fromScale(0.5, 0.5)
+	inset.Size = UDim2.fromScale(0.82, 0.82)
+	inset.BackgroundTransparency = 1
+	inset.Parent = seal
+
+	local insetCorner = Instance.new("UICorner")
+	insetCorner.CornerRadius = UDim.new(0.06, 0)
+	insetCorner.Parent = inset
+
+	local insetStroke = Instance.new("UIStroke")
+	insetStroke.Color = MurimVFX.Colors.Parchment
+	insetStroke.Thickness = 1.5
+	insetStroke.Transparency = 0.25
+	insetStroke.Parent = inset
+
+	local mark = Instance.new("TextLabel")
+	mark.Name = "Mark"
+	mark.AnchorPoint = Vector2.new(0.5, 0.5)
+	mark.Position = UDim2.fromScale(0.5, 0.5)
+	mark.Size = UDim2.fromScale(0.7, 0.7)
+	mark.BackgroundTransparency = 1
+	mark.Text = kanjiMark
+	mark.TextScaled = true
+	mark.Font = Enum.Font.Garamond
+	mark.TextColor3 = MurimVFX.Colors.Parchment
+	mark.Parent = seal
+
+	local scale = Instance.new("UIScale")
+	scale.Scale = 1.7
+	scale.Parent = seal
+
+	task.spawn(function()
+		task.wait(0.3)
+		if not layer.Parent then
+			return
+		end
+
+		local pressTime = 0.42
+		play(seal, pressTime, { GroupTransparency = 0, Rotation = -4 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		play(scale, pressTime, { Scale = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		task.wait(pressTime)
+		if not layer.Parent then
+			return
+		end
+
+		MurimVFX.PlayInkRipple(layer, auraColor, 1.3)
+		play(scale, 0.12, { Scale = 0.96 }, Enum.EasingStyle.Sine)
+		task.wait(0.12)
+		play(scale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+
+		task.wait(hold)
+		if not layer.Parent then
+			return
+		end
+
+		local fadeTime = 0.7
+		play(seal, fadeTime, { GroupTransparency = 1 }, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
+		for _, aura in auraRings do
+			play(aura, fadeTime, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
+		end
+		destroyLater(layer, fadeTime + 0.05)
+	end)
+
+	return layer
+end
+
+return MurimVFX
