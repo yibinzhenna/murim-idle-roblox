@@ -1,1 +1,107 @@
-# murim-idle-roblox
+# Murim Idle - Roblox Cultivation Game
+
+A Chinese murim-themed idle game built with Rojo for Roblox.
+
+## Project Structure
+
+```
+murim-idle-roblox/
+├── src/
+│   ├── ReplicatedStorage/
+│   │   └── Shared/              # Shared modules (Realms, Remotes, UITheme)
+│   ├── ServerScriptService/     # Server-side logic (CultivationService)
+│   └── StarterPlayer/
+│       └── StarterPlayerScripts/ # Client-side UI (CultivationHUD)
+├── default.project.json          # Rojo project configuration
+├── rokit.toml                    # Tool dependencies (Rojo, StyLua, Selene)
+└── .github/workflows/ci.yml      # CI pipeline
+```
+
+## Getting Started
+
+### Prerequisites
+
+- [Roblox Studio](https://www.roblox.com/create)
+- [Rokit](https://github.com/rojo-rbx/rokit) (tool manager)
+
+### Installation
+
+1. Clone this repository:
+   ```bash
+   git clone https://github.com/yibinzhenna/murim-idle-roblox.git
+   cd murim-idle-roblox
+   ```
+
+2. Install tools with Rokit:
+   ```bash
+   rokit install
+   ```
+
+### Running the Project
+
+1. Start the Rojo server:
+   ```bash
+   rojo serve
+   ```
+
+2. In Roblox Studio:
+   - Install the [Rojo plugin](https://create.roblox.com/marketplace/asset/13916111004/Rojo) if not already installed
+   - Open a new place or existing place
+   - Click the **Rojo** button in the toolbar
+   - Click **Connect** (default port 34872)
+   - Click **Sync In** to load the project
+
+3. Press **Play** to test the game!
+
+### Building
+
+To build a standalone `.rbxlx` file:
+
+```bash
+rojo build -o murim-idle.rbxlx
+```
+
+## Development
+
+### Formatting
+
+Format code with StyLua:
+
+```bash
+stylua src/
+```
+
+### Linting
+
+Lint code with Selene:
+
+```bash
+selene src/
+```
+
+### CI
+
+GitHub Actions automatically runs on PRs:
+- Builds the project with Rojo
+- Checks formatting with StyLua
+- Lints code with Selene
+
+## Gameplay
+
+### Qi Cultivation System
+
+- **Passive Qi Generation**: Automatically gain Qi over time based on your current realm
+- **Meditation**: Toggle meditation for bonus Qi generation
+- **Realm Breakthrough**: Advance to higher realms when you've accumulated enough Qi
+
+### Martial Realms
+
+1. **Qi Condensation I-III**: Early cultivation stages
+2. **Foundation Establishment**: Solidify your foundation
+3. **Core Formation**: Form your golden core
+4. **Nascent Soul**: Birth your nascent soul
+5. **Heavenly Tribulation**: Face heavenly trials
+
+## License
+
+MIT
