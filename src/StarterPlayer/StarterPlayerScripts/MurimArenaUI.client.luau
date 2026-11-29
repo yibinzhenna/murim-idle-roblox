@@ -1,0 +1,1595 @@
+--!strict
+
+--[[
+	Murim Arena: the full-screen 5v5 idle battle courtyard.
+	Renders server battle events from BattleRemotes; owns no game state of its own.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local BattleConfig = require(ReplicatedStorage.BattleConfig)
+local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
+
+type UnitSnapshot = BattleRemotes.UnitSnapshot
+type DialogueLine = BattleConfig.DialogueLine
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
+
+-- Palette -------------------------------------------------------------------------------------------
+
+local function hex(value: string): Color3
+	return Color3.fromHex(value)
+end
+
+local C = {
+	FloorA = hex("#D9C8A6"),
+	FloorB = hex("#CEBA94"),
+	Grout = hex("#BBA47C"),
+	Step = hex("#B39C74"),
+	Wall = hex("#5B1812"),
+	WallDark = hex("#3E120E"),
+	Shoji = hex("#F1E3C3"),
+	Lattice = hex("#6B3A22"),
+	Parchment = hex("#F7E7C4"),
+	ParchmentDeep = hex("#EAD5A8"),
+	Espresso = hex("#3A1E14"),
+	Trim = hex("#C99E52"),
+	Crimson = hex("#B93728"),
+	CrimsonDeep = hex("#8E2A1F"),
+	Cream = hex("#FFF6E0"),
+	Ink = hex("#2B1A12"),
+	HpAlly = hex("#5DAE4B"),
+	HpEnemy = hex("#C23B2E"),
+	BarBack = hex("#2A1710"),
+	Coin = hex("#E0B04A"),
+	Jade = hex("#4FA37A"),
+	Skin = hex("#E9C9A1"),
+	Hair = hex("#231814"),
+	Steel = hex("#D8DCE0"),
+	Wood = hex("#6B4A2E"),
+	Crit = hex("#FFD44D"),
+	Heal = hex("#8FE0A4"),
+}
+
+local FACTIONS: { [string]: { robe: Color3, trim: Color3 } } = {
+	crimson = { robe = hex("#9E2B22"), trim = hex("#E3B65C") },
+	azure = { robe = hex("#2F5A8A"), trim = hex("#E6D7B0") },
+	jade = { robe = hex("#3F7F62"), trim = hex("#E6D7B0") },
+	gold = { robe = hex("#B8873A"), trim = hex("#5B1812") },
+	bandit = { robe = hex("#6B4A2E"), trim = hex("#2A1E18") },
+	ink = { robe = hex("#2E2622"), trim = hex("#8E2A20") },
+	blood = { robe = hex("#7A1F1A"), trim = hex("#1E1210") },
+	violet = { robe = hex("#5A3A6E"), trim = hex("#D9B76A") },
+}
+
+local TITLE_FONT = Enum.Font.Merriweather
+local BOLD_FONT = Enum.Font.GothamBold
+local BODY_FONT = Enum.Font.Gotham
+
+local REF_HEIGHT = 720
+local MIN_WIDTH = 960
+
+-- Instance helpers ----------------------------------------------------------------------------------
+
+local function make(className: string, props: { [string]: any }, parent: Instance?): any
+	local instance = Instance.new(className :: any)
+	for key, value in props do
+		(instance :: any)[key] = value
+	end
+	if parent then
+		instance.Parent = parent
+	end
+	return instance
+end
+
+local function frame(parent: Instance, size: UDim2, position: UDim2, color: Color3?, z: number?): Frame
+	return make("Frame", {
+		Size = size,
+		Position = position,
+		BackgroundColor3 = color or C.Parchment,
+		BackgroundTransparency = if color then 0 else 1,
+		BorderSizePixel = 0,
+		ZIndex = z or 1,
+	}, parent)
+end
+
+local function round(parent: Instance, radius: number?)
+	make("UICorner", { CornerRadius = if radius then UDim.new(0, radius) else UDim.new(0.5, 0) }, parent)
+end
+
+local function stroke(parent: Instance, color: Color3, thickness: number, transparency: number?): UIStroke
+	return make("UIStroke", {
+		Color = color,
+		Thickness = thickness,
+		Transparency = transparency or 0,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}, parent)
+end
+
+local function label(
+	parent: Instance,
+	text: string,
+	size: UDim2,
+	position: UDim2,
+	textSize: number,
+	color: Color3,
+	font: Enum.Font?,
+	z: number?
+): TextLabel
+	return make("TextLabel", {
+		Text = text,
+		Size = size,
+		Position = position,
+		BackgroundTransparency = 1,
+		TextSize = textSize,
+		TextColor3 = color,
+		Font = font or BOLD_FONT,
+		ZIndex = z or 1,
+		TextScaled = false,
+	}, parent)
+end
+
+local function outline(textLabel: TextLabel, color: Color3?)
+	textLabel.TextStrokeColor3 = color or C.Espresso
+	textLabel.TextStrokeTransparency = 0.15
+end
+
+local function tween(instance: Instance, seconds: number, goals: { [string]: any }, style: Enum.EasingStyle?): Tween
+	local t = TweenService:Create(
+		instance,
+		TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		goals
+	)
+	t:Play()
+	return t
+end
+
+local function formatNumber(value: number): string
+	local n = math.floor(value)
+	if n >= 1e6 then
+		return string.format("%.1fM", n / 1e6)
+	elseif n >= 1e4 then
+		return string.format("%.1fK", n / 1e3)
+	end
+	local text = tostring(n)
+	local formatted = text:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	return (formatted:gsub("^,", ""))
+end
+
+-- Player shell: no avatar, locked camera, no CoreGui clutter -------------------------------------------
+
+player:SetAttribute("MurimArenaActive", true)
+
+for _, coreType in { Enum.CoreGuiType.Backpack, Enum.CoreGuiType.Health, Enum.CoreGuiType.EmotesMenu } do
+	pcall(function()
+		StarterGui:SetCoreGuiEnabled(coreType, false)
+	end)
+end
+
+task.spawn(function()
+	for _ = 1, 10 do
+		local ok = pcall(function()
+			StarterGui:SetCore("ResetButtonCallback", false)
+		end)
+		if ok then
+			return
+		end
+		task.wait(1)
+	end
+end)
+
+local function lockCamera()
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	camera.CameraType = Enum.CameraType.Scriptable
+	camera.FieldOfView = 50
+	camera.CFrame = CFrame.lookAt(Vector3.new(0, 80, 0), Vector3.new(0, 80, -10))
+end
+lockCamera()
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(lockCamera)
+
+-- Root & scaling ------------------------------------------------------------------------------------
+
+local gui: ScreenGui = make("ScreenGui", {
+	Name = "MurimArena",
+	IgnoreGuiInset = true,
+	ResetOnSpawn = false,
+	DisplayOrder = 1,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+})
+
+local root = frame(gui, UDim2.fromScale(1, 1), UDim2.new(), C.FloorA)
+root.Name = "Root"
+local rootScale: UIScale = make("UIScale", {}, root)
+
+local function rescale()
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local scale = math.clamp(viewport.Y / REF_HEIGHT, 0.45, 2)
+	if viewport.X / scale < MIN_WIDTH then
+		scale = viewport.X / MIN_WIDTH
+	end
+	rootScale.Scale = scale
+	root.Size = UDim2.fromOffset(viewport.X / scale, viewport.Y / scale)
+end
+
+-- Courtyard backdrop --------------------------------------------------------------------------------
+
+local WALL_HEIGHT = 0.36
+local NAV_HEIGHT = 118
+
+local function buildFloor()
+	local floor = frame(root, UDim2.fromScale(1, 1 - WALL_HEIGHT), UDim2.fromScale(0, WALL_HEIGHT), C.Grout)
+	floor.Name = "Floor"
+	local columns, rows = 14, 7
+	for row = 0, rows - 1 do
+		for column = 0, columns - 1 do
+			local tile = frame(
+				floor,
+				UDim2.new(1 / columns, -2, 1 / rows, -2),
+				UDim2.new(column / columns, 1, row / rows, 1),
+				if (row + column) % 2 == 0 then C.FloorA else C.FloorB
+			)
+			tile.Name = "Tile"
+		end
+	end
+	local shade = frame(floor, UDim2.new(1, 0, 0, 70), UDim2.new(), C.Espresso, 2)
+	make("UIGradient", {
+		Rotation = 90,
+		Transparency = NumberSequence.new(0.55, 1),
+	}, shade)
+end
+
+local function buildShoji(parent: Instance, centerX: number)
+	local window = frame(parent, UDim2.fromOffset(150, 112), UDim2.new(centerX, -75, 1, -150), C.Shoji, 2)
+	window.Name = "Shoji"
+	stroke(window, C.Espresso, 4)
+	for i = 1, 3 do
+		frame(window, UDim2.new(0, 3, 1, 0), UDim2.new(i / 4, -1, 0, 0), C.Lattice, 3)
+	end
+	for i = 1, 2 do
+		frame(window, UDim2.new(1, 0, 0, 3), UDim2.new(0, 0, i / 3, -1), C.Lattice, 3)
+	end
+	local sill = frame(window, UDim2.new(1, 16, 0, 8), UDim2.new(0, -8, 1, 2), C.Espresso, 3)
+	round(sill, 2)
+end
+
+local BANNERS = {
+	{ x = 0.25, color = FACTIONS.jade.robe, glyph = "武" },
+	{ x = 0.75, color = FACTIONS.azure.robe, glyph = "義" },
+	{ x = 0.04, color = hex("#B8873A"), glyph = "龍" },
+	{ x = 0.96, color = FACTIONS.crimson.robe, glyph = "劍" },
+}
+
+local function buildBanner(parent: Instance, spec: { x: number, color: Color3, glyph: string })
+	local banner = frame(parent, UDim2.fromOffset(46, 150), UDim2.new(spec.x, -23, 0, 20), spec.color, 3)
+	banner.Name = "Banner"
+	banner.ClipsDescendants = true
+	stroke(banner, C.Trim, 1.5)
+	local notch = frame(banner, UDim2.fromOffset(32, 32), UDim2.new(0.5, -16, 1, -14), C.Wall, 4)
+	notch.Rotation = 45
+	local seal = frame(banner, UDim2.fromOffset(32, 32), UDim2.new(0.5, -16, 0, 22), C.Cream, 4)
+	round(seal)
+	label(seal, spec.glyph, UDim2.fromScale(1, 1), UDim2.new(), 20, C.Espresso, TITLE_FONT, 5)
+	local rod = frame(parent, UDim2.fromOffset(60, 6), UDim2.new(spec.x, -30, 0, 17), C.Trim, 4)
+	round(rod, 3)
+end
+
+local function buildWall()
+	local wall = frame(root, UDim2.fromScale(1, WALL_HEIGHT), UDim2.new(), C.Wall)
+	wall.Name = "PalaceWall"
+	local eave = frame(wall, UDim2.new(1, 0, 0, 18), UDim2.new(), C.Espresso, 2)
+	frame(eave, UDim2.new(1, 0, 0, 2), UDim2.new(0, 0, 1, -2), C.Trim, 3)
+	local base = frame(wall, UDim2.new(1, 0, 0, 22), UDim2.new(0, 0, 1, -22), C.WallDark, 2)
+	frame(base, UDim2.new(1, 0, 0, 2), UDim2.new(), C.Trim, 3).BackgroundTransparency = 0.4
+	frame(wall, UDim2.new(1, 0, 0, 8), UDim2.new(0, 0, 1, 0), C.Step, 2)
+	for _, x in { 0.12, 0.38, 0.62, 0.88 } do
+		buildShoji(wall, x)
+	end
+	for _, spec in BANNERS do
+		buildBanner(wall, spec)
+	end
+end
+
+buildFloor()
+buildWall()
+
+local field = frame(root, UDim2.new(1, 0, 1 - WALL_HEIGHT - 0.02, -NAV_HEIGHT), UDim2.fromScale(0, WALL_HEIGHT + 0.02))
+field.Name = "Field"
+field.ZIndex = 5
+
+-- Warrior figures -----------------------------------------------------------------------------------
+
+local FIG_W, FIG_H = 110, 150
+
+local function shade(color: Color3, amount: number): Color3
+	return color:Lerp(Color3.new(0, 0, 0), amount)
+end
+
+local function buildFigure(
+	parent: Instance,
+	spec: { faction: string, weapon: string, isBoss: boolean, role: string?, id: string? },
+	flip: boolean
+): CanvasGroup
+	local palette = FACTIONS[spec.faction] or FACTIONS.jade
+	local robe, trim = palette.robe, palette.trim
+	local figure: CanvasGroup = make("CanvasGroup", {
+		Name = "Figure",
+		Size = UDim2.fromOffset(FIG_W, FIG_H),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+	}, parent)
+
+	local z = 1
+	local function part(
+		x: number,
+		y: number,
+		w: number,
+		h: number,
+		color: Color3,
+		corner: number?,
+		rotation: number?
+	): Frame
+		z += 1
+		local px = if flip then FIG_W - x - w else x
+		local p = frame(figure, UDim2.fromOffset(w, h), UDim2.fromOffset(px + w / 2, y + h / 2), color, z)
+		p.AnchorPoint = Vector2.new(0.5, 0.5)
+		p.Rotation = if flip then -(rotation or 0) else (rotation or 0)
+		if corner then
+			round(p, if corner < 0 then nil else corner)
+		end
+		return p
+	end
+
+	local shadow = part(18, 136, 74, 14, Color3.new(0, 0, 0), -1)
+	shadow.BackgroundTransparency = 0.7
+
+	local weapon = spec.weapon
+	-- Long weapons sit behind the body.
+	if weapon == "spear" or weapon == "guandao" or weapon == "staff" then
+		local shaft = part(80, 18, 5, 120, C.Wood, 2, 8)
+		shaft.Name = "Shaft"
+		if weapon == "spear" then
+			part(84, 6, 8, 20, C.Steel, 3, 8)
+			part(84, 26, 9, 7, C.Crimson, 3, 8)
+		elseif weapon == "guandao" then
+			part(84, 2, 16, 32, C.Steel, 8, 8)
+			part(82, 32, 12, 5, C.Trim, 2, 8)
+		else
+			part(81, 12, 14, 14, C.Trim, -1)
+		end
+	end
+
+	part(36, 130, 16, 10, C.Hair, 4)
+	part(58, 130, 16, 10, C.Hair, 4)
+	part(30, 92, 50, 42, robe, 6)
+	part(51, 92, 8, 42, trim, 2)
+	part(26, 62, 12, 30, shade(robe, 0.25), 5)
+	part(34, 58, 42, 38, shade(robe, 0.12), 8)
+	part(48, 54, 14, 14, trim, 2, 45)
+	part(30, 89, 50, 7, trim, 2)
+
+	local isMonk = weapon == "fists"
+	local isElder = spec.role == "support" or (spec.id ~= nil and string.find(spec.id, "elder") ~= nil)
+	local skin = if spec.faction == "violet" or spec.faction == "blood" then hex("#DCC3AE") else C.Skin
+
+	part(37, 25, 34, 34, skin, -1)
+	if isMonk then
+		for i = 0, 4 do
+			part(38 + i * 7, 66 + i * 4, 6, 6, C.Wood, -1)
+		end
+	else
+		local hair = if isElder then hex("#D4CDBF") else C.Hair
+		part(35, 21, 38, 20, hair, 12)
+		part(48, 10, 13, 13, hair, -1)
+		part(46, 15, 17, 3, trim, 1)
+		if isElder then
+			part(46, 52, 16, 16, hair, 6)
+		end
+	end
+	part(59, 40, 3, 4, C.Ink, 1)
+	part(65, 40, 3, 4, C.Ink, 1)
+	if spec.isBoss then
+		part(35, 30, 38, 5, C.Trim, 2)
+		part(51, 26, 6, 9, C.Crimson, 2)
+	end
+
+	part(72, 62, 12, 30, shade(robe, 0.2), 5)
+
+	if weapon == "sword" or weapon == "saber" then
+		local width = if weapon == "saber" then 9 else 5
+		part(82, 34, width, 56, C.Steel, if weapon == "saber" then 4 else 2, 22)
+		part(72, 84, 18, 4, C.Trim, 2, 22)
+	elseif weapon == "bow" then
+		local holder = part(80, 36, 18, 84, Color3.new(), nil)
+		holder.BackgroundTransparency = 1
+		holder.ClipsDescendants = true
+		local arc = frame(holder, UDim2.fromOffset(36, 84), UDim2.fromOffset(if flip then 0 else -18, 0), nil, z + 1)
+		round(arc)
+		stroke(arc, C.Wood, 4)
+		local bowString =
+			frame(holder, UDim2.fromOffset(1, 84), UDim2.fromOffset(if flip then 17 else 0, 0), C.Cream, z + 1)
+		bowString.BackgroundTransparency = 0.2
+	elseif weapon == "fan" then
+		local fan = part(74, 64, 26, 26, C.Cream, 4, 45)
+		stroke(fan, trim, 2)
+	end
+
+	local handSize = if isMonk then 16 else 12
+	local hand = part(84 - handSize / 2 - 2, 90 - handSize / 2, handSize, handSize, if isMonk then C.Trim else skin, -1)
+	hand.Name = "Hand"
+	return figure
+end
+
+-- Unit views ----------------------------------------------------------------------------------------
+
+type UnitView = {
+	snapshot: UnitSnapshot,
+	container: Frame,
+	figure: CanvasGroup,
+	hpFill: Frame,
+	home: UDim2,
+	hp: number,
+	alive: boolean,
+}
+
+local ALLY_SLOTS = {
+	Vector2.new(0.33, 0.55),
+	Vector2.new(0.33, 0.9),
+	Vector2.new(0.18, 0.38),
+	Vector2.new(0.18, 0.72),
+	Vector2.new(0.08, 1.0),
+}
+
+local views: { [string]: UnitView } = {}
+
+local function slotPosition(side: string, slot: number): Vector2
+	local spot = ALLY_SLOTS[math.clamp(slot, 1, #ALLY_SLOTS)]
+	if side == "enemy" then
+		return Vector2.new(1 - spot.X, spot.Y)
+	end
+	return spot
+end
+
+local function clearField()
+	for _, view in views do
+		view.container:Destroy()
+	end
+	table.clear(views)
+end
+
+local function spawnUnit(snapshot: UnitSnapshot)
+	local spot = slotPosition(snapshot.side, snapshot.slot)
+	local home = UDim2.fromScale(spot.X, spot.Y)
+	local container = frame(field, UDim2.fromOffset(FIG_W, FIG_H + 26), home)
+	container.Name = snapshot.uid
+	container.AnchorPoint = Vector2.new(0.5, 1)
+	container.ZIndex = 10 + math.floor(spot.Y * 100)
+	make("UIScale", { Scale = (if snapshot.isBoss then 1.3 else 1) * (0.9 + 0.12 * spot.Y) }, container)
+
+	if snapshot.isBoss then
+		local aura = frame(container, UDim2.fromOffset(96, 26), UDim2.new(0.5, -48, 1, -22))
+		round(aura)
+		local ring = stroke(aura, C.Trim, 2, 0.3)
+		TweenService:Create(
+			ring,
+			TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Transparency = 0.8 }
+		):Play()
+	end
+
+	local figure = buildFigure(
+		container,
+		{ faction = snapshot.faction, weapon = snapshot.weapon, isBoss = snapshot.isBoss, id = snapshot.name:lower() },
+		snapshot.side == "enemy"
+	)
+
+	local bar = frame(container, UDim2.fromOffset(66, 8), UDim2.new(0.5, -33, 0, 8), C.BarBack, 2)
+	round(bar, 3)
+	stroke(bar, C.Espresso, 1)
+	local hpFill = frame(
+		bar,
+		UDim2.fromScale(math.clamp(snapshot.hp / snapshot.maxHp, 0, 1), 1),
+		UDim2.new(),
+		if snapshot.side == "ally" then C.HpAlly else C.HpEnemy,
+		3
+	)
+	round(hpFill, 3)
+
+	if snapshot.isBoss then
+		local tag = frame(container, UDim2.fromOffset(44, 16), UDim2.new(0.5, -22, 0, -12), C.Crimson, 4)
+		round(tag)
+		stroke(tag, C.Trim, 1.5)
+		label(tag, "BOSS", UDim2.fromScale(1, 1), UDim2.new(), 11, C.Cream, BOLD_FONT, 5)
+	end
+
+	views[snapshot.uid] = {
+		snapshot = snapshot,
+		container = container,
+		figure = figure,
+		hpFill = hpFill,
+		home = home,
+		hp = snapshot.hp,
+		alive = snapshot.hp > 0,
+	}
+	if snapshot.hp <= 0 then
+		container.Visible = false
+	end
+end
+
+-- Top HUD -------------------------------------------------------------------------------------------
+
+local playerBadge = frame(root, UDim2.fromOffset(280, 92), UDim2.fromOffset(14, 12))
+playerBadge.Name = "PlayerBadge"
+playerBadge.ZIndex = 30
+
+local avatarRing = frame(playerBadge, UDim2.fromOffset(64, 64), UDim2.new(), C.Espresso, 31)
+round(avatarRing)
+stroke(avatarRing, C.Trim, 3)
+local avatar: ImageLabel = make("ImageLabel", {
+	Size = UDim2.new(1, -6, 1, -6),
+	Position = UDim2.fromOffset(3, 3),
+	BackgroundTransparency = 1,
+	ZIndex = 32,
+}, avatarRing)
+round(avatar)
+task.spawn(function()
+	local ok, image = pcall(function()
+		return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+	end)
+	if ok then
+		avatar.Image = image
+	end
+end)
+
+local nameLabel = label(
+	playerBadge,
+	player.DisplayName,
+	UDim2.fromOffset(200, 22),
+	UDim2.fromOffset(74, 2),
+	18,
+	C.Cream,
+	BOLD_FONT,
+	31
+)
+nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+outline(nameLabel)
+
+local cpBar = frame(playerBadge, UDim2.fromOffset(170, 24), UDim2.fromOffset(74, 28), C.Crimson, 31)
+round(cpBar)
+stroke(cpBar, C.Trim, 1.5)
+local cpSeal = frame(cpBar, UDim2.fromOffset(30, 30), UDim2.new(0, -6, 0.5, -15), C.Espresso, 32)
+round(cpSeal)
+stroke(cpSeal, C.Trim, 1.5)
+label(cpSeal, "CP", UDim2.fromScale(1, 1), UDim2.new(), 12, C.Trim, BOLD_FONT, 33)
+local cpValue = label(cpBar, "0", UDim2.new(1, -32, 1, 0), UDim2.fromOffset(28, 0), 16, C.Cream, BOLD_FONT, 32)
+outline(cpValue)
+
+local ribbon = frame(playerBadge, UDim2.fromOffset(210, 20), UDim2.fromOffset(4, 68), C.Parchment, 31)
+round(ribbon, 4)
+stroke(ribbon, C.Espresso, 1.5)
+local ribbonText =
+	label(ribbon, "Lv 1 · Wandering Blade", UDim2.fromScale(1, 1), UDim2.new(), 13, C.Espresso, BOLD_FONT, 32)
+local xpTrack = frame(ribbon, UDim2.new(1, -8, 0, 2), UDim2.new(0, 4, 1, -3), C.ParchmentDeep, 32)
+local xpFill = frame(xpTrack, UDim2.fromScale(0, 1), UDim2.new(), C.Jade, 33)
+
+local RANK_TITLES = {
+	{ level = 20, title = "Murim Overlord" },
+	{ level = 15, title = "Martial Lord" },
+	{ level = 10, title = "Sect Champion" },
+	{ level = 5, title = "Sworn Blade" },
+	{ level = 1, title = "Wandering Blade" },
+}
+
+local function rankTitle(level: number): string
+	for _, rank in RANK_TITLES do
+		if level >= rank.level then
+			return rank.title
+		end
+	end
+	return RANK_TITLES[#RANK_TITLES].title
+end
+
+-- Currency pills
+
+local wallet = frame(root, UDim2.fromOffset(440, 36), UDim2.new(1, -14, 0, 16))
+wallet.AnchorPoint = Vector2.new(1, 0)
+wallet.ZIndex = 30
+make("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	HorizontalAlignment = Enum.HorizontalAlignment.Right,
+	Padding = UDim.new(0, 18),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, wallet)
+
+local function coinIcon(parent: Instance, z: number)
+	local coin = frame(parent, UDim2.fromOffset(30, 30), UDim2.new(0, -12, 0.5, -15), C.Coin, z)
+	round(coin)
+	stroke(coin, C.Espresso, 2)
+	local hole = frame(coin, UDim2.fromOffset(9, 9), UDim2.new(0.5, -4.5, 0.5, -4.5), C.Espresso, z + 1)
+	round(hole, 1)
+end
+
+local function jadeIcon(parent: Instance, z: number)
+	local gem = frame(parent, UDim2.fromOffset(22, 22), UDim2.new(0, -8, 0.5, -11), C.Jade, z)
+	gem.Rotation = 45
+	round(gem, 4)
+	stroke(gem, C.Espresso, 2)
+	frame(gem, UDim2.fromOffset(6, 6), UDim2.fromOffset(4, 4), hex("#BFEBD3"), z + 1)
+end
+
+local function scrollIcon(parent: Instance, z: number)
+	local paper = frame(parent, UDim2.fromOffset(22, 26), UDim2.new(0, -8, 0.5, -13), C.Parchment, z)
+	stroke(paper, C.Espresso, 1.5)
+	for _, y in { -3, 23 } do
+		local rod = frame(paper, UDim2.fromOffset(28, 6), UDim2.fromOffset(-3, y), C.Wood, z + 1)
+		round(rod, 3)
+	end
+	frame(paper, UDim2.fromOffset(12, 2), UDim2.fromOffset(5, 9), C.Crimson, z + 1)
+	frame(paper, UDim2.fromOffset(12, 2), UDim2.fromOffset(5, 14), C.Crimson, z + 1)
+end
+
+local function currencyPill(order: number, icon: (Instance, number) -> ()): TextLabel
+	local pill = frame(wallet, UDim2.fromOffset(122, 30), UDim2.new(), C.Espresso, 31)
+	pill.LayoutOrder = order
+	pill.BackgroundTransparency = 0.12
+	round(pill)
+	stroke(pill, C.Trim, 1.5)
+	icon(pill, 32)
+	local value = label(pill, "0", UDim2.new(1, -30, 1, 0), UDim2.fromOffset(22, 0), 16, C.Cream, BOLD_FONT, 32)
+	value.TextXAlignment = Enum.TextXAlignment.Right
+	return value
+end
+
+local goldValue = currencyPill(1, coinIcon)
+local gemValue = currencyPill(2, jadeIcon)
+local scrollValue = currencyPill(3, scrollIcon)
+
+-- Stage panel (idle) / VS header (story)
+
+local stagePanel = frame(root, UDim2.fromOffset(400, 150), UDim2.new(0.5, -200, 0, 8))
+stagePanel.Name = "StagePanel"
+stagePanel.ZIndex = 30
+
+local idleHeader: CanvasGroup = make("CanvasGroup", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	ZIndex = 31,
+}, stagePanel)
+local vsHeader: CanvasGroup = make("CanvasGroup", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	GroupTransparency = 1,
+	Visible = false,
+	ZIndex = 31,
+}, stagePanel)
+
+local plaque = frame(idleHeader, UDim2.fromOffset(200, 34), UDim2.new(0.5, -100, 0, 2), C.Crimson, 2)
+round(plaque, 8)
+stroke(plaque, C.Trim, 2)
+local stageTitle = label(plaque, "Stage 1", UDim2.fromScale(1, 1), UDim2.new(), 20, C.Cream, TITLE_FONT, 3)
+outline(stageTitle)
+
+local function stageNode(x: number): TextLabel
+	local node = frame(idleHeader, UDim2.fromOffset(26, 26), UDim2.new(0.5, x - 13, 0, 42), C.Espresso, 3)
+	round(node)
+	stroke(node, C.Trim, 1.5)
+	return label(node, "1", UDim2.fromScale(1, 1), UDim2.new(), 13, C.Cream, BOLD_FONT, 4)
+end
+
+local progressTrack = frame(idleHeader, UDim2.fromOffset(250, 10), UDim2.new(0.5, -125, 0, 50), C.Espresso, 2)
+round(progressTrack)
+stroke(progressTrack, C.Trim, 1)
+local progressFill = frame(progressTrack, UDim2.fromScale(0, 1), UDim2.new(), C.Coin, 3)
+round(progressFill)
+local stageFrom = stageNode(-140)
+local stageTo = stageNode(140)
+
+local waveBar = frame(idleHeader, UDim2.fromOffset(238, 20), UDim2.new(0.5, -170, 0, 76), C.BarBack, 2)
+round(waveBar, 4)
+stroke(waveBar, C.Espresso, 1.5)
+local waveFill = frame(waveBar, UDim2.fromScale(1, 1), UDim2.new(), C.HpEnemy, 3)
+round(waveFill, 4)
+local waveText = label(waveBar, "Wave 1/5", UDim2.fromScale(1, 1), UDim2.new(), 13, C.Cream, BOLD_FONT, 4)
+outline(waveText)
+
+local rewardPill = frame(idleHeader, UDim2.fromOffset(100, 24), UDim2.new(0.5, 78, 0, 74), C.Parchment, 2)
+round(rewardPill)
+stroke(rewardPill, C.Espresso, 1.5)
+coinIcon(rewardPill, 3)
+local rewardText =
+	label(rewardPill, "+0", UDim2.new(1, -22, 1, 0), UDim2.fromOffset(20, 0), 13, C.Espresso, BOLD_FONT, 4)
+local rewardCaption =
+	label(idleHeader, "Clear reward", UDim2.fromOffset(100, 12), UDim2.new(0.5, 78, 0, 100), 10, C.Cream, BODY_FONT, 3)
+outline(rewardCaption)
+
+-- VS header
+local function vsBar(x: number, color: Color3, align: Enum.TextXAlignment): (Frame, TextLabel, TextLabel)
+	local nameText = label(vsHeader, "", UDim2.fromOffset(160, 18), UDim2.new(0.5, x, 0, 6), 15, C.Cream, BOLD_FONT, 3)
+	nameText.TextXAlignment = align
+	outline(nameText)
+	local track = frame(vsHeader, UDim2.fromOffset(160, 18), UDim2.new(0.5, x, 0, 28), C.BarBack, 2)
+	round(track, 4)
+	stroke(track, C.Espresso, 1.5)
+	local fill = frame(track, UDim2.fromScale(1, 1), UDim2.new(), color, 3)
+	round(fill, 4)
+	local hpText = label(track, "", UDim2.fromScale(1, 1), UDim2.new(), 12, C.Cream, BOLD_FONT, 4)
+	outline(hpText)
+	return fill, nameText, hpText
+end
+
+local squadFill, squadName, squadHp = vsBar(-196, C.HpAlly, Enum.TextXAlignment.Left)
+local bossFill, bossName, bossHp = vsBar(36, C.HpEnemy, Enum.TextXAlignment.Right)
+squadName.Text = player.DisplayName
+local vsSeal = frame(vsHeader, UDim2.fromOffset(40, 40), UDim2.new(0.5, -20, 0, 10), C.Crimson, 5)
+round(vsSeal)
+stroke(vsSeal, C.Trim, 2)
+label(vsSeal, "VS", UDim2.fromScale(1, 1), UDim2.new(), 16, C.Cream, TITLE_FONT, 6)
+local roundPill = frame(vsHeader, UDim2.fromOffset(120, 24), UDim2.new(0.5, -60, 0, 58), C.Parchment, 2)
+round(roundPill)
+stroke(roundPill, C.Espresso, 1.5)
+local roundText = label(roundPill, "Round 1/15", UDim2.fromScale(1, 1), UDim2.new(), 14, C.Espresso, BOLD_FONT, 3)
+local vsStageText = label(vsHeader, "", UDim2.new(1, 0, 0, 16), UDim2.fromOffset(0, 86), 13, C.Cream, TITLE_FONT, 3)
+outline(vsStageText)
+
+local challengeButton: TextButton = make("TextButton", {
+	Size = UDim2.fromOffset(150, 28),
+	Position = UDim2.new(0.5, -75, 0, 116),
+	BackgroundColor3 = C.Crimson,
+	Text = "Challenge Boss",
+	TextColor3 = C.Cream,
+	TextSize = 14,
+	Font = BOLD_FONT,
+	AutoButtonColor = true,
+	ZIndex = 33,
+}, stagePanel)
+round(challengeButton)
+local challengeStroke = stroke(challengeButton, C.Trim, 2)
+
+-- Overlays: toasts, damage numbers --------------------------------------------------------------------
+
+local overlay = frame(root, UDim2.fromScale(1, 1), UDim2.new())
+overlay.Name = "Overlay"
+overlay.ZIndex = 40
+
+local function toast(text: string, color: Color3?)
+	local box = frame(overlay, UDim2.fromOffset(0, 36), UDim2.new(0.5, 0, 0.3, 0), C.Parchment, 41)
+	box.AnchorPoint = Vector2.new(0.5, 0.5)
+	box.AutomaticSize = Enum.AutomaticSize.X
+	round(box, 8)
+	stroke(box, C.Espresso, 2)
+	make("UIPadding", { PaddingLeft = UDim.new(0, 18), PaddingRight = UDim.new(0, 18) }, box)
+	local text_ = label(box, text, UDim2.fromScale(0, 1), UDim2.new(), 18, color or C.Espresso, TITLE_FONT, 42)
+	text_.AutomaticSize = Enum.AutomaticSize.X
+	box.Position = UDim2.new(0.5, 0, 0.3, 12)
+	tween(box, 0.25, { Position = UDim2.new(0.5, 0, 0.3, 0) })
+	task.delay(2.2, function()
+		tween(box, 0.3, { BackgroundTransparency = 1 })
+		tween(text_, 0.3, { TextTransparency = 1 })
+		task.wait(0.32)
+		box:Destroy()
+	end)
+end
+
+local function floatingText(anchor: Frame, text: string, color: Color3, size: number)
+	local position = anchor.Position
+	local number = label(
+		field,
+		text,
+		UDim2.fromOffset(120, 30),
+		position + UDim2.fromOffset(math.random(-14, 14), -FIG_H - 10),
+		size,
+		color,
+		BOLD_FONT,
+		120
+	)
+	number.AnchorPoint = Vector2.new(0.5, 1)
+	outline(number)
+	tween(number, 0.6, { Position = number.Position + UDim2.fromOffset(0, -36) })
+	task.delay(0.45, function()
+		tween(number, 0.3, { TextTransparency = 1, TextStrokeTransparency = 1 })
+		task.wait(0.32)
+		number:Destroy()
+	end)
+end
+
+local function impactRing(view: UnitView, color: Color3)
+	local ring = frame(field, UDim2.fromOffset(16, 16), view.container.Position + UDim2.fromOffset(0, -60))
+	ring.AnchorPoint = Vector2.new(0.5, 0.5)
+	ring.ZIndex = 119
+	round(ring)
+	local line = stroke(ring, color, 3, 0.1)
+	tween(ring, 0.3, { Size = UDim2.fromOffset(70, 70) })
+	tween(line, 0.3, { Transparency = 1 })
+	task.delay(0.32, function()
+		ring:Destroy()
+	end)
+end
+
+-- Battle rendering ----------------------------------------------------------------------------------
+
+type Current = {
+	id: number,
+	mode: BattleRemotes.Mode,
+	stage: number,
+	roundCap: number,
+	bossUid: string?,
+}
+
+local current: Current? = nil
+local syncState: BattleRemotes.SyncPayload? = nil
+local speed = 1
+
+local function sideTotals(side: string): (number, number)
+	local hp, maxHp = 0, 0
+	for _, view in views do
+		if view.snapshot.side == side then
+			hp += view.hp
+			maxHp += view.snapshot.maxHp
+		end
+	end
+	return hp, maxHp
+end
+
+local function refreshBars()
+	local active = current
+	if not active then
+		return
+	end
+	local enemyHp, enemyMax = sideTotals("enemy")
+	if active.mode == "idle" then
+		tween(waveFill, 0.2, { Size = UDim2.fromScale(if enemyMax > 0 then enemyHp / enemyMax else 0, 1) })
+		local s = syncState
+		local wave = if s then math.min(s.wavesCleared + 1, BattleConfig.WAVES_PER_STAGE) else 1
+		waveText.Text = `Wave {wave}/{BattleConfig.WAVES_PER_STAGE} · {formatNumber(enemyHp)} HP`
+	else
+		local allyHp, allyMax = sideTotals("ally")
+		tween(squadFill, 0.2, { Size = UDim2.fromScale(if allyMax > 0 then allyHp / allyMax else 0, 1) })
+		squadHp.Text = formatNumber(allyHp)
+		local bossView = if active.bossUid then views[active.bossUid] else nil
+		if bossView then
+			local ratio = bossView.hp / bossView.snapshot.maxHp
+			tween(bossFill, 0.2, { Size = UDim2.fromScale(math.clamp(ratio, 0, 1), 1) })
+			bossHp.Text = formatNumber(bossView.hp)
+		end
+	end
+end
+
+local function setHeader(mode: BattleRemotes.Mode)
+	local showVs = mode == "story"
+	local fadeIn = if showVs then vsHeader else idleHeader
+	local fadeOut = if showVs then idleHeader else vsHeader
+	fadeIn.Visible = true
+	tween(fadeIn, 0.35, { GroupTransparency = 0 })
+	tween(fadeOut, 0.35, { GroupTransparency = 1 }).Completed:Once(function()
+		if fadeOut.GroupTransparency >= 0.99 then
+			fadeOut.Visible = false
+		end
+	end)
+	challengeButton.Visible = not showVs
+end
+
+local function lunge(actor: UnitView, target: UnitView?, onImpact: () -> ())
+	local home = actor.home
+	local reach = 0.06
+	if target and actor.snapshot.weapon ~= "bow" and actor.snapshot.weapon ~= "fan" then
+		reach = 0.35
+	end
+	local goal = home
+	if target then
+		goal = UDim2.fromScale(
+			home.X.Scale + (target.home.X.Scale - home.X.Scale) * reach,
+			home.Y.Scale + (target.home.Y.Scale - home.Y.Scale) * reach
+		)
+	end
+	local out = tween(actor.container, 0.12 / speed, { Position = goal })
+	out.Completed:Once(function()
+		onImpact()
+		tween(actor.container, 0.16 / speed, { Position = home })
+	end)
+end
+
+local function applyHit(hit: BattleConfig.Hit, kind: string)
+	local view = views[hit.target]
+	if not view then
+		return
+	end
+	view.hp = hit.hp
+	tween(view.hpFill, 0.2, { Size = UDim2.fromScale(math.clamp(hit.hp / view.snapshot.maxHp, 0, 1), 1) })
+	if kind == "heal" then
+		floatingText(view.container, `+{formatNumber(hit.amount)}`, C.Heal, 22)
+		impactRing(view, C.Jade)
+	else
+		floatingText(
+			view.container,
+			formatNumber(hit.amount),
+			if hit.crit then C.Crit else C.Cream,
+			if hit.crit then 30 else 22
+		)
+		impactRing(view, if hit.crit then C.Coin else C.Trim)
+		view.figure.GroupColor3 = Color3.fromRGB(255, 190, 180)
+		tween(view.figure, 0.25, { GroupColor3 = Color3.new(1, 1, 1) })
+	end
+	if hit.hp <= 0 and view.alive then
+		view.alive = false
+		tween(view.figure, 0.35, { GroupTransparency = 1 }).Completed:Once(function()
+			view.container.Visible = false
+		end)
+	end
+end
+
+local function skillCaption(view: UnitView, text: string)
+	local caption = label(
+		field,
+		text,
+		UDim2.fromOffset(200, 24),
+		view.home + UDim2.fromOffset(0, -FIG_H * 1.3 - 30),
+		18,
+		C.Cream,
+		TITLE_FONT,
+		121
+	)
+	caption.AnchorPoint = Vector2.new(0.5, 1)
+	outline(caption, C.CrimsonDeep)
+	task.delay(0.9, function()
+		tween(caption, 0.3, { TextTransparency = 1, TextStrokeTransparency = 1 })
+		task.wait(0.32)
+		caption:Destroy()
+	end)
+end
+
+-- Dialogue overlay ----------------------------------------------------------------------------------
+
+local dialogue = frame(root, UDim2.fromOffset(760, 124), UDim2.new(0.5, -380, 1, -NAV_HEIGHT - 132))
+dialogue.Name = "Dialogue"
+dialogue.ZIndex = 50
+dialogue.Visible = false
+
+local spriteHolder = frame(dialogue, UDim2.fromOffset(FIG_W, FIG_H), UDim2.fromOffset(0, -70))
+spriteHolder.ZIndex = 52
+make("UIScale", { Scale = 1.35 }, spriteHolder)
+
+local scrollBox = frame(dialogue, UDim2.fromScale(1, 1), UDim2.new(), C.Espresso, 51)
+round(scrollBox, 10)
+local scrollInner = frame(scrollBox, UDim2.new(1, -8, 1, -8), UDim2.fromOffset(4, 4), C.Parchment, 52)
+round(scrollInner, 8)
+stroke(scrollInner, C.Trim, 1.5)
+
+local speakerPill = frame(dialogue, UDim2.fromOffset(170, 30), UDim2.fromOffset(130, -16), C.Crimson, 55)
+round(speakerPill)
+stroke(speakerPill, C.Trim, 2)
+local speakerText = label(speakerPill, "", UDim2.fromScale(1, 1), UDim2.new(), 16, C.Cream, TITLE_FONT, 56)
+outline(speakerText, C.CrimsonDeep)
+
+local lineText =
+	label(scrollInner, "", UDim2.new(1, -170, 1, -36), UDim2.fromOffset(150, 22), 20, C.Ink, TITLE_FONT, 53)
+lineText.TextWrapped = true
+lineText.TextXAlignment = Enum.TextXAlignment.Left
+lineText.TextYAlignment = Enum.TextYAlignment.Top
+
+local advanceMark =
+	label(scrollInner, "▼", UDim2.fromOffset(20, 16), UDim2.new(1, -30, 1, -24), 14, C.Crimson, BODY_FONT, 53)
+
+local dialogueButton: TextButton = make("TextButton", {
+	Size = UDim2.new(1, 0, 1, 0),
+	BackgroundTransparency = 1,
+	Text = "",
+	ZIndex = 57,
+}, dialogue)
+
+TweenService:Create(
+	advanceMark,
+	TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+	{ Position = UDim2.new(1, -30, 1, -20) }
+):Play()
+
+type DialogueState = {
+	lines: { DialogueLine },
+	index: number,
+	typing: boolean,
+	onDone: () -> (),
+}
+
+local activeDialogue: DialogueState? = nil
+local speakerSprites: { [string]: { faction: string, weapon: string, role: string?, id: string } } = {}
+for _, hero in BattleConfig.StarterSquad do
+	speakerSprites[hero.name] = { faction = hero.faction, weapon = hero.weapon, role = hero.role, id = hero.id }
+end
+
+local function spriteFor(
+	entry: DialogueLine
+): { faction: string, weapon: string, isBoss: boolean, role: string?, id: string? }
+	local known = speakerSprites[entry.speaker]
+	if known then
+		return { faction = known.faction, weapon = known.weapon, isBoss = false, role = known.role, id = known.id }
+	end
+	for _, view in views do
+		if view.snapshot.name == entry.speaker then
+			return { faction = view.snapshot.faction, weapon = view.snapshot.weapon, isBoss = view.snapshot.isBoss }
+		end
+	end
+	return { faction = "jade", weapon = "sword", isBoss = false }
+end
+
+local function showLine(state: DialogueState)
+	local entry = state.lines[state.index]
+	local onLeft = entry.side == "ally"
+	spriteHolder:ClearAllChildren()
+	make("UIScale", { Scale = 1.35 }, spriteHolder)
+	buildFigure(spriteHolder, spriteFor(entry), not onLeft)
+	spriteHolder.Position = if onLeft then UDim2.fromOffset(10, -88) else UDim2.new(1, -FIG_W - 10, 0, -88)
+	speakerPill.Position = if onLeft then UDim2.fromOffset(150, -16) else UDim2.new(1, -320, 0, -16)
+	lineText.Position = if onLeft then UDim2.fromOffset(150, 24) else UDim2.fromOffset(24, 24)
+	speakerText.Text = entry.speaker
+	lineText.Text = entry.line
+	lineText.MaxVisibleGraphemes = 0
+	advanceMark.Visible = false
+	state.typing = true
+	task.spawn(function()
+		local length = utf8.len(entry.line) or #entry.line
+		for count = 1, length do
+			if activeDialogue ~= state or not state.typing then
+				break
+			end
+			lineText.MaxVisibleGraphemes = count
+			task.wait(0.018)
+		end
+		if activeDialogue == state then
+			state.typing = false
+			lineText.MaxVisibleGraphemes = -1
+			advanceMark.Visible = true
+		end
+	end)
+end
+
+local function closeDialogue()
+	local state = activeDialogue
+	if not state then
+		return
+	end
+	activeDialogue = nil
+	dialogue.Visible = false
+	state.onDone()
+end
+
+local function advanceDialogue()
+	local state = activeDialogue
+	if not state then
+		return
+	end
+	if state.typing then
+		state.typing = false
+		lineText.MaxVisibleGraphemes = -1
+		advanceMark.Visible = true
+		return
+	end
+	if state.index >= #state.lines then
+		closeDialogue()
+		return
+	end
+	state.index += 1
+	showLine(state)
+end
+
+local function showDialogue(lines: { DialogueLine }, onDone: () -> ())
+	if activeDialogue then
+		closeDialogue()
+	end
+	if #lines == 0 then
+		onDone()
+		return
+	end
+	local state: DialogueState = { lines = lines, index = 1, typing = false, onDone = onDone }
+	activeDialogue = state
+	dialogue.Visible = true
+	showLine(state)
+end
+
+dialogueButton.Activated:Connect(advanceDialogue)
+
+-- Skip / speed controls (bottom-left, above the story-economy bar) ---------------------------------
+
+local controls = frame(root, UDim2.fromOffset(150, 30), UDim2.new(0, 16, 1, -80))
+controls.AnchorPoint = Vector2.new(0, 1)
+controls.ZIndex = 45
+make("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	Padding = UDim.new(0, 8),
+}, controls)
+
+local function controlButton(text: string): TextButton
+	local button: TextButton = make("TextButton", {
+		Size = UDim2.fromOffset(64, 30),
+		BackgroundColor3 = C.Parchment,
+		Text = text,
+		TextColor3 = C.Espresso,
+		TextSize = 15,
+		Font = BOLD_FONT,
+		ZIndex = 46,
+	}, controls)
+	round(button, 6)
+	stroke(button, C.Espresso, 2)
+	return button
+end
+
+local skipButton = controlButton("Skip")
+local speedButton = controlButton("1x")
+
+skipButton.Activated:Connect(function()
+	if activeDialogue then
+		closeDialogue()
+	end
+end)
+
+-- Bottom navigation ---------------------------------------------------------------------------------
+
+local nav = frame(root, UDim2.fromOffset(330, 104), UDim2.new(0.5, -165, 1, -110))
+nav.Name = "BottomNav"
+nav.ZIndex = 45
+
+type NavButton = { button: TextButton, plate: Frame, caption: TextLabel, scale: UIScale }
+local navButtons: { [string]: NavButton } = {}
+
+local function medallion(name: string, glyph: string, index: number): TextButton
+	local button: TextButton = make("TextButton", {
+		Name = name,
+		Size = UDim2.fromOffset(96, 104),
+		Position = UDim2.fromOffset((index - 1) * 117, 0),
+		BackgroundTransparency = 1,
+		Text = "",
+		ZIndex = 46,
+	}, nav)
+	local scale: UIScale = make("UIScale", {}, button)
+	local ring = frame(button, UDim2.fromOffset(78, 78), UDim2.new(0.5, -39, 0, 0), C.Trim, 47)
+	round(ring)
+	stroke(ring, C.Espresso, 2)
+	local inner = frame(ring, UDim2.fromOffset(68, 68), UDim2.fromOffset(5, 5), C.Espresso, 48)
+	round(inner)
+	local core = frame(inner, UDim2.fromOffset(58, 58), UDim2.fromOffset(5, 5), C.Crimson, 49)
+	round(core)
+	stroke(core, C.Trim, 1)
+	local glyphText = label(core, glyph, UDim2.fromScale(1, 1), UDim2.new(), 28, C.Cream, TITLE_FONT, 50)
+	outline(glyphText, C.CrimsonDeep)
+	local plate = frame(button, UDim2.fromOffset(86, 20), UDim2.new(0.5, -43, 0, 80), C.Parchment, 50)
+	round(plate)
+	stroke(plate, C.Espresso, 1.5)
+	local caption = label(plate, name, UDim2.fromScale(1, 1), UDim2.new(), 13, C.Espresso, BOLD_FONT, 51)
+	navButtons[name] = { button = button, plate = plate, caption = caption, scale = scale }
+	return button
+end
+
+local battleNav = medallion("Battle", "戰", 1)
+local heroesNav = medallion("Heroes", "將", 2)
+local storyNav = medallion("Story", "卷", 3)
+
+local function highlightNav(active: string)
+	for name, entry in navButtons do
+		local on = name == active
+		tween(entry.scale, 0.15, { Scale = if on then 1.08 else 1 })
+		entry.plate.BackgroundColor3 = if on then C.Crimson else C.Parchment
+		entry.caption.TextColor3 = if on then C.Cream else C.Espresso
+	end
+end
+
+local summonButton: TextButton = make("TextButton", {
+	Name = "Summon",
+	Size = UDim2.fromOffset(76, 96),
+	Position = UDim2.new(0, 16, 0.52, -48),
+	BackgroundTransparency = 1,
+	Text = "",
+	ZIndex = 45,
+}, root)
+local summonFrame = frame(summonButton, UDim2.fromOffset(70, 70), UDim2.fromOffset(3, 0), C.Parchment, 46)
+round(summonFrame, 14)
+stroke(summonFrame, C.Espresso, 3)
+local summonTrim = frame(summonFrame, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), nil, 47)
+round(summonTrim, 10)
+stroke(summonTrim, C.Trim, 1.5)
+-- Horn: a curved brass bell with a crimson cord.
+local horn = frame(summonFrame, UDim2.fromOffset(40, 16), UDim2.fromOffset(14, 30), C.Coin, 48)
+horn.Rotation = -18
+round(horn, 8)
+stroke(horn, C.Espresso, 2)
+local bell = frame(summonFrame, UDim2.fromOffset(16, 28), UDim2.fromOffset(46, 16), C.Coin, 48)
+bell.Rotation = -18
+round(bell, 8)
+stroke(bell, C.Espresso, 2)
+local cord = frame(summonFrame, UDim2.fromOffset(28, 4), UDim2.fromOffset(18, 50), C.Crimson, 48)
+cord.Rotation = -18
+round(cord, 2)
+local summonPlate = frame(summonButton, UDim2.fromOffset(76, 20), UDim2.fromOffset(0, 74), C.Crimson, 48)
+round(summonPlate)
+stroke(summonPlate, C.Trim, 1.5)
+label(summonPlate, "Summon", UDim2.fromScale(1, 1), UDim2.new(), 13, C.Cream, BOLD_FONT, 49)
+local summonBadge = frame(summonButton, UDim2.fromOffset(22, 22), UDim2.fromOffset(60, -6), C.HpEnemy, 50)
+round(summonBadge)
+stroke(summonBadge, C.Cream, 2)
+local summonBadgeText = label(summonBadge, "0", UDim2.fromScale(1, 1), UDim2.new(), 12, C.Cream, BOLD_FONT, 51)
+summonBadge.Visible = false
+
+-- Story stage selector ------------------------------------------------------------------------------
+
+local modalShade = frame(root, UDim2.fromScale(1, 1), UDim2.new(), C.Ink, 60)
+modalShade.BackgroundTransparency = 0.45
+modalShade.Visible = false
+modalShade.Active = true
+
+local modal = frame(modalShade, UDim2.fromOffset(540, 440), UDim2.new(0.5, -270, 0.5, -210), C.Espresso, 61)
+round(modal, 12)
+local modalInner = frame(modal, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), C.Parchment, 62)
+round(modalInner, 9)
+stroke(modalInner, C.Trim, 2)
+
+local modalTitle = frame(modal, UDim2.fromOffset(190, 34), UDim2.new(0.5, -95, 0, -14), C.Crimson, 66)
+round(modalTitle)
+stroke(modalTitle, C.Trim, 2)
+local modalTitleText =
+	label(modalTitle, "Story Stages", UDim2.fromScale(1, 1), UDim2.new(), 18, C.Cream, TITLE_FONT, 67)
+outline(modalTitleText, C.CrimsonDeep)
+
+local closeModal: TextButton = make("TextButton", {
+	Size = UDim2.fromOffset(32, 32),
+	Position = UDim2.new(1, -22, 0, -10),
+	BackgroundColor3 = C.Espresso,
+	Text = "✕",
+	TextColor3 = C.Cream,
+	TextSize = 16,
+	Font = BOLD_FONT,
+	ZIndex = 67,
+}, modal)
+round(closeModal)
+stroke(closeModal, C.Trim, 1.5)
+
+local stageList: ScrollingFrame = make("ScrollingFrame", {
+	Size = UDim2.new(1, -36, 1, -56),
+	Position = UDim2.fromOffset(18, 34),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 5,
+	ScrollBarImageColor3 = C.Espresso,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ZIndex = 63,
+}, modalInner)
+make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, stageList)
+
+type StageRow = { button: TextButton, status: TextLabel, row: Frame }
+local stageRows: { [number]: StageRow } = {}
+
+local function setPanel(name: string)
+	player:SetAttribute("ActivePanel", name)
+	local events = ReplicatedStorage:FindFirstChild("MurimUIEvents")
+	if events and events:IsA("BindableEvent") then
+		events:Fire(name)
+	end
+end
+
+local function ensureStageRow(index: number): StageRow
+	local existing = stageRows[index]
+	if existing then
+		return existing
+	end
+	local story = BattleConfig.getStoryStage(index)
+	local row = frame(stageList, UDim2.new(1, -8, 0, 62), UDim2.new(), C.ParchmentDeep, 64)
+	row.LayoutOrder = index
+	round(row, 8)
+	stroke(row, C.Trim, 1)
+	local seal = frame(row, UDim2.fromOffset(40, 40), UDim2.fromOffset(10, 11), C.Espresso, 65)
+	round(seal)
+	stroke(seal, C.Trim, 1.5)
+	label(seal, tostring(index), UDim2.fromScale(1, 1), UDim2.new(), 16, C.Cream, BOLD_FONT, 66)
+	local title = label(row, story.name, UDim2.fromOffset(230, 22), UDim2.fromOffset(60, 8), 16, C.Ink, TITLE_FONT, 65)
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	local bossLine =
+		label(row, story.boss.name, UDim2.fromOffset(230, 16), UDim2.fromOffset(60, 32), 13, C.Crimson, BOLD_FONT, 65)
+	bossLine.TextXAlignment = Enum.TextXAlignment.Left
+	local status = label(row, "", UDim2.fromOffset(120, 14), UDim2.new(1, -230, 0, 40), 11, C.Espresso, BODY_FONT, 65)
+	status.TextXAlignment = Enum.TextXAlignment.Right
+	local button: TextButton = make("TextButton", {
+		Size = UDim2.fromOffset(96, 30),
+		Position = UDim2.new(1, -106, 0.5, -15),
+		BackgroundColor3 = C.Crimson,
+		Text = "Challenge",
+		TextColor3 = C.Cream,
+		TextSize = 14,
+		Font = BOLD_FONT,
+		ZIndex = 66,
+	}, row)
+	round(button)
+	stroke(button, C.Trim, 1.5)
+	button.Activated:Connect(function()
+		local s = syncState
+		if s and index <= s.currentStage then
+			BattleRemotes.get(BattleRemotes.ChallengeStage):FireServer(index)
+			modalShade.Visible = false
+			setPanel("Battle")
+		end
+	end)
+	local entry = { button = button, status = status, row = row }
+	stageRows[index] = entry
+	return entry
+end
+
+local function refreshStageList()
+	local s = syncState
+	if not s then
+		return
+	end
+	local shown = math.max(BattleConfig.STORY_STAGE_COUNT, s.currentStage)
+	for index = 1, shown do
+		local entry = ensureStageRow(index)
+		local story = BattleConfig.getStoryStage(index)
+		if index <= s.highestCleared then
+			entry.button.Text = "Replay"
+			entry.button.BackgroundColor3 = C.Espresso
+			entry.button.Active = true
+			entry.status.Text = `Cleared · +{formatNumber(story.repeatGold)} gold`
+		elseif index == s.currentStage then
+			entry.button.Text = "Challenge"
+			entry.button.BackgroundColor3 = C.Crimson
+			entry.button.Active = true
+			entry.status.Text = `+{formatNumber(story.firstClearGold)} gold · +{story.firstClearGems} jade`
+		else
+			entry.button.Text = "Locked"
+			entry.button.BackgroundColor3 = C.Step
+			entry.button.Active = false
+			entry.status.Text = ""
+		end
+	end
+end
+
+local function openStages()
+	refreshStageList()
+	modalShade.Visible = true
+	setPanel("Story")
+	local s = syncState
+	local target = if s then stageRows[s.currentStage] else nil
+	if target then
+		task.defer(function()
+			stageList.CanvasPosition =
+				Vector2.new(0, math.max(0, target.row.AbsolutePosition.Y - stageList.AbsolutePosition.Y - 80))
+		end)
+	end
+end
+
+closeModal.Activated:Connect(function()
+	modalShade.Visible = false
+	setPanel("Battle")
+end)
+
+-- Sync rendering ------------------------------------------------------------------------------------
+
+local function animateValue(textLabel: TextLabel, value: number)
+	textLabel.Text = formatNumber(value)
+end
+
+local function onSync(payload: BattleRemotes.SyncPayload)
+	syncState = payload
+	speed = payload.speed
+	speedButton.Text = `{payload.speed}x`
+	animateValue(goldValue, payload.gold)
+	animateValue(gemValue, payload.gems)
+	animateValue(scrollValue, payload.scrolls)
+	cpValue.Text = formatNumber(payload.teamPower)
+	ribbonText.Text = `Lv {payload.level} · {rankTitle(payload.level)}`
+	tween(xpFill, 0.3, { Size = UDim2.fromScale(math.clamp(payload.xp / payload.xpNext, 0, 1), 1) })
+
+	stageTitle.Text = `Stage {payload.currentStage}`
+	stageFrom.Text = tostring(payload.currentStage)
+	stageTo.Text = tostring(payload.currentStage + 1)
+	tween(progressFill, 0.3, { Size = UDim2.fromScale(payload.wavesCleared / payload.wavesPerStage, 1) })
+	local ready = payload.wavesCleared >= payload.wavesPerStage
+	challengeButton.Text = if ready then "Challenge Boss!" else "Challenge Boss"
+	challengeStroke.Color = if ready then C.Coin else C.Trim
+	challengeStroke.Thickness = if ready then 3 else 2
+
+	summonBadge.Visible = payload.scrolls > 0
+	summonBadgeText.Text = if payload.scrolls > 99 then "99+" else tostring(payload.scrolls)
+
+	if modalShade.Visible then
+		refreshStageList()
+	end
+	refreshBars()
+end
+
+-- Gold gain floats near the wallet live in the overlay, not the field.
+local function walletFloat(text: string)
+	local pill = goldValue.Parent :: Frame
+	local floater = label(
+		overlay,
+		text,
+		UDim2.fromOffset(120, 24),
+		UDim2.fromOffset(pill.AbsolutePosition.X / rootScale.Scale, pill.AbsolutePosition.Y / rootScale.Scale + 34),
+		16,
+		C.Coin,
+		BOLD_FONT,
+		45
+	)
+	outline(floater)
+	tween(
+		floater,
+		0.8,
+		{ Position = floater.Position + UDim2.fromOffset(0, 18), TextTransparency = 1, TextStrokeTransparency = 1 }
+	)
+	task.delay(0.85, function()
+		floater:Destroy()
+	end)
+end
+
+-- Remote wiring -------------------------------------------------------------------------------------
+
+local function onStart(payload: BattleRemotes.StartPayload)
+	if activeDialogue then
+		closeDialogue()
+	end
+	clearField()
+	local bossUid: string? = nil
+	for _, unit in payload.allies do
+		spawnUnit(unit)
+	end
+	for _, unit in payload.enemies do
+		spawnUnit(unit)
+		if unit.isBoss then
+			bossUid = unit.uid
+			bossName.Text = unit.name
+		end
+	end
+	current = {
+		id = payload.id,
+		mode = payload.mode,
+		stage = payload.stage,
+		roundCap = payload.roundCap,
+		bossUid = bossUid,
+	}
+	setHeader(payload.mode)
+	roundText.Text = `Round 1/{payload.roundCap}`
+	vsStageText.Text = `Stage {payload.stage} · {payload.stageName}`
+	rewardText.Text = `+{formatNumber(payload.reward.gold)}`
+	refreshBars()
+
+	local intro = payload.intro
+	if intro then
+		showDialogue(intro, function()
+			BattleRemotes.get(BattleRemotes.DialogueDone):FireServer(payload.id, "intro")
+		end)
+	end
+end
+
+local function onRound(payload: BattleRemotes.RoundPayload)
+	local active = current
+	if active and active.id == payload.id then
+		roundText.Text = `Round {payload.round}/{active.roundCap}`
+	end
+end
+
+local function onAction(payload: BattleRemotes.ActionPayload)
+	local active = current
+	if not active or active.id ~= payload.id then
+		return
+	end
+	local action = payload.action
+	local actor = views[action.actor]
+	if not actor then
+		return
+	end
+	local firstTarget = if action.hits[1] then views[action.hits[1].target] else nil
+	if action.kind == "skill" and action.skill then
+		skillCaption(actor, action.skill)
+	end
+	local target = if action.kind == "heal" then nil else firstTarget
+	lunge(actor, target, function()
+		for _, hit in action.hits do
+			applyHit(hit, action.kind)
+		end
+		refreshBars()
+	end)
+end
+
+local function onEnd(payload: BattleRemotes.EndPayload)
+	local active = current
+	if not active or active.id ~= payload.id then
+		return
+	end
+	local rewards = payload.rewards
+	if payload.mode == "story" then
+		if payload.result == "victory" and rewards then
+			local parts = { `+{formatNumber(rewards.gold)} gold` }
+			if rewards.gems > 0 then
+				table.insert(parts, `+{rewards.gems} jade`)
+			end
+			if rewards.scrolls > 0 then
+				table.insert(parts, `+{rewards.scrolls} scroll`)
+			end
+			toast(`{if payload.firstClear then "Stage cleared" else "Victory"}  {table.concat(parts, "  ")}`)
+		elseif payload.result == "timeout" then
+			toast("Round limit reached", C.Crimson)
+		elseif payload.result == "defeat" then
+			toast("Defeated", C.Crimson)
+		end
+	elseif payload.result == "victory" and rewards then
+		walletFloat(`+{formatNumber(rewards.gold)}`)
+		if rewards.scrolls > 0 then
+			toast("Summon scroll found")
+		end
+	end
+	if payload.levelUp then
+		task.delay(0.6, function()
+			toast(`Squad Lv {payload.levelUp}`, C.Jade)
+		end)
+	end
+	local line = payload.line
+	if line then
+		task.delay(0.5 / speed, function()
+			showDialogue({ line }, function()
+				BattleRemotes.get(BattleRemotes.DialogueDone):FireServer(payload.id, "outro")
+			end)
+		end)
+	end
+end
+
+BattleRemotes.get(BattleRemotes.BattleStart).OnClientEvent:Connect(onStart)
+BattleRemotes.get(BattleRemotes.BattleRound).OnClientEvent:Connect(onRound)
+BattleRemotes.get(BattleRemotes.BattleAction).OnClientEvent:Connect(onAction)
+BattleRemotes.get(BattleRemotes.BattleEnd).OnClientEvent:Connect(onEnd)
+BattleRemotes.get(BattleRemotes.BattleSync).OnClientEvent:Connect(onSync)
+
+speedButton.Activated:Connect(function()
+	local nextSpeed = if speed == 1 then 2 else 1
+	BattleRemotes.get(BattleRemotes.SetSpeed):FireServer(nextSpeed)
+end)
+
+challengeButton.Activated:Connect(function()
+	local s = syncState
+	if s then
+		BattleRemotes.get(BattleRemotes.ChallengeStage):FireServer(s.currentStage)
+	end
+end)
+
+battleNav.Activated:Connect(function()
+	modalShade.Visible = false
+	setPanel("Battle")
+end)
+heroesNav.Activated:Connect(function()
+	modalShade.Visible = false
+	setPanel("Heroes")
+end)
+storyNav.Activated:Connect(openStages)
+
+summonButton.Activated:Connect(function()
+	local module = script.Parent and script.Parent:FindFirstChild("SummonUI")
+	if module and module:IsA("ModuleScript") then
+		local ok, summonUI = pcall(require, module)
+		if ok and type(summonUI) == "table" and type((summonUI :: any).ToggleSummonUI) == "function" then
+			(summonUI :: any).ToggleSummonUI()
+		end
+	end
+	setPanel("Summon")
+end)
+
+player:GetAttributeChangedSignal("ActivePanel"):Connect(function()
+	local panel = player:GetAttribute("ActivePanel")
+	highlightNav(if type(panel) == "string" then panel else "Battle")
+end)
+highlightNav("Battle")
+
+local function watchViewport()
+	rescale()
+	local camera = Workspace.CurrentCamera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	end
+end
+watchViewport()
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
+
+gui.Parent = playerGui
+BattleRemotes.get(BattleRemotes.RequestSync):FireServer()
