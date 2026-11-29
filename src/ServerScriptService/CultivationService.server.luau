@@ -9,6 +9,7 @@ local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
 local Summons = require(ReplicatedStorage.Shared.Summons)
 
 local PlayerData = require(script.Parent.Persistence.PlayerData)
+local SectService = require(script.Parent.Sect.SectService)
 
 type Realm = typeof(Realms[1])
 
@@ -384,6 +385,7 @@ local function tickLoop()
 			end
 
 			qiGain *= state.qiMultiplier
+			qiGain += SectService.getQiPerSecond(player, state) * deltaTime
 
 			state.qi += qiGain
 			state.totalQiEarned += qiGain

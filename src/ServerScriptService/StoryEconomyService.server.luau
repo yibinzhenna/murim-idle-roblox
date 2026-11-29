@@ -40,6 +40,7 @@ local playerStates: { [Player]: StoryEconomyState } = {}
 local lastActionTimes: { [Player]: { [string]: number } } = {}
 local remotes: { [string]: RemoteEvent } = {}
 local spiritStonesGranted: BindableEvent
+local spendCoins: BindableFunction
 
 local function createRemotes()
 	local folder = ReplicatedStorage:FindFirstChild(StoryEconomyNet.FOLDER_NAME)
@@ -81,6 +82,16 @@ local function createBridge()
 		event = created
 	end
 	spiritStonesGranted = event :: BindableEvent
+
+	-- ServerStorage.StoryEconomyBridge.SpendCoins:Invoke(player, amount) -> boolean (server-only).
+	local spend = bridge:FindFirstChild("SpendCoins") :: BindableFunction?
+	if not spend then
+		local created = Instance.new("BindableFunction")
+		created.Name = "SpendCoins"
+		created.Parent = bridge
+		spend = created
+	end
+	spendCoins = spend :: BindableFunction
 end
 
 local function createDefaultState(): StoryEconomyState
@@ -315,6 +326,19 @@ local function onSyncRequest(player: Player)
 	end
 end
 
+local function onSpendCoins(player: Player, amount: unknown): boolean
+	local state = playerStates[player]
+	if not state or typeof(amount) ~= "number" or amount <= 0 or amount ~= math.floor(amount) then
+		return false
+	end
+	if state.coins < amount then
+		return false
+	end
+	state.coins -= amount
+	sync(player)
+	return true
+end
+
 local function onPlayerAdded(player: Player)
 	local profile = PlayerData.waitForProfile(player)
 	if not profile then
@@ -342,6 +366,7 @@ local function initialize()
 	remotes[StoryEconomyNet.UpgradeGear].OnServerEvent:Connect(onUpgradeGear)
 	remotes[StoryEconomyNet.BuyShopItem].OnServerEvent:Connect(onBuyShopItem)
 	remotes[StoryEconomyNet.StoryEconomySync].OnServerEvent:Connect(onSyncRequest)
+	spendCoins.OnInvoke = onSpendCoins
 
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)

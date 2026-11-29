@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Characters = require(ReplicatedStorage.Shared.Characters)
 local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
 local Realms = require(ReplicatedStorage.Shared.Realms)
+local SectConfig = require(ReplicatedStorage.Shared.SectConfig)
 local Summons = require(ReplicatedStorage.Shared.Summons)
 
 local ProfileSchema = require(script.Parent.ProfileSchema)
@@ -19,7 +20,8 @@ local OfflineGains = {
 	MIN_SUMMARY_SECONDS = OfflineGainsConfig.MIN_SUMMARY_SECONDS,
 }
 
--- Mirrors CultivationService's passive rate: realm passive Qi/s * best manual * companion bonus.
+-- Mirrors CultivationService's passive rate: realm passive Qi/s * best manual * companion bonus,
+-- plus the flat Qi/s from assigned sect disciples.
 function OfflineGains.getQiPerSecond(profile: ProfileSchema.Profile): number
 	local realm = Realms[profile.realm] or Realms[1]
 	local bestManualMultiplier = 1.0
@@ -30,6 +32,7 @@ function OfflineGains.getQiPerSecond(profile: ProfileSchema.Profile): number
 		end
 	end
 	return realm.passiveQiPerSec * bestManualMultiplier * Characters.calculateQiBonus(profile.characters)
+		+ SectConfig.getQiPerSecond(profile.sect)
 end
 
 -- Returns (qiGained, elapsedSeconds). A profile that has never been saved earns nothing.
