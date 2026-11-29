@@ -8,6 +8,8 @@ local Remotes = {
 	StateSync = "StateSync",
 	RequestSummon = "RequestSummon",
 	SummonResult = "SummonResult",
+	CompletePrologue = "CompletePrologue",
+	RequestTutorialSummon = "RequestTutorialSummon",
 }
 
 function Remotes.GetRemote(remoteName: string): RemoteEvent

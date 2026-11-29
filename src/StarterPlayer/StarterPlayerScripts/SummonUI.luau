@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local Characters = require(ReplicatedStorage.Shared.Characters)
 local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local Summons = require(ReplicatedStorage.Shared.Summons)
@@ -11,10 +12,24 @@ local Summons = require(ReplicatedStorage.Shared.Summons)
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
+type DisplayEntry = {
+	id: string,
+	name: string,
+	subtitle: string?,
+	rarity: string,
+	bonusText: string,
+	shortBonusText: string,
+	lore: string,
+}
+
 local summonGui: ScreenGui? = nil
 local isAnimating = false
+local animationClosedEvent = Instance.new("BindableEvent")
 
 local SummonUI = {}
+
+-- Fires with `isTutorial: boolean` whenever a summon reveal is dismissed.
+SummonUI.AnimationClosed = animationClosedEvent.Event
 
 local function getRarityTier(rarityId: string)
 	return Summons.getRarityTier(rarityId)
@@ -131,7 +146,48 @@ local function createSummonPanel(): ScreenGui
 	return screenGui
 end
 
-local function createAnimationOverlay(): Frame
+local function resolvePull(pull: Summons.SummonPull): DisplayEntry?
+	if pull.kind == "character" then
+		local character = Characters.get(pull.id)
+		if not character then
+			return nil
+		end
+		local bonusPercent = math.floor(character.qiBonus * 100 + 0.5)
+		return {
+			id = character.id,
+			name = character.name,
+			subtitle = `{character.title} · {character.faction}`,
+			rarity = character.rarity,
+			bonusText = string.format("Companion · Qi +%d%%", bonusPercent),
+			shortBonusText = string.format("Qi +%d%%", bonusPercent),
+			lore = character.lore,
+		}
+	end
+
+	local manual = Summons.getManual(pull.id)
+	if not manual then
+		return nil
+	end
+	local rarity = getRarityTier(manual.rarity)
+	return {
+		id = manual.id,
+		name = (if rarity then rarity.titlePrefix else "") .. manual.name,
+		subtitle = nil,
+		rarity = manual.rarity,
+		bonusText = string.format("Qi Bonus: ×%.2f", manual.qiMultiplier),
+		shortBonusText = string.format("×%.2f", manual.qiMultiplier),
+		lore = manual.lore,
+	}
+end
+
+local function createAnimationGui(): ScreenGui
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "SummonReveal"
+	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = true
+	screenGui.DisplayOrder = 30
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
 	local overlay = Instance.new("Frame")
 	overlay.Name = "AnimationOverlay"
 	overlay.Size = UDim2.new(1, 0, 1, 0)
@@ -148,7 +204,8 @@ local function createAnimationOverlay(): Frame
 	centerFrame.BackgroundTransparency = 1
 	centerFrame.Parent = overlay
 
-	return overlay
+	overlay.Parent = screenGui
+	return screenGui
 end
 
 local function createGlowEffect(parent: Frame, color: Color3, size: number)
@@ -170,14 +227,14 @@ local function createGlowEffect(parent: Frame, color: Color3, size: number)
 	return glow
 end
 
-local function createCard(manual: typeof(Summons.Manuals[1]), index: number, total: number): Frame
-	local rarity = getRarityTier(manual.rarity)
+local function createCard(entry: DisplayEntry, index: number, total: number): Frame
+	local rarity = getRarityTier(entry.rarity)
 	if not rarity then
 		rarity = Summons.RarityTiers[1]
 	end
 
 	local card = Instance.new("Frame")
-	card.Name = "Card_" .. manual.id
+	card.Name = "Card_" .. entry.id
 	card.BackgroundColor3 = UITheme.Colors.InkLight
 	card.BorderSizePixel = 0
 	card.ZIndex = 11
@@ -256,7 +313,7 @@ local function createCard(manual: typeof(Summons.Manuals[1]), index: number, tot
 	nameLabel.Size = UDim2.new(1, 0, 0, total == 1 and 50 or 30)
 	nameLabel.Position = UDim2.new(0, 0, 0, 0)
 	nameLabel.BackgroundTransparency = 1
-	nameLabel.Text = rarity.titlePrefix .. manual.name
+	nameLabel.Text = entry.name
 	nameLabel.TextColor3 = rarity.color
 	nameLabel.Font = UITheme.Fonts.Title
 	nameLabel.TextSize = total == 1 and 20 or 14
@@ -270,7 +327,7 @@ local function createCard(manual: typeof(Summons.Manuals[1]), index: number, tot
 	rarityLabel.Size = UDim2.new(1, 0, 0, total == 1 and 30 or 20)
 	rarityLabel.Position = UDim2.new(0, 0, 0, total == 1 and 55 or 35)
 	rarityLabel.BackgroundTransparency = 1
-	rarityLabel.Text = rarity.name
+	rarityLabel.Text = if entry.subtitle and total == 1 then `{rarity.name} · {entry.subtitle}` else rarity.name
 	rarityLabel.TextColor3 = rarity.color
 	rarityLabel.Font = UITheme.Fonts.Body
 	rarityLabel.TextSize = total == 1 and 16 or 12
@@ -283,7 +340,7 @@ local function createCard(manual: typeof(Summons.Manuals[1]), index: number, tot
 		loreLabel.Size = UDim2.new(1, 0, 0, 100)
 		loreLabel.Position = UDim2.new(0, 0, 0, 100)
 		loreLabel.BackgroundTransparency = 1
-		loreLabel.Text = manual.lore
+		loreLabel.Text = entry.lore
 		loreLabel.TextColor3 = UITheme.Colors.TextDim
 		loreLabel.Font = UITheme.Fonts.Body
 		loreLabel.TextSize = 14
@@ -297,7 +354,7 @@ local function createCard(manual: typeof(Summons.Manuals[1]), index: number, tot
 		bonusLabel.Size = UDim2.new(1, 0, 0, 40)
 		bonusLabel.Position = UDim2.new(0, 0, 1, -50)
 		bonusLabel.BackgroundTransparency = 1
-		bonusLabel.Text = string.format("Qi Bonus: ×%.2f", manual.qiMultiplier)
+		bonusLabel.Text = entry.bonusText
 		bonusLabel.TextColor3 = UITheme.Colors.Jade
 		bonusLabel.Font = UITheme.Fonts.Title
 		bonusLabel.TextSize = 18
@@ -309,7 +366,7 @@ local function createCard(manual: typeof(Summons.Manuals[1]), index: number, tot
 		bonusLabel.Size = UDim2.new(1, 0, 0, 20)
 		bonusLabel.Position = UDim2.new(0, 0, 1, -30)
 		bonusLabel.BackgroundTransparency = 1
-		bonusLabel.Text = string.format("×%.2f", manual.qiMultiplier)
+		bonusLabel.Text = entry.shortBonusText
 		bonusLabel.TextColor3 = UITheme.Colors.Jade
 		bonusLabel.Font = UITheme.Fonts.Body
 		bonusLabel.TextSize = 12
@@ -322,16 +379,26 @@ local function createCard(manual: typeof(Summons.Manuals[1]), index: number, tot
 	return card
 end
 
-local function playSummonAnimation(highestRarity: string, manuals: { typeof(Summons.Manuals[1]) })
+local function playSummonAnimation(highestRarity: string, manuals: { DisplayEntry }, isTutorial: boolean)
 	if isAnimating then
 		return
 	end
 	isAnimating = true
 
-	local animOverlay = createAnimationOverlay()
-	animOverlay.Parent = summonGui
+	local animOverlay = createAnimationGui()
+	animOverlay.Parent = playerGui
 
-	local centerFrame = animOverlay:FindFirstChild("CenterFrame") :: Frame
+	local overlayFrame = animOverlay:FindFirstChild("AnimationOverlay") :: Frame
+	local centerFrame = overlayFrame:FindFirstChild("CenterFrame") :: Frame
+
+	local function closeAnimation()
+		if not isAnimating then
+			return
+		end
+		animOverlay:Destroy()
+		isAnimating = false
+		animationClosedEvent:Fire(isTutorial)
+	end
 
 	local rarity = getRarityTier(highestRarity)
 	if not rarity then
@@ -426,10 +493,7 @@ local function playSummonAnimation(highestRarity: string, manuals: { typeof(Summ
 		skipCorner.CornerRadius = UDim.new(0, 8)
 		skipCorner.Parent = skipButton
 
-		skipButton.Activated:Connect(function()
-			animOverlay:Destroy()
-			isAnimating = false
-		end)
+		skipButton.Activated:Connect(closeAnimation)
 	end
 
 	local closeButton = Instance.new("TextButton")
@@ -455,23 +519,20 @@ local function playSummonAnimation(highestRarity: string, manuals: { typeof(Summ
 	closeCorner.CornerRadius = UDim.new(0, 8)
 	closeCorner.Parent = closeButton
 
-	closeButton.Activated:Connect(function()
-		animOverlay:Destroy()
-		isAnimating = false
-	end)
+	closeButton.Activated:Connect(closeAnimation)
 end
 
-local function onSummonResult(result: { pulledManuals: { string }, highestRarity: string })
-	local manuals = {}
-	for _, manualId in result.pulledManuals do
-		local manual = Summons.getManual(manualId)
-		if manual then
-			table.insert(manuals, manual)
+local function onSummonResult(result: Summons.SummonResult)
+	local entries = {}
+	for _, pull in result.pulls do
+		local entry = resolvePull(pull)
+		if entry then
+			table.insert(entries, entry)
 		end
 	end
 
-	if #manuals > 0 then
-		playSummonAnimation(result.highestRarity, manuals)
+	if #entries > 0 then
+		playSummonAnimation(result.highestRarity, entries, result.isTutorial == true)
 	end
 end
 
@@ -503,11 +564,11 @@ function SummonUI.ToggleSummonUI()
 		multiButton.Activated:Connect(function()
 			requestSummon("multi")
 		end)
-
-		RemotesModule.GetRemote(RemotesModule.SummonResult).OnClientEvent:Connect(onSummonResult)
 	end
 
 	summonGui.Enabled = not summonGui.Enabled
 end
+
+RemotesModule.GetRemote(RemotesModule.SummonResult).OnClientEvent:Connect(onSummonResult)
 
 return SummonUI

@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local SummonUI = require(script.Parent:WaitForChild("SummonUI") :: ModuleScript)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -20,6 +21,11 @@ type StateData = {
 	nextRealmQiRequired: number?,
 	spiritStones: number,
 	qiMultiplier: number,
+	prologueCompleted: boolean,
+	tutorialSummonClaimed: boolean,
+	ownedCharacters: { [string]: number },
+	characterCount: number,
+	characterQiBonus: number,
 }
 
 local currentState: StateData? = nil
@@ -96,6 +102,18 @@ local function createHUD(): ScreenGui
 	spiritStonesLabel.TextSize = UITheme.Sizes.SmallText
 	spiritStonesLabel.TextXAlignment = Enum.TextXAlignment.Left
 	spiritStonesLabel.Parent = mainFrame
+
+	local companionsLabel = Instance.new("TextLabel")
+	companionsLabel.Name = "CompanionsLabel"
+	companionsLabel.Size = UDim2.new(1, 0, 0, 20)
+	companionsLabel.Position = UDim2.new(0, 0, 0, 90)
+	companionsLabel.BackgroundTransparency = 1
+	companionsLabel.Text = ""
+	companionsLabel.TextColor3 = UITheme.Colors.GoldMuted
+	companionsLabel.Font = UITheme.Fonts.Body
+	companionsLabel.TextSize = UITheme.Sizes.SmallText
+	companionsLabel.TextXAlignment = Enum.TextXAlignment.Right
+	companionsLabel.Parent = mainFrame
 
 	local progressFrame = Instance.new("Frame")
 	progressFrame.Name = "ProgressFrame"
@@ -192,6 +210,7 @@ local function updateHUD(gui: ScreenGui, state: StateData)
 	local qiLabel = mainFrame:FindFirstChild("QiLabel") :: TextLabel
 	local qiRateLabel = mainFrame:FindFirstChild("QiRateLabel") :: TextLabel
 	local spiritStonesLabel = mainFrame:FindFirstChild("SpiritStonesLabel") :: TextLabel
+	local companionsLabel = mainFrame:FindFirstChild("CompanionsLabel") :: TextLabel
 	local progressFrame = mainFrame:FindFirstChild("ProgressFrame") :: Frame
 	local progressBar = progressFrame:FindFirstChild("ProgressBar") :: Frame
 	local progressLabel = progressFrame:FindFirstChild("ProgressLabel") :: TextLabel
@@ -212,6 +231,13 @@ local function updateHUD(gui: ScreenGui, state: StateData)
 		string.format("+%.1f Qi/sec%s%s", qiPerSec, if state.isMeditating then " [Med]" else "", multiplierText)
 
 	spiritStonesLabel.Text = string.format("Spirit Stones: %d", state.spiritStones)
+	companionsLabel.Text = if state.characterCount > 0
+		then string.format(
+			"Companions: %d (Qi +%d%%)",
+			state.characterCount,
+			math.floor((state.characterQiBonus - 1) * 100 + 0.5)
+		)
+		else ""
 
 	if state.nextRealmName and state.nextRealmQiRequired then
 		local progress = math.clamp(state.qi / state.nextRealmQiRequired, 0, 1)
@@ -268,10 +294,7 @@ local function setupHUD()
 	end)
 
 	summonButton.Activated:Connect(function()
-		local summonUIModule = script.Parent:FindFirstChild("SummonUI")
-		if summonUIModule then
-			require(summonUIModule).ToggleSummonUI()
-		end
+		SummonUI.ToggleSummonUI()
 	end)
 
 	if currentState then

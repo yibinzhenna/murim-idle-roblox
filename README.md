@@ -94,6 +94,12 @@ GitHub Actions automatically runs on PRs:
 - **Meditation**: Toggle meditation for bonus Qi generation
 - **Realm Breakthrough**: Advance to higher realms when you've accumulated enough Qi
 
+### Murim War Prologue
+
+- First-time players open on the Siege of Jade Lotus Peak, told in a visual-novel dialogue overlay (click to complete/advance, or Skip Prologue)
+- Elder Shen, Lin Mei and General Wei then guide a free, one-time Tutorial 10x Summon that guarantees all three as companions
+- Companions add a flat Qi bonus on top of your best manual
+
 ### Martial Realms
 
 1. **Qi Condensation I-III**: Early cultivation stages
