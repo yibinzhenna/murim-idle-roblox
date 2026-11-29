@@ -121,3 +121,11 @@ MIT
 - `StarterPlayerScripts/StoryEconomyUI.client.luau` — bottom-left Story / Gear / Shop bar with live Coins and Gems.
 
 Purchased Spirit Stones fire `ServerStorage.StoryEconomyBridge.SpiritStonesGranted` (`player, amount`) so the summon service can credit them.
+
+## Story Stages & Idle Spoils
+
+- `ReplicatedStorage/StageConfig.luau` — idle spoils tuning (8h cap, one mob cycle per minute) and the shared pot math; `StageRemotes.luau` holds the `StageAction` / `StageSync` remotes.
+- `ServerScriptService/Stages/StageService.luau` — server-authoritative Story Stage progress, squad level/XP and the idle pot, saved as the optional profile key `stages`. AutoBattleService seeds its squad from it and reports every stage clear, which advances the farm stage.
+- `StarterPlayerScripts/IdleSpoilsUI.client.luau` — the top-right 寶 chest button and the Idle Spoils panel with its Collect button (`ActivePanel == "IdleSpoils"`).
+
+Collected Coins go through `ServerStorage.StoryEconomyBridge.GrantCoins` (`player, amount -> boolean`). Each Spirit Iron cache pays out as one idle-wave drop through `GearService.grantArenaRewards`. In Studio, set the ServerScriptService attribute `StudioSimulateOfflineSeconds` to start the idle pot that many seconds old on the next join.

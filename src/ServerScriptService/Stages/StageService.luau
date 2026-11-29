@@ -1,0 +1,298 @@
+--!strict
+
+-- Server-authoritative Story Stage progress and idle spoils (see StageConfig / StageRemotes).
+--
+-- Wiring:
+--   AutoBattleService seeds its squad from `StageService.waitForProgress(player)` on join, reports every change
+--   with `StageService.recordProgress(player, highestCleared, level, xp)`, and registers
+--   `StageService.bindBattle({ grantXp = ... })` so collected Hero XP levels the live squad.
+--   Collected Coins go through ServerStorage.StoryEconomyBridge.GrantCoins; Spirit Iron caches pay out as
+--   idle-wave drops through `GearService.grantArenaRewards`.
+-- Saved as the profile key `stages`.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+local ServerStorage = game:GetService("ServerStorage")
+
+local EconomyConfig = require(ReplicatedStorage.EconomyConfig)
+local StageConfig = require(ReplicatedStorage.StageConfig)
+local StageRemotes = require(ReplicatedStorage.StageRemotes)
+
+local GearService = require(script.Parent.Parent.Gear.GearService)
+local PlayerData = require(script.Parent.Parent.Persistence.PlayerData)
+
+type SaveData = StageConfig.SaveData
+
+export type Progress = {
+	highestCleared: number,
+	level: number,
+	xp: number,
+}
+
+export type BattleHooks = {
+	-- Adds squad XP to the live battle state; returns false when the squad is not loaded yet.
+	grantXp: (player: Player, amount: number) -> (boolean, number?),
+}
+
+local SECTION_NAME = "stages"
+local ACTION_COOLDOWN = 0.5
+local PROGRESS_WAIT_SECONDS = 60
+-- Studio-only playtest aid shared with PlayerData: pretend the idle mark is this many seconds old on join.
+local STUDIO_OFFLINE_ATTRIBUTE = "StudioSimulateOfflineSeconds"
+local Actions = StageRemotes.Actions
+
+local StageService = {}
+
+local states: { [Player]: SaveData } = {}
+local lastAction: { [Player]: number } = {}
+local collecting: { [Player]: boolean } = {}
+local syncRemote: RemoteEvent
+local battleHooks: BattleHooks? = nil
+local started = false
+
+function StageService.bindBattle(hooks: BattleHooks)
+	battleHooks = hooks
+end
+
+local function buildSnapshot(save: SaveData): StageRemotes.Snapshot
+	return {
+		stage = StageConfig.farmStage(save.highestCleared),
+		highestCleared = save.highestCleared,
+		pot = StageConfig.computePot(save, os.time()),
+		capSeconds = StageConfig.IDLE_CAP_SECONDS,
+		minCollectSeconds = StageConfig.MIN_COLLECT_SECONDS,
+	}
+end
+
+local function sync(player: Player, notice: StageRemotes.Notice?, summary: StageRemotes.Summary?)
+	local save = states[player]
+	if save then
+		syncRemote:FireClient(player, buildSnapshot(save), notice, summary)
+	end
+end
+
+local function reply(player: Player, ok: boolean, text: string)
+	sync(player, { ok = ok, text = text })
+end
+
+-- Yields until the player's saved progress is loaded. nil = the player left (or loading never finished).
+function StageService.waitForProgress(player: Player): Progress?
+	local deadline = os.clock() + PROGRESS_WAIT_SECONDS
+	while player.Parent == Players and os.clock() < deadline do
+		local save = states[player]
+		if save then
+			return { highestCleared = save.highestCleared, level = save.squadLevel, xp = save.squadXp }
+		end
+		task.wait(0.1)
+	end
+	return nil
+end
+
+local function settleBank(save: SaveData, now: number)
+	save.bank = StageConfig.computePot(save, now)
+	save.idleMark = now
+end
+
+-- Server-only. Spoils earned so far are settled at the old stage before the farm stage advances.
+function StageService.recordProgress(player: Player, highestCleared: number, level: number, xp: number)
+	local save = states[player]
+	if not save then
+		return
+	end
+	local cleared = math.clamp(math.floor(highestCleared), 0, StageConfig.MAX_STAGE)
+	local stageChanged = cleared ~= save.highestCleared
+	if stageChanged then
+		settleBank(save, os.time())
+		save.highestCleared = cleared
+	end
+	save.squadLevel = math.clamp(math.floor(level), 1, StageConfig.MAX_LEVEL)
+	save.squadXp = math.clamp(xp, 0, StageConfig.MAX_AMOUNT)
+	if stageChanged then
+		sync(player)
+	end
+end
+
+local function grantCoins(player: Player, amount: number): boolean
+	local bridge = ServerStorage:FindFirstChild("StoryEconomyBridge")
+	local grant = bridge and bridge:FindFirstChild("GrantCoins")
+	if not (grant and grant:IsA("BindableFunction")) then
+		return false
+	end
+	local ok, granted = pcall(function(): unknown
+		return grant:Invoke(player, amount)
+	end)
+	return ok and granted == true
+end
+
+local function collect(player: Player, save: SaveData)
+	if collecting[player] then
+		return
+	end
+	local now = os.time()
+	local pot = StageConfig.computePot(save, now)
+	if pot.seconds < StageConfig.MIN_COLLECT_SECONDS then
+		reply(player, false, "Your squad is still gathering spoils.")
+		return
+	end
+	local hooks = battleHooks
+	if not hooks then
+		reply(player, false, "The battle squad is still assembling. Try again shortly.")
+		return
+	end
+	local stage = StageConfig.farmStage(save.highestCleared)
+	local rewards = StageConfig.toRewards(pot, stage)
+	if rewards.ironCaches > 0 and player:GetAttribute(EconomyConfig.BALANCE_ATTRIBUTE) == nil then
+		reply(player, false, "The armory is still opening. Try again shortly.")
+		return
+	end
+
+	collecting[player] = true
+	-- Coins are the one grant that can be refused; on refusal the pot stays intact.
+	if rewards.coins > 0 and not grantCoins(player, rewards.coins) then
+		collecting[player] = nil
+		reply(player, false, "The coin ledger is not ready. Try again shortly.")
+		return
+	end
+	save.bank = {
+		seconds = 0,
+		coins = math.max(0, pot.coins - rewards.coins),
+		xp = math.max(0, pot.xp - rewards.xp),
+		ironCaches = math.max(0, pot.ironCaches - rewards.ironCaches),
+	}
+	save.idleMark = now
+
+	local levelUp: number? = nil
+	local xpGranted = 0
+	if rewards.xp > 0 then
+		local ok, leveled = hooks.grantXp(player, rewards.xp)
+		if ok then
+			xpGranted = rewards.xp
+			levelUp = leveled
+		else
+			save.bank.xp += rewards.xp
+		end
+	end
+	for _ = 1, rewards.ironCaches do
+		GearService.grantArenaRewards(player, "idle", stage, false)
+	end
+	collecting[player] = nil
+
+	sync(player, { ok = true, text = "Spoils collected." }, {
+		stage = stage,
+		seconds = pot.seconds,
+		capped = StageConfig.isCapped(pot),
+		coins = rewards.coins,
+		xp = xpGranted,
+		spiritIron = rewards.spiritIron,
+		levelUp = levelUp,
+	})
+end
+
+local handlers: { [string]: (Player, SaveData) -> () } = {
+	[Actions.Sync] = function(player: Player)
+		sync(player)
+	end,
+	[Actions.Collect] = collect,
+}
+
+local function onAction(player: Player, action: unknown)
+	local save = states[player]
+	if not save or typeof(action) ~= "string" then
+		return
+	end
+	local handler = handlers[action]
+	if not handler then
+		return
+	end
+	local now = os.clock()
+	if now - (lastAction[player] or 0) < ACTION_COOLDOWN then
+		return
+	end
+	lastAction[player] = now
+	handler(player, save)
+end
+
+local function writeProfile(player: Player, profile: PlayerData.Profile)
+	local save = states[player]
+	if save then
+		profile.stages = StageConfig.sanitize(save)
+	end
+end
+
+local function studioOfflineSeconds(): number
+	if not RunService:IsStudio() then
+		return 0
+	end
+	local seconds = ServerScriptService:GetAttribute(STUDIO_OFFLINE_ATTRIBUTE)
+	if typeof(seconds) == "number" and seconds > 0 and seconds == seconds then
+		return math.floor(math.min(seconds, StageConfig.IDLE_CAP_SECONDS * 2))
+	end
+	return 0
+end
+
+local function onPlayerAdded(player: Player)
+	if states[player] then
+		return
+	end
+	local profile = PlayerData.waitForProfile(player)
+	if not profile or player.Parent ~= Players or states[player] then
+		return
+	end
+	local save = StageConfig.sanitize(profile.stages)
+	local now = os.time()
+	if save.idleMark <= 0 or save.idleMark > now then
+		save.idleMark = now
+	end
+	save.idleMark -= studioOfflineSeconds()
+	states[player] = save
+	sync(player)
+end
+
+local function onPlayerRemoving(player: Player)
+	PlayerData.releaseSection(player, SECTION_NAME)
+	states[player] = nil
+	lastAction[player] = nil
+	collecting[player] = nil
+end
+
+local function createRemotes(): RemoteEvent
+	local folder = ReplicatedStorage:FindFirstChild(StageRemotes.FOLDER_NAME)
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = StageRemotes.FOLDER_NAME
+		folder.Parent = ReplicatedStorage
+	end
+	assert(folder, "StageRemotes folder missing")
+
+	local remotes: { [string]: RemoteEvent } = {}
+	for _, name in { StageRemotes.ACTION, StageRemotes.SYNC } do
+		local remote = folder:FindFirstChild(name) :: RemoteEvent?
+		if not remote then
+			local created = Instance.new("RemoteEvent")
+			created.Name = name
+			created.Parent = folder
+			remote = created
+		end
+		remotes[name] = remote :: RemoteEvent
+	end
+	remotes[StageRemotes.ACTION].OnServerEvent:Connect(onAction)
+	return remotes[StageRemotes.SYNC]
+end
+
+function StageService.start()
+	if started then
+		return
+	end
+	started = true
+	syncRemote = createRemotes()
+	PlayerData.registerSection(SECTION_NAME, writeProfile)
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, player in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, player)
+	end
+end
+
+return StageService

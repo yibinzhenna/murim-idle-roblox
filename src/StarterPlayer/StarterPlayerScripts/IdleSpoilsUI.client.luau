@@ -1,0 +1,413 @@
+--!strict
+
+-- Idle Spoils: the arena's top-right chest button and panel. Shows the uncollected idle pot (Coins, Spirit Iron,
+-- Hero XP) accrued at the current Story Stage, previews it between syncs with StageConfig, and asks StageService
+-- to collect. Display only: the server computes and grants every reward.
+-- Opens when LocalPlayer.ActivePanel == "IdleSpoils".
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local EconomyConfig = require(ReplicatedStorage.EconomyConfig)
+local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
+local StageConfig = require(ReplicatedStorage.StageConfig)
+local StageRemotes = require(ReplicatedStorage.StageRemotes)
+
+type Snapshot = StageRemotes.Snapshot
+
+local PANEL_NAME = "IdleSpoils"
+local REF_HEIGHT = 720
+local MIN_WIDTH = 1280
+local REFRESH_SECONDS = 0.5
+local RESYNC_SECONDS = 30
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
+local actionRemote = StageRemotes.getRemote(StageRemotes.ACTION)
+local syncRemote = StageRemotes.getRemote(StageRemotes.SYNC)
+
+local function hex(value: string): Color3
+	return Color3.fromHex(value)
+end
+
+local C = {
+	Parchment = hex("#F6E7C8"),
+	ParchmentDeep = hex("#EAD5AE"),
+	Lacquer = hex("#4A1812"),
+	LacquerDeep = hex("#2E1410"),
+	Gold = hex("#D9A94E"),
+	GoldPale = hex("#F0D696"),
+	Ink = hex("#2B1A12"),
+	InkSoft = hex("#6E5440"),
+	Cream = hex("#FFF6E0"),
+	Coin = hex("#E0B04A"),
+	Iron = hex("#8C96A0"),
+	Jade = hex("#4FA37A"),
+	Muted = hex("#9C8A72"),
+}
+
+local TITLE_FONT = Enum.Font.Merriweather
+local BOLD_FONT = Enum.Font.GothamBold
+local BODY_FONT = Enum.Font.GothamMedium
+
+local function make(className: string, props: { [string]: any }, parent: Instance?): any
+	local instance = Instance.new(className :: any)
+	for key, value in props do
+		(instance :: any)[key] = value
+	end
+	if parent then
+		instance.Parent = parent
+	end
+	return instance
+end
+
+local function frame(parent: Instance, size: UDim2, position: UDim2, color: Color3?, z: number?): Frame
+	return make("Frame", {
+		Size = size,
+		Position = position,
+		BackgroundColor3 = color or C.Parchment,
+		BackgroundTransparency = if color then 0 else 1,
+		BorderSizePixel = 0,
+		ZIndex = z or 1,
+	}, parent)
+end
+
+local function round(parent: Instance, radius: number?)
+	make("UICorner", { CornerRadius = if radius then UDim.new(0, radius) else UDim.new(0.5, 0) }, parent)
+end
+
+local function stroke(parent: Instance, color: Color3, thickness: number)
+	make("UIStroke", { Color = color, Thickness = thickness, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, parent)
+end
+
+local function label(
+	parent: Instance,
+	text: string,
+	size: UDim2,
+	position: UDim2,
+	textSize: number,
+	color: Color3,
+	font: Enum.Font?,
+	z: number?
+): TextLabel
+	return make("TextLabel", {
+		Text = text,
+		Size = size,
+		Position = position,
+		BackgroundTransparency = 1,
+		TextSize = textSize,
+		TextColor3 = color,
+		Font = font or BOLD_FONT,
+		ZIndex = z or 1,
+	}, parent)
+end
+
+local function outline(textLabel: TextLabel, color: Color3?)
+	textLabel.TextStrokeColor3 = color or C.LacquerDeep
+	textLabel.TextStrokeTransparency = 0.1
+end
+
+local function lacquerButton(parent: Instance, text: string, size: UDim2, position: UDim2, z: number): TextButton
+	local button: TextButton = make("TextButton", {
+		Size = size,
+		Position = position,
+		BackgroundColor3 = C.Lacquer,
+		Text = text,
+		TextColor3 = C.GoldPale,
+		TextSize = 17,
+		Font = TITLE_FONT,
+		AutoButtonColor = true,
+		ZIndex = z,
+	}, parent)
+	round(button, 8)
+	stroke(button, C.Gold, 2)
+	button.TextStrokeColor3 = C.LacquerDeep
+	button.TextStrokeTransparency = 0.1
+	return button
+end
+
+local function formatNumber(value: number): string
+	return OfflineGainsConfig.formatNumber(value)
+end
+
+local function setPanel(name: string)
+	player:SetAttribute("ActivePanel", name)
+	local events = ReplicatedStorage:FindFirstChild("MurimUIEvents")
+	if events and events:IsA("BindableEvent") then
+		events:Fire(name)
+	end
+end
+
+-- Root & scaling (matches MurimArenaUI) ----------------------------------------------------------------
+
+local gui: ScreenGui = make("ScreenGui", {
+	Name = "IdleSpoils",
+	IgnoreGuiInset = true,
+	ResetOnSpawn = false,
+	DisplayOrder = 3,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+})
+
+local root = frame(gui, UDim2.fromScale(1, 1), UDim2.new())
+local rootScale: UIScale = make("UIScale", {}, root)
+
+local function rescale()
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local scale = math.clamp(viewport.Y / REF_HEIGHT, 0.45, 2)
+	if viewport.X / scale < MIN_WIDTH then
+		scale = viewport.X / MIN_WIDTH
+	end
+	rootScale.Scale = scale
+	root.Size = UDim2.fromOffset(viewport.X / scale, viewport.Y / scale)
+end
+
+-- Chest button (top-right, under the arena wallet) -------------------------------------------------------
+
+local chestButton: TextButton = make("TextButton", {
+	Name = "IdleSpoilsButton",
+	Size = UDim2.fromOffset(84, 96),
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -18, 0, 62),
+	BackgroundTransparency = 1,
+	Text = "",
+	ZIndex = 10,
+}, root)
+local chestFrame = frame(chestButton, UDim2.fromOffset(68, 68), UDim2.fromOffset(8, 0), C.Lacquer, 11)
+round(chestFrame, 12)
+stroke(chestFrame, C.Gold, 2)
+local chestInner = frame(chestFrame, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), C.LacquerDeep, 12)
+round(chestInner, 9)
+local chestGlyph = label(chestInner, "寶", UDim2.fromScale(1, 1), UDim2.new(), 30, C.GoldPale, TITLE_FONT, 13)
+outline(chestGlyph)
+local readyDot = frame(chestFrame, UDim2.fromOffset(16, 16), UDim2.new(1, -10, 0, -6), C.Gold, 14)
+round(readyDot)
+stroke(readyDot, C.LacquerDeep, 2)
+readyDot.Visible = false
+local chestPlate = frame(chestButton, UDim2.fromOffset(84, 22), UDim2.fromOffset(0, 72), C.Parchment, 13)
+round(chestPlate)
+stroke(chestPlate, C.Lacquer, 1.5)
+local chestTimer = label(chestPlate, "Spoils", UDim2.fromScale(1, 1), UDim2.new(), 12, C.Ink, BOLD_FONT, 14)
+
+-- Panel --------------------------------------------------------------------------------------------------
+
+local shade: TextButton = make("TextButton", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = C.LacquerDeep,
+	BackgroundTransparency = 0.5,
+	AutoButtonColor = false,
+	Text = "",
+	Visible = false,
+	ZIndex = 20,
+}, root)
+
+local panel = frame(shade, UDim2.fromOffset(440, 360), UDim2.new(0.5, -220, 0.5, -180), C.Lacquer, 21)
+panel.Active = true
+round(panel, 12)
+stroke(panel, C.Gold, 2)
+local body = frame(panel, UDim2.new(1, -12, 1, -12), UDim2.fromOffset(6, 6), C.Parchment, 22)
+round(body, 9)
+stroke(body, C.Gold, 1)
+
+local titlePlate = frame(panel, UDim2.fromOffset(220, 36), UDim2.new(0.5, -110, 0, -16), C.Lacquer, 26)
+round(titlePlate)
+stroke(titlePlate, C.Gold, 2)
+local titleText = label(titlePlate, "Idle Spoils", UDim2.fromScale(1, 1), UDim2.new(), 19, C.GoldPale, TITLE_FONT, 27)
+outline(titleText)
+
+local closeButton: TextButton = make("TextButton", {
+	Size = UDim2.fromOffset(32, 32),
+	Position = UDim2.new(1, -22, 0, -10),
+	BackgroundColor3 = C.LacquerDeep,
+	Text = "✕",
+	TextColor3 = C.Cream,
+	TextSize = 16,
+	Font = BOLD_FONT,
+	ZIndex = 27,
+}, panel)
+round(closeButton)
+stroke(closeButton, C.Gold, 1.5)
+
+local stageLine = label(body, "", UDim2.new(1, -40, 0, 20), UDim2.fromOffset(20, 30), 15, C.Lacquer, TITLE_FONT, 23)
+
+local barBack = frame(body, UDim2.new(1, -40, 0, 18), UDim2.fromOffset(20, 58), C.LacquerDeep, 23)
+round(barBack, 9)
+stroke(barBack, C.Gold, 1)
+local barFill = frame(barBack, UDim2.fromScale(0, 1), UDim2.new(), C.Gold, 24)
+round(barFill, 9)
+local barText = label(barBack, "", UDim2.fromScale(1, 1), UDim2.new(), 12, C.Cream, BOLD_FONT, 25)
+outline(barText)
+
+type RewardRow = { amount: TextLabel, rate: TextLabel }
+
+local function rewardRow(order: number, name: string, color: Color3): RewardRow
+	local row = frame(body, UDim2.new(1, -40, 0, 40), UDim2.fromOffset(20, 88 + (order - 1) * 46), C.ParchmentDeep, 23)
+	round(row, 8)
+	stroke(row, C.Gold, 1)
+	local gem = frame(row, UDim2.fromOffset(18, 18), UDim2.fromOffset(12, 11), color, 24)
+	round(gem, 4)
+	stroke(gem, C.LacquerDeep, 1.5)
+	local title = label(row, name, UDim2.fromOffset(150, 40), UDim2.fromOffset(40, 0), 15, C.Ink, BOLD_FONT, 24)
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	local rate = label(row, "", UDim2.fromOffset(110, 40), UDim2.new(1, -230, 0, 0), 12, C.InkSoft, BODY_FONT, 24)
+	rate.TextXAlignment = Enum.TextXAlignment.Right
+	local amount = label(row, "0", UDim2.fromOffset(100, 40), UDim2.new(1, -112, 0, 0), 18, C.Lacquer, BOLD_FONT, 24)
+	amount.TextXAlignment = Enum.TextXAlignment.Right
+	return { amount = amount, rate = rate }
+end
+
+local coinRow = rewardRow(1, "Coins", C.Coin)
+local ironRow = rewardRow(2, EconomyConfig.CURRENCY_NAME, C.Iron)
+local xpRow = rewardRow(3, "Hero XP", C.Jade)
+
+local noticeText = label(body, "", UDim2.new(1, -40, 0, 34), UDim2.fromOffset(20, 228), 13, C.InkSoft, BODY_FONT, 23)
+noticeText.TextWrapped = true
+
+local collectButton =
+	lacquerButton(body, "Collect", UDim2.fromOffset(170, 40), UDim2.new(0.5, -85, 1, -58), 24) :: TextButton
+
+-- State & rendering --------------------------------------------------------------------------------------
+
+local snapshot: Snapshot? = nil
+local receivedAt = 0
+local lastResync = 0
+
+local function currentPot(s: Snapshot): StageConfig.Pot
+	return StageConfig.extendPot(s.pot, s.stage, os.clock() - receivedAt)
+end
+
+local function perHour(perCycle: number): string
+	return `{formatNumber(perCycle * 3600 / StageConfig.CYCLE_SECONDS)}/h`
+end
+
+local function render()
+	local s = snapshot
+	if not s then
+		chestTimer.Text = "Spoils"
+		return
+	end
+	local pot = currentPot(s)
+	local ready = pot.seconds >= s.minCollectSeconds
+	local capped = pot.seconds >= s.capSeconds
+	readyDot.Visible = ready
+	chestTimer.Text = if capped then "Full" else OfflineGainsConfig.formatDuration(pot.seconds)
+
+	if not shade.Visible then
+		return
+	end
+	local rewards = StageConfig.toRewards(pot, s.stage)
+	stageLine.Text = `Stage {s.stage} · your squad farms while you are away`
+	barFill.Size = UDim2.fromScale(math.clamp(pot.seconds / s.capSeconds, 0, 1), 1)
+	local cap = OfflineGainsConfig.formatDuration(s.capSeconds)
+	barText.Text = if capped
+		then `Full · {cap} limit reached`
+		else `{OfflineGainsConfig.formatDuration(pot.seconds)} / {cap}`
+	coinRow.amount.Text = `+{formatNumber(rewards.coins)}`
+	coinRow.rate.Text = perHour(StageConfig.coinsPerCycle(s.stage))
+	ironRow.amount.Text = `+{formatNumber(rewards.spiritIron)}`
+	ironRow.rate.Text = perHour(StageConfig.spiritIronPerCache(s.stage) / StageConfig.IRON_CYCLES_PER_CACHE)
+	xpRow.amount.Text = `+{formatNumber(rewards.xp)}`
+	xpRow.rate.Text = perHour(StageConfig.xpPerCycle(s.stage))
+	collectButton.Active = ready
+	collectButton.AutoButtonColor = ready
+	collectButton.BackgroundColor3 = if ready then C.Lacquer else C.Muted
+end
+
+local function showSummary(summary: StageRemotes.Summary)
+	local parts = {
+		`+{formatNumber(summary.coins)} Coins`,
+		`+{formatNumber(summary.spiritIron)} {EconomyConfig.CURRENCY_NAME}`,
+		`+{formatNumber(summary.xp)} Hero XP`,
+	}
+	local away = OfflineGainsConfig.formatDuration(summary.seconds)
+	local text =
+		`Collected {away} of spoils{if summary.capped then " (limit reached)" else ""}: {table.concat(parts, " · ")}`
+	if summary.levelUp then
+		text ..= `. Squad reached Lv {summary.levelUp}!`
+	end
+	noticeText.Text = text
+	noticeText.TextColor3 = C.Lacquer
+end
+
+local function setOpen(open: boolean)
+	shade.Visible = open
+	if open then
+		noticeText.Text = ""
+		actionRemote:FireServer(StageRemotes.Actions.Sync)
+		lastResync = os.clock()
+		render()
+	end
+end
+
+syncRemote.OnClientEvent:Connect(
+	function(payload: Snapshot, notice: StageRemotes.Notice?, summary: StageRemotes.Summary?)
+		snapshot = payload
+		receivedAt = os.clock()
+		if summary then
+			showSummary(summary)
+			local pop = TweenService:Create(chestFrame, TweenInfo.new(0.25), { BackgroundColor3 = C.Gold })
+			pop.Completed:Once(function()
+				TweenService:Create(chestFrame, TweenInfo.new(0.4), { BackgroundColor3 = C.Lacquer }):Play()
+			end)
+			pop:Play()
+		elseif notice then
+			noticeText.Text = notice.text
+			noticeText.TextColor3 = if notice.ok then C.Lacquer else C.InkSoft
+		end
+		render()
+	end
+)
+
+collectButton.Activated:Connect(function()
+	local s = snapshot
+	if s and currentPot(s).seconds >= s.minCollectSeconds then
+		actionRemote:FireServer(StageRemotes.Actions.Collect)
+	end
+end)
+
+chestButton.Activated:Connect(function()
+	setPanel(if player:GetAttribute("ActivePanel") == PANEL_NAME then "Battle" else PANEL_NAME)
+end)
+
+local function closePanel()
+	if player:GetAttribute("ActivePanel") == PANEL_NAME then
+		setPanel("Battle")
+	end
+end
+closeButton.Activated:Connect(closePanel)
+shade.Activated:Connect(closePanel)
+
+player:GetAttributeChangedSignal("ActivePanel"):Connect(function()
+	setOpen(player:GetAttribute("ActivePanel") == PANEL_NAME)
+end)
+
+local elapsed = 0
+RunService.Heartbeat:Connect(function(dt: number)
+	elapsed += dt
+	if elapsed < REFRESH_SECONDS then
+		return
+	end
+	elapsed = 0
+	if shade.Visible and os.clock() - lastResync >= RESYNC_SECONDS then
+		lastResync = os.clock()
+		actionRemote:FireServer(StageRemotes.Actions.Sync)
+	end
+	render()
+end)
+
+local function watchViewport()
+	rescale()
+	local camera = Workspace.CurrentCamera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	end
+end
+watchViewport()
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
+
+gui.Parent = playerGui
+setOpen(player:GetAttribute("ActivePanel") == PANEL_NAME)
+actionRemote:FireServer(StageRemotes.Actions.Sync)
