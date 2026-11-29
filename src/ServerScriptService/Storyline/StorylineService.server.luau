@@ -1,9 +1,11 @@
 --!strict
 
--- Server-authoritative Storyline (Act I: Mountain Gate). Stage battles are resolved here with the
--- BattleConfig combat rules, using the arena squad (Player attributes `MurimLineup` and
+-- Server-authoritative Storyline (Act I: Mountain Gate, Act II: Shadow Bamboo Valley). Stage battles
+-- are resolved here with the BattleConfig combat rules, using the arena squad (Player attributes `MurimLineup` and
 -- `BattleSquadLevel`, both written by the server). First clears grant Recruitment Edicts through
--- ServerStorage.SummoningBridge.GrantEdicts and hero shards through HeroLineupBridge.GrantSummons.
+-- ServerStorage.SummoningBridge.GrantEdicts and hero shards through HeroLineupBridge.GrantSummons;
+-- Act II first clears pay Coins/Gems through StoryEconomyBridge and Spirit Iron through GearService.
+-- Act II stages are rejected until every Act I stage is cleared (StorylineConfig.isActUnlocked).
 -- Progress saves as the optional profile key `storyline` (highest stage cleared + episodes seen).
 
 local HttpService = game:GetService("HttpService")
@@ -15,6 +17,7 @@ local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
 local StorylineRemotes = require(ReplicatedStorage.Shared.StorylineRemotes)
 
+local GearService = require(script.Parent.Parent.Gear.GearService)
 local PlayerData = require(script.Parent.Parent.Persistence.PlayerData)
 
 type Progress = StorylineConfig.Progress
@@ -191,7 +194,31 @@ end
 
 -- Rewards ----------------------------------------------------------------------------------------
 
-local function grantRewards(player: Player, rewards: StorylineConfig.Rewards)
+local function invokeEconomy(player: Player, bridgeFunction: string, amount: number?)
+	if not amount or amount <= 0 then
+		return
+	end
+	local bridge = ServerStorage:FindFirstChild("StoryEconomyBridge")
+	local grant = if bridge then bridge:FindFirstChild(bridgeFunction) else nil
+	if not (grant and grant:IsA("BindableFunction")) then
+		warn(`[StorylineService] StoryEconomyBridge.{bridgeFunction} missing; reward skipped`)
+		return
+	end
+	local ok, granted = pcall(function(): unknown
+		return grant:Invoke(player, amount)
+	end)
+	if not ok or granted ~= true then
+		warn(`[StorylineService] StoryEconomyBridge.{bridgeFunction} failed; reward skipped`)
+	end
+end
+
+local function grantRewards(player: Player, stageIndex: number, rewards: StorylineConfig.Rewards)
+	invokeEconomy(player, "GrantCoins", rewards.coins)
+	invokeEconomy(player, "GrantGems", rewards.gems)
+	if rewards.spiritIron then
+		GearService.grantArenaRewards(player, "story", stageIndex, true)
+	end
+
 	local summoning = ServerStorage:FindFirstChild("SummoningBridge")
 	local grantEdicts = if summoning then summoning:FindFirstChild("GrantEdicts") else nil
 	if grantEdicts and grantEdicts:IsA("BindableEvent") and rewards.edicts > 0 then
@@ -250,7 +277,7 @@ local function onChallenge(player: Player, state: Progress, stageIndex: unknown)
 	local firstClear = outcome == "victory" and stageIndex > state.highestStage
 	if firstClear then
 		state.highestStage = stageIndex
-		grantRewards(player, stage.rewards)
+		grantRewards(player, stageIndex, stage.rewards)
 	end
 
 	local result: StorylineRemotes.Result = {
