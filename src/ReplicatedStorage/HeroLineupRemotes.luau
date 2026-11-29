@@ -8,6 +8,8 @@
 --   MurimTeamCP, MurimTeamATK, MurimTeamHP, MurimTeamDEF, MurimTeamSPD (numbers)
 --   MurimLineupJSON (string): JSON array of { slot, heroId, name, faction, style, level, stars,
 --                             ATK, HP, DEF, SPD, CP } for each deployed hero.
+--   MurimLineup (string): the same squad as BattleConfig.UnitTemplate JSON (bonds applied, battle scale),
+--                         which AutoBattleService fights with.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -15,6 +17,7 @@ export type HeroView = {
 	level: number,
 	stars: number,
 	gear: { weapon: number, robe: number, talisman: number },
+	ascension: number?, -- 0..HeroUpgradeConfig.MAX_ASCENSION; nil = 0
 }
 
 export type Snapshot = {
@@ -49,6 +52,7 @@ HeroLineupRemotes.Actions = {
 	Level = "Level", -- (heroId, amount: 1 | 10 | "max")
 	Gear = "Gear", -- (heroId, gearSlotId)
 	StarUp = "StarUp", -- (heroId)
+	Ascend = "Ascend", -- (heroId) needs the hero at its level cap
 	Unlock = "Unlock", -- (heroId)
 	Recruit = "Recruit", -- ("gold" | "gems")
 	ClaimArchive = "ClaimArchive",
@@ -61,6 +65,8 @@ HeroLineupRemotes.Attributes = {
 	DEF = "MurimTeamDEF",
 	SPD = "MurimTeamSPD",
 	LineupJSON = "MurimLineupJSON",
+	-- Read by AutoBattleService.readLineup: JSON array of BattleConfig.UnitTemplate in formation order.
+	BattleLineup = "MurimLineup",
 	ActivePanel = "ActivePanel",
 }
 

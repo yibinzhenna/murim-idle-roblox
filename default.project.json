@@ -14,6 +14,9 @@
       "BondConfig": {
         "$path": "src/ReplicatedStorage/BondConfig.luau"
       },
+      "HeroUpgradeConfig": {
+        "$path": "src/ReplicatedStorage/HeroUpgradeConfig.luau"
+      },
       "HeroLineupRemotes": {
         "$path": "src/ReplicatedStorage/HeroLineupRemotes.luau"
       },

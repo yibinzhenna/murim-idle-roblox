@@ -449,6 +449,12 @@ local function onPlayerAdded(player: Player)
 		resend = nil,
 	}
 	states[player] = state
+	-- Lineup changes (heroes, levels, bonds) refresh team power without waiting for the next battle.
+	player:GetAttributeChangedSignal("MurimLineup"):Connect(function()
+		if states[player] == state and state.ready then
+			sync(player, state)
+		end
+	end)
 	task.spawn(battleLoop, player, state)
 end
 
