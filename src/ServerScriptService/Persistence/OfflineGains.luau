@@ -5,21 +5,18 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Characters = require(ReplicatedStorage.Shared.Characters)
+local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local Summons = require(ReplicatedStorage.Shared.Summons)
 
 local ProfileSchema = require(script.Parent.ProfileSchema)
 
-export type Summary = {
-	title: string,
-	text: string,
-}
+export type Summary = OfflineGainsConfig.Summary
 
 local OfflineGains = {
-	MAX_SECONDS = 8 * 60 * 60,
-	EFFICIENCY = 0.5,
-	-- Shorter absences still earn Qi but do not show a summary toast.
-	MIN_SUMMARY_SECONDS = 60,
+	MAX_SECONDS = OfflineGainsConfig.MAX_SECONDS,
+	EFFICIENCY = OfflineGainsConfig.EFFICIENCY,
+	MIN_SUMMARY_SECONDS = OfflineGainsConfig.MIN_SUMMARY_SECONDS,
 }
 
 -- Mirrors CultivationService's passive rate: realm passive Qi/s * best manual * companion bonus.
@@ -45,29 +42,23 @@ function OfflineGains.compute(profile: ProfileSchema.Profile, now: number): (num
 	return qiGained, elapsed
 end
 
-local function formatDuration(seconds: number): string
-	local hours = math.floor(seconds / 3600)
-	local minutes = math.floor((seconds % 3600) / 60)
-	if hours > 0 then
-		return `{hours}h {minutes}m`
-	end
-	return `{math.max(minutes, 1)}m`
-end
-
-local function formatNumber(value: number): string
-	local text = tostring(math.floor(value))
-	local formatted = string.reverse((string.gsub(string.reverse(text), "(%d%d%d)", "%1,")))
-	return (string.gsub(formatted, "^,", ""))
-end
-
 function OfflineGains.buildSummary(qiGained: number, elapsed: number): Summary?
 	if qiGained <= 0 or elapsed < OfflineGains.MIN_SUMMARY_SECONDS then
 		return nil
 	end
-	local capped = if elapsed >= OfflineGains.MAX_SECONDS then " (seclusion is limited to 8h)" else ""
+	local capped = elapsed >= OfflineGains.MAX_SECONDS
+	local capNote = if capped
+		then ` (seclusion is limited to {OfflineGainsConfig.formatDuration(OfflineGains.MAX_SECONDS)})`
+		else ""
+	local away = OfflineGainsConfig.formatDuration(elapsed)
+	local gathered = OfflineGainsConfig.formatNumber(qiGained)
 	return {
 		title = "You cultivated in seclusion",
-		text = `Away {formatDuration(elapsed)}{capped}. Your meridians gathered {formatNumber(qiGained)} Qi.`,
+		text = `Away {away}{capNote}. Your meridians gathered {gathered} Qi.`,
+		elapsedSeconds = elapsed,
+		qiGained = qiGained,
+		capped = capped,
+		efficiency = OfflineGains.EFFICIENCY,
 	}
 end
 

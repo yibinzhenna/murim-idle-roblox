@@ -13,6 +13,10 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
 
 local OfflineGains = require(script.Parent.OfflineGains)
 local ProfileSchema = require(script.Parent.ProfileSchema)
@@ -39,8 +43,12 @@ local RELEASE_TIMEOUT = 5
 local SUMMARY_DELAY = 3
 local SHUTDOWN_TIMEOUT = 25
 
-local REMOTES_FOLDER_NAME = "PersistenceRemotes"
-local OFFLINE_SUMMARY_REMOTE_NAME = "OfflineSummary"
+local REMOTES_FOLDER_NAME = OfflineGainsConfig.REMOTES_FOLDER_NAME
+local OFFLINE_SUMMARY_REMOTE_NAME = OfflineGainsConfig.SUMMARY_REMOTE_NAME
+
+-- Studio-only playtest aid: set this number attribute on ServerScriptService to simulate that many
+-- seconds away on the next join. Ignored on live servers.
+local STUDIO_OFFLINE_ATTRIBUTE = "StudioSimulateOfflineSeconds"
 
 local PlayerData = {}
 
@@ -116,13 +124,26 @@ local function tryFinishSession(player: Player)
 	finishSession(player, session)
 end
 
+local function applyStudioOfflineOverride(userId: number, profile: Profile, now: number)
+	if not RunService:IsStudio() then
+		return
+	end
+	local seconds = ServerScriptService:GetAttribute(STUDIO_OFFLINE_ATTRIBUTE)
+	if typeof(seconds) == "number" and seconds > 0 and seconds == seconds then
+		profile.lastSeen = now - math.floor(math.min(seconds, OfflineGains.MAX_SECONDS * 2))
+		warn(`[PlayerData] Studio: simulating {math.floor(seconds)}s offline for {userId}`)
+	end
+end
+
 local function loadSession(player: Player, session: Session)
 	local ok, raw = ProfileStore.load(session.userId)
 	local summary: OfflineGains.Summary? = nil
 
 	if ok then
 		local profile, writable = ProfileSchema.migrate(raw)
-		local qiGained, elapsed = OfflineGains.compute(profile, os.time())
+		local now = os.time()
+		applyStudioOfflineOverride(session.userId, profile, now)
+		local qiGained, elapsed = OfflineGains.compute(profile, now)
 		profile.qi += qiGained
 		summary = OfflineGains.buildSummary(qiGained, elapsed)
 		session.profile = profile
