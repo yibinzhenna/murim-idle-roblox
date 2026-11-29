@@ -6,6 +6,8 @@ local Remotes = {
 	ToggleMeditate = "ToggleMeditate",
 	RequestBreakthrough = "RequestBreakthrough",
 	StateSync = "StateSync",
+	RequestSummon = "RequestSummon",
+	SummonResult = "SummonResult",
 }
 
 function Remotes.GetRemote(remoteName: string): RemoteEvent

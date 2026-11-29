@@ -18,6 +18,8 @@ type StateData = {
 	meditateQiBonus: number,
 	nextRealmName: string?,
 	nextRealmQiRequired: number?,
+	spiritStones: number,
+	qiMultiplier: number,
 }
 
 local currentState: StateData? = nil
@@ -30,7 +32,7 @@ local function createHUD(): ScreenGui
 
 	local mainFrame = Instance.new("Frame")
 	mainFrame.Name = "MainFrame"
-	mainFrame.Size = UDim2.new(0, 400, 0, 280)
+	mainFrame.Size = UDim2.new(0, 400, 0, 350)
 	mainFrame.Position = UDim2.new(1, -420, 0, 20)
 	mainFrame.BackgroundColor3 = UITheme.Colors.Ink
 	mainFrame.BorderSizePixel = 0
@@ -83,10 +85,22 @@ local function createHUD(): ScreenGui
 	qiRateLabel.TextXAlignment = Enum.TextXAlignment.Left
 	qiRateLabel.Parent = mainFrame
 
+	local spiritStonesLabel = Instance.new("TextLabel")
+	spiritStonesLabel.Name = "SpiritStonesLabel"
+	spiritStonesLabel.Size = UDim2.new(1, 0, 0, 20)
+	spiritStonesLabel.Position = UDim2.new(0, 0, 0, 90)
+	spiritStonesLabel.BackgroundTransparency = 1
+	spiritStonesLabel.Text = "Spirit Stones: 100"
+	spiritStonesLabel.TextColor3 = UITheme.Colors.Text
+	spiritStonesLabel.Font = UITheme.Fonts.Body
+	spiritStonesLabel.TextSize = UITheme.Sizes.SmallText
+	spiritStonesLabel.TextXAlignment = Enum.TextXAlignment.Left
+	spiritStonesLabel.Parent = mainFrame
+
 	local progressFrame = Instance.new("Frame")
 	progressFrame.Name = "ProgressFrame"
 	progressFrame.Size = UDim2.new(1, 0, 0, 24)
-	progressFrame.Position = UDim2.new(0, 0, 0, 100)
+	progressFrame.Position = UDim2.new(0, 0, 0, 120)
 	progressFrame.BackgroundColor3 = UITheme.Colors.InkLight
 	progressFrame.BorderSizePixel = 0
 	progressFrame.Parent = mainFrame
@@ -120,7 +134,7 @@ local function createHUD(): ScreenGui
 	local meditateButton = Instance.new("TextButton")
 	meditateButton.Name = "MeditateButton"
 	meditateButton.Size = UDim2.new(1, 0, 0, 44)
-	meditateButton.Position = UDim2.new(0, 0, 0, 140)
+	meditateButton.Position = UDim2.new(0, 0, 0, 160)
 	meditateButton.BackgroundColor3 = UITheme.Colors.JadeDark
 	meditateButton.Text = "Begin Meditation"
 	meditateButton.TextColor3 = UITheme.Colors.Text
@@ -136,7 +150,7 @@ local function createHUD(): ScreenGui
 	local breakthroughButton = Instance.new("TextButton")
 	breakthroughButton.Name = "BreakthroughButton"
 	breakthroughButton.Size = UDim2.new(1, 0, 0, 44)
-	breakthroughButton.Position = UDim2.new(0, 0, 0, 196)
+	breakthroughButton.Position = UDim2.new(0, 0, 0, 216)
 	breakthroughButton.BackgroundColor3 = UITheme.Colors.InkLight
 	breakthroughButton.Text = "Breakthrough (Locked)"
 	breakthroughButton.TextColor3 = UITheme.Colors.TextDim
@@ -148,6 +162,22 @@ local function createHUD(): ScreenGui
 	local breakthroughCorner = Instance.new("UICorner")
 	breakthroughCorner.CornerRadius = UDim.new(0, UITheme.Sizes.CornerRadius)
 	breakthroughCorner.Parent = breakthroughButton
+
+	local summonButton = Instance.new("TextButton")
+	summonButton.Name = "SummonButton"
+	summonButton.Size = UDim2.new(1, 0, 0, 44)
+	summonButton.Position = UDim2.new(0, 0, 0, 272)
+	summonButton.BackgroundColor3 = UITheme.Colors.Gold
+	summonButton.Text = "Summon Manuals"
+	summonButton.TextColor3 = UITheme.Colors.Ink
+	summonButton.Font = UITheme.Fonts.Body
+	summonButton.TextSize = UITheme.Sizes.BodyText
+	summonButton.BorderSizePixel = 0
+	summonButton.Parent = mainFrame
+
+	local summonCorner = Instance.new("UICorner")
+	summonCorner.CornerRadius = UDim.new(0, UITheme.Sizes.CornerRadius)
+	summonCorner.Parent = summonButton
 
 	return screenGui
 end
@@ -161,6 +191,7 @@ local function updateHUD(gui: ScreenGui, state: StateData)
 	local realmLabel = mainFrame:FindFirstChild("RealmLabel") :: TextLabel
 	local qiLabel = mainFrame:FindFirstChild("QiLabel") :: TextLabel
 	local qiRateLabel = mainFrame:FindFirstChild("QiRateLabel") :: TextLabel
+	local spiritStonesLabel = mainFrame:FindFirstChild("SpiritStonesLabel") :: TextLabel
 	local progressFrame = mainFrame:FindFirstChild("ProgressFrame") :: Frame
 	local progressBar = progressFrame:FindFirstChild("ProgressBar") :: Frame
 	local progressLabel = progressFrame:FindFirstChild("ProgressLabel") :: TextLabel
@@ -175,7 +206,12 @@ local function updateHUD(gui: ScreenGui, state: StateData)
 	if state.isMeditating then
 		qiPerSec += state.meditateQiBonus
 	end
-	qiRateLabel.Text = string.format("+%.1f Qi/sec%s", qiPerSec, if state.isMeditating then " (Meditating)" else "")
+	qiPerSec *= state.qiMultiplier
+	local multiplierText = if state.qiMultiplier > 1.0 then string.format(" (×%.2f)", state.qiMultiplier) else ""
+	qiRateLabel.Text =
+		string.format("+%.1f Qi/sec%s%s", qiPerSec, if state.isMeditating then " [Med]" else "", multiplierText)
+
+	spiritStonesLabel.Text = string.format("Spirit Stones: %d", state.spiritStones)
 
 	if state.nextRealmName and state.nextRealmQiRequired then
 		local progress = math.clamp(state.qi / state.nextRealmQiRequired, 0, 1)
@@ -215,6 +251,7 @@ local function setupHUD()
 	local mainFrame = gui:FindFirstChild("MainFrame") :: Frame
 	local meditateButton = mainFrame:FindFirstChild("MeditateButton") :: TextButton
 	local breakthroughButton = mainFrame:FindFirstChild("BreakthroughButton") :: TextButton
+	local summonButton = mainFrame:FindFirstChild("SummonButton") :: TextButton
 
 	meditateButton.Activated:Connect(function()
 		RemotesModule.GetRemote(RemotesModule.ToggleMeditate):FireServer()
@@ -227,6 +264,13 @@ local function setupHUD()
 			and currentState.qi >= currentState.nextRealmQiRequired
 		then
 			RemotesModule.GetRemote(RemotesModule.RequestBreakthrough):FireServer()
+		end
+	end)
+
+	summonButton.Activated:Connect(function()
+		local summonUIModule = script.Parent:FindFirstChild("SummonUI")
+		if summonUIModule then
+			require(summonUIModule).ToggleSummonUI()
 		end
 	end)
 
