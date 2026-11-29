@@ -3,6 +3,8 @@
 -- Uploaded 512x512 transparent pixel-art hero sprites, plus helpers to resolve and display them.
 -- Lookups normalise ids and display names alike ("lin_mei" == "Lin Mei" == "linmei").
 
+local HeroRoster = require(script.Parent.HeroRoster)
+
 local HeroSpriteAssets = {}
 
 export type SpriteOptions = {
@@ -93,6 +95,13 @@ for key, spriteId in FACTION_FALLBACKS do
 	factionLookup[normalize(key)] = spriteId
 end
 
+-- Roster heroes always fall back by their HeroRoster faction, even when a caller passes an arena palette.
+local rosterFactions: { [string]: string } = {}
+for _, hero in HeroRoster.Heroes do
+	rosterFactions[normalize(hero.id)] = hero.faction
+	rosterFactions[normalize(hero.name)] = hero.faction
+end
+
 -- Sprite key ("lin_mei", ...) for a hero that has its own uploaded sprite, else nil.
 function HeroSpriteAssets.GetExactKey(heroIdOrName: string?): string?
 	if heroIdOrName == nil or heroIdOrName == "" then
@@ -107,10 +116,11 @@ function HeroSpriteAssets.GetSpriteKey(heroIdOrName: string?, faction: string?):
 	if exact then
 		return exact
 	end
-	if faction == nil or faction == "" then
+	local resolved = if heroIdOrName then rosterFactions[normalize(heroIdOrName)] or faction else faction
+	if resolved == nil or resolved == "" then
 		return nil
 	end
-	return factionLookup[normalize(faction)]
+	return factionLookup[normalize(resolved)]
 end
 
 function HeroSpriteAssets.GetExactSprite(heroIdOrName: string?): string?

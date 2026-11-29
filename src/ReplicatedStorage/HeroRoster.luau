@@ -3,6 +3,8 @@
 -- Murim Heroes: 16 martial artists across four factions, their art specs and progression math.
 -- Pure data + formulas shared by HeroLineupService (authoritative) and HeroesLineupUI (display only).
 
+local HeroUpgradeConfig = require(script.Parent.HeroUpgradeConfig)
+
 export type StatKey = "ATK" | "HP" | "DEF" | "SPD"
 export type Stats = { ATK: number, HP: number, DEF: number, SPD: number }
 
@@ -833,9 +835,9 @@ function HeroRoster.isHero(heroId: unknown): boolean
 	return typeof(heroId) == "string" and heroesById[heroId] ~= nil
 end
 
-function HeroRoster.getLevelCap(stars: number): number
+function HeroRoster.getLevelCap(stars: number, ascension: number?): number
 	local index = math.clamp(math.floor(stars), 1, HeroRoster.MAX_STARS)
-	return HeroRoster.LEVEL_CAPS[index]
+	return HeroRoster.LEVEL_CAPS[index] + HeroUpgradeConfig.getLevelBonus(ascension)
 end
 
 -- Gold to go from `level` to `level + 1`.
@@ -871,7 +873,13 @@ function HeroRoster.createGear(): GearLevels
 	return { weapon = 0, robe = 0, talisman = 0 }
 end
 
-function HeroRoster.computeStats(heroId: string, level: number, stars: number, gear: GearLevels?): Stats
+function HeroRoster.computeStats(
+	heroId: string,
+	level: number,
+	stars: number,
+	gear: GearLevels?,
+	ascension: number?
+): Stats
 	local hero = heroesById[heroId]
 	if not hero then
 		return { ATK = 0, HP = 0, DEF = 0, SPD = 0 }
@@ -879,6 +887,7 @@ function HeroRoster.computeStats(heroId: string, level: number, stars: number, g
 	local rarity = HeroRoster.Rarities[hero.rarity]
 	local levelMult = 1 + HeroRoster.LEVEL_STAT_GROWTH * (level - 1)
 	local starMult = 1 + HeroRoster.STAR_STAT_BONUS * (stars - 1)
+	local ascendMult = HeroUpgradeConfig.getStatMultiplier(ascension)
 	local gearBonus: { [string]: number } = { ATK = 0, HP = 0, DEF = 0, SPD = 0 }
 	if gear then
 		for _, slot in HeroRoster.GearSlots do
@@ -890,6 +899,9 @@ function HeroRoster.computeStats(heroId: string, level: number, stars: number, g
 	end
 	local function scaled(stat: StatKey, growth: number): number
 		local value = hero.base[stat] * rarity.statMultiplier * starMult * (1 + gearBonus[stat])
+		if stat ~= "SPD" then
+			value *= ascendMult
+		end
 		return math.floor(value * (1 + (levelMult - 1) * growth))
 	end
 	-- SPD grows slowly with level so turn order stays readable.
