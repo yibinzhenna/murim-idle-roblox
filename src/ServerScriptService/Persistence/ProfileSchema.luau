@@ -5,6 +5,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local AlchemyConfig = require(ReplicatedStorage.Shared.AlchemyConfig)
 local Characters = require(ReplicatedStorage.Shared.Characters)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Gear = require(ReplicatedStorage.Shared.Gear)
@@ -35,6 +36,7 @@ export type Profile = {
 	tutorialDone: boolean,
 	lastSeen: number,
 	sect: SectConfig.Sect,
+	alchemy: AlchemyConfig.Alchemy,
 }
 
 local ProfileSchema = {
@@ -65,6 +67,7 @@ function ProfileSchema.createDefault(): Profile
 		tutorialDone = false,
 		lastSeen = 0,
 		sect = SectConfig.createDefault(),
+		alchemy = AlchemyConfig.createDefault(),
 	}
 end
 
@@ -185,6 +188,7 @@ function ProfileSchema.migrate(raw: unknown): (Profile, boolean)
 		tutorialDone = readBoolean(data.tutorialDone, false),
 		lastSeen = readInteger(data.lastSeen, 0, 0, math.huge),
 		sect = SectConfig.createDefault(),
+		alchemy = AlchemyConfig.sanitize(data.alchemy, os.time()),
 	}
 	-- Optional key added without a version bump; missing or invalid data falls back to an empty sect.
 	profile.sect = SectConfig.sanitize(data.sect, profile.characters, profile.realm)
