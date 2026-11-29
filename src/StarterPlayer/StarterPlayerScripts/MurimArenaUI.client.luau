@@ -1624,6 +1624,22 @@ heroesNav.Activated:Connect(function()
 end)
 storyNav.Activated:Connect(openStages)
 
+local storylineButton: TextButton = make("TextButton", {
+	Size = UDim2.fromOffset(240, 32),
+	Position = UDim2.new(0.5, -120, 1, -18),
+	BackgroundColor3 = C.Crimson,
+	Text = "山門  Act I · Mountain Gate",
+	TextColor3 = C.Cream,
+	TextSize = 15,
+	Font = BOLD_FONT,
+	ZIndex = 67,
+}, modal)
+round(storylineButton)
+stroke(storylineButton, C.Trim, 1.5)
+storylineButton.Activated:Connect(function()
+	togglePanel("Storyline")
+end)
+
 summonButton.Activated:Connect(function()
 	togglePanel("SummoningHall")
 end)

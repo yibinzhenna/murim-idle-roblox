@@ -1,0 +1,493 @@
+--!strict
+
+-- Storyline stage-select scroll (Act I: Mountain Gate) and scene flow.
+-- Display only: challenges are StorylineAction requests; StorylineSync / StorylineResult are the truth.
+-- Opens when LocalPlayer.ActivePanel == "Storyline" (the Mountain Gate button in MurimArenaUI's stage modal).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local HeroRoster = require(ReplicatedStorage.HeroRoster)
+local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
+local StorylineDialogue = require(script.Parent:WaitForChild("StorylineDialogue"))
+local StorylineRemotes = require(ReplicatedStorage.Shared.StorylineRemotes)
+
+type Snapshot = StorylineRemotes.Snapshot
+type Result = StorylineRemotes.Result
+type Stage = StorylineConfig.Stage
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local actionRemote = StorylineRemotes.getRemote(StorylineRemotes.ACTION)
+local syncRemote = StorylineRemotes.getRemote(StorylineRemotes.SYNC)
+local resultRemote = StorylineRemotes.getRemote(StorylineRemotes.RESULT)
+local Actions = StorylineRemotes.Actions
+local PANEL_NAME = StorylineRemotes.PANEL_NAME
+local ACTIVE_PANEL = StorylineRemotes.ACTIVE_PANEL_ATTRIBUTE
+
+local rgb = Color3.fromRGB
+local C = {
+	Parchment = rgb(246, 231, 200),
+	ParchmentDeep = rgb(234, 213, 174),
+	ParchmentShade = rgb(214, 190, 146),
+	Lacquer = rgb(74, 24, 18),
+	Gold = rgb(217, 169, 78),
+	GoldPale = rgb(242, 220, 160),
+	Ink = rgb(46, 20, 16),
+	InkSoft = rgb(110, 80, 58),
+	Seal = rgb(156, 42, 30),
+	Jade = rgb(62, 120, 92),
+	Cream = rgb(252, 245, 230),
+}
+local SERIF = Enum.Font.Garamond
+local SERIF_BOLD = Enum.Font.Merriweather
+local SANS = Enum.Font.GothamMedium
+local SANS_BOLD = Enum.Font.GothamBold
+
+local PANEL_SIZE = Vector2.new(600, 640)
+local RESULT_TIMEOUT = 8
+local FADE = TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+
+local snapshot: Snapshot? = nil
+local latestResult: Result? = nil
+local isOpen = false
+local busy = false
+local noticeToken = 0
+
+-- Helpers ----------------------------------------------------------------------------------------
+
+local function new(className: string, props: { [string]: any }?, parent: Instance?): any
+	local instance = Instance.new(className) :: any
+	if props then
+		for key, value in props do
+			instance[key] = value
+		end
+	end
+	if parent then
+		instance.Parent = parent
+	end
+	return instance
+end
+
+local function corner(parent: Instance, radius: number?)
+	new("UICorner", { CornerRadius = UDim.new(0, radius or 10) }, parent)
+end
+
+local function stroke(parent: Instance, color: Color3, thickness: number)
+	new("UIStroke", { Color = color, Thickness = thickness, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, parent)
+end
+
+local function text(parent: Instance, props: { [string]: any }): TextLabel
+	local label = new("TextLabel", {
+		BackgroundTransparency = 1,
+		Font = SANS,
+		TextSize = 14,
+		TextColor3 = C.Ink,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}, parent)
+	for key, value in props do
+		(label :: any)[key] = value
+	end
+	return label
+end
+
+local function formatNumber(value: number): string
+	local formatted = tostring(math.floor(value))
+	while true do
+		local replaced, count = string.gsub(formatted, "^(-?%d+)(%d%d%d)", "%1,%2")
+		formatted = replaced
+		if count == 0 then
+			return formatted
+		end
+	end
+end
+
+local function rewardText(rewards: StorylineConfig.Rewards): string
+	local parts = { `{rewards.edicts} Edicts` }
+	local shards = rewards.shards
+	if shards then
+		local hero = HeroRoster.getHero(shards.heroId)
+		table.insert(parts, `{shards.amount} {if hero then hero.name else shards.heroId} shards`)
+	end
+	return table.concat(parts, ", ")
+end
+
+local function send(action: string, arg: any?)
+	actionRemote:FireServer(action, arg)
+end
+
+-- Layout -----------------------------------------------------------------------------------------
+
+local gui = new("ScreenGui", {
+	Name = "StorylineScroll",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	DisplayOrder = 8,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	Enabled = false,
+})
+local shade = new("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = C.Ink,
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	Active = true,
+}, gui)
+local panel: CanvasGroup = new("CanvasGroup", {
+	Size = UDim2.fromOffset(PANEL_SIZE.X, PANEL_SIZE.Y),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	BackgroundTransparency = 1,
+	GroupTransparency = 1,
+}, gui)
+local panelScale = new("UIScale", {}, panel)
+
+-- Hanging scroll: lacquer rods with gold finials around a parchment sheet.
+local body = new("Frame", {
+	Size = UDim2.fromOffset(PANEL_SIZE.X - 60, PANEL_SIZE.Y - 40),
+	Position = UDim2.fromOffset(30, 20),
+	BackgroundColor3 = C.Parchment,
+}, panel)
+stroke(body, C.Gold, 2)
+for _, y in { 0, PANEL_SIZE.Y - 26 } do
+	local rod = new("Frame", {
+		Size = UDim2.fromOffset(PANEL_SIZE.X - 40, 26),
+		Position = UDim2.fromOffset(20, y),
+		BackgroundColor3 = C.Lacquer,
+		ZIndex = 2,
+	}, panel)
+	corner(rod, 8)
+	stroke(rod, C.Gold, 1.5)
+	for _, x in { 0, PANEL_SIZE.X - 26 } do
+		local finial = new("Frame", {
+			Size = UDim2.fromOffset(26, 26),
+			Position = UDim2.fromOffset(x, y),
+			BackgroundColor3 = C.Gold,
+			ZIndex = 3,
+		}, panel)
+		corner(finial, 999)
+		stroke(finial, C.Lacquer, 2)
+	end
+end
+
+local seal = new("Frame", {
+	Size = UDim2.fromOffset(56, 56),
+	Position = UDim2.fromOffset(22, 26),
+	BackgroundColor3 = C.Seal,
+}, body)
+corner(seal, 8)
+stroke(seal, C.Gold, 1.5)
+text(seal, {
+	Size = UDim2.fromScale(1, 1),
+	Text = StorylineConfig.ACT_GLYPH,
+	Font = SERIF_BOLD,
+	TextSize = 20,
+	TextColor3 = C.Cream,
+	TextXAlignment = Enum.TextXAlignment.Center,
+})
+text(body, {
+	Size = UDim2.fromOffset(360, 32),
+	Position = UDim2.fromOffset(92, 24),
+	Text = `Act {StorylineConfig.ACT_NUMBER} · {StorylineConfig.ACT_TITLE}`,
+	Font = SERIF_BOLD,
+	TextSize = 26,
+})
+local progressLabel = text(body, {
+	Size = UDim2.fromOffset(380, 20),
+	Position = UDim2.fromOffset(92, 60),
+	TextColor3 = C.InkSoft,
+})
+local closeButton: TextButton = new("TextButton", {
+	Size = UDim2.fromOffset(34, 34),
+	Position = UDim2.new(1, -52, 0, 26),
+	BackgroundColor3 = C.Lacquer,
+	Text = "✕",
+	Font = SANS_BOLD,
+	TextSize = 16,
+	TextColor3 = C.GoldPale,
+}, body)
+corner(closeButton, 999)
+stroke(closeButton, C.Gold, 1.5)
+new("Frame", {
+	Size = UDim2.new(1, -44, 0, 1),
+	Position = UDim2.fromOffset(22, 96),
+	BackgroundColor3 = C.Gold,
+	BorderSizePixel = 0,
+}, body)
+
+local list: ScrollingFrame = new("ScrollingFrame", {
+	Size = UDim2.new(1, -36, 1, -150),
+	Position = UDim2.fromOffset(18, 106),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 5,
+	ScrollBarImageColor3 = C.Lacquer,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, body)
+new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+new("UIPadding", { PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 4) }, list)
+
+local notice = text(body, {
+	Size = UDim2.new(1, -44, 0, 24),
+	Position = UDim2.new(0, 22, 1, -36),
+	TextColor3 = C.Seal,
+	TextXAlignment = Enum.TextXAlignment.Center,
+})
+
+type StageRow = { button: TextButton, status: TextLabel, power: TextLabel }
+local rows: { [number]: StageRow } = {}
+local onChallenge: (index: number) -> ()
+
+local order = 0
+for _, episode in StorylineConfig.Episodes do
+	order += 1
+	local header = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 52),
+		BackgroundTransparency = 1,
+		LayoutOrder = order,
+	}, list)
+	text(header, {
+		Size = UDim2.new(1, -8, 0, 26),
+		Position = UDim2.fromOffset(4, 4),
+		Text = `Episode {episode.number} · {episode.title}`,
+		Font = SERIF_BOLD,
+		TextSize = 20,
+		TextColor3 = C.Lacquer,
+	})
+	text(header, {
+		Size = UDim2.new(1, -8, 0, 18),
+		Position = UDim2.fromOffset(4, 30),
+		Text = episode.synopsis,
+		Font = SERIF,
+		TextSize = 17,
+		TextColor3 = C.InkSoft,
+	})
+
+	for index = episode.firstStage, episode.lastStage do
+		local stage = StorylineConfig.getStage(index) :: Stage
+		order += 1
+		local row = new("Frame", {
+			Size = UDim2.new(1, 0, 0, 72),
+			BackgroundColor3 = C.ParchmentDeep,
+			LayoutOrder = order,
+		}, list)
+		corner(row, 8)
+		stroke(row, C.Gold, 1)
+		local badge = new("Frame", {
+			Size = UDim2.fromOffset(44, 44),
+			Position = UDim2.fromOffset(12, 14),
+			BackgroundColor3 = C.Lacquer,
+		}, row)
+		corner(badge, 999)
+		stroke(badge, C.Gold, 1.5)
+		text(badge, {
+			Size = UDim2.fromScale(1, 1),
+			Text = tostring(index),
+			Font = SERIF_BOLD,
+			TextSize = 20,
+			TextColor3 = C.GoldPale,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		})
+		text(row, {
+			Size = UDim2.new(1, -200, 0, 24),
+			Position = UDim2.fromOffset(68, 6),
+			Text = stage.name,
+			Font = SERIF_BOLD,
+			TextSize = 18,
+		})
+		local power = text(row, {
+			Size = UDim2.new(1, -200, 0, 18),
+			Position = UDim2.fromOffset(68, 30),
+			Text = `{stage.boss.name} · Rec. power {formatNumber(StorylineConfig.recommendedPower(index))}`,
+			TextSize = 13,
+			TextColor3 = C.InkSoft,
+		})
+		local status = text(row, {
+			Size = UDim2.new(1, -200, 0, 16),
+			Position = UDim2.fromOffset(68, 49),
+			TextSize = 12,
+			Font = SANS_BOLD,
+		})
+		local button: TextButton = new("TextButton", {
+			Size = UDim2.fromOffset(108, 36),
+			Position = UDim2.new(1, -120, 0.5, -18),
+			Font = SANS_BOLD,
+			TextSize = 14,
+		}, row)
+		corner(button, 8)
+		stroke(button, C.Gold, 1.5)
+		button.Activated:Connect(function()
+			onChallenge(index)
+		end)
+		rows[index] = { button = button, status = status, power = power }
+	end
+end
+
+-- Rendering --------------------------------------------------------------------------------------
+
+local function render()
+	local s = snapshot
+	local highest = if s then s.highestStage else 0
+	local teamPower = if s then s.teamPower else 0
+	progressLabel.Text = `Cleared {highest} / {StorylineConfig.STAGE_COUNT}  ·  Team power {formatNumber(teamPower)}`
+	for index, row in rows do
+		local stage = StorylineConfig.getStage(index) :: Stage
+		local cleared = index <= highest
+		local open = s ~= nil and StorylineConfig.isStageUnlocked(s, index)
+		row.button.Text = if cleared then "Replay" elseif open then "Challenge" else "Locked"
+		row.button.BackgroundColor3 = if cleared then C.Lacquer elseif open then C.Seal else C.ParchmentShade
+		row.button.TextColor3 = if open then C.Cream else C.InkSoft
+		row.button.AutoButtonColor = open and not busy
+		row.status.Text = if cleared then "Cleared" else `First clear: {rewardText(stage.rewards)}`
+		row.status.TextColor3 = if cleared then C.Jade else C.Seal
+		local weak = open and not cleared and teamPower < StorylineConfig.recommendedPower(index)
+		row.power.TextColor3 = if weak then C.Seal else C.InkSoft
+	end
+end
+
+local function showNotice(message: string)
+	noticeToken += 1
+	local token = noticeToken
+	notice.Text = message
+	task.delay(4, function()
+		if token == noticeToken then
+			notice.Text = ""
+		end
+	end)
+end
+
+local function rescale()
+	local camera = Workspace.CurrentCamera
+	local viewport = if camera then camera.ViewportSize else PANEL_SIZE
+	panelScale.Scale = math.clamp(math.min(viewport.X / (PANEL_SIZE.X + 40), viewport.Y / (PANEL_SIZE.Y + 40)), 0.5, 1)
+end
+
+local function setOpen(open: boolean)
+	if open == isOpen then
+		return
+	end
+	isOpen = open
+	if open then
+		rescale()
+		render()
+		gui.Enabled = true
+		send(Actions.Sync)
+		TweenService:Create(shade, FADE, { BackgroundTransparency = 0.45 }):Play()
+		TweenService:Create(panel, FADE, { GroupTransparency = 0 }):Play()
+	else
+		TweenService:Create(shade, FADE, { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(panel, FADE, { GroupTransparency = 1 }):Play()
+		task.delay(FADE.Time, function()
+			if not isOpen then
+				gui.Enabled = false
+			end
+		end)
+	end
+end
+
+-- Scene flow -------------------------------------------------------------------------------------
+
+local function waitForResult(index: number): Result?
+	local start = os.clock()
+	while os.clock() - start < RESULT_TIMEOUT do
+		local result = latestResult
+		if result and result.stage == index then
+			return result
+		end
+		task.wait(0.1)
+	end
+	return nil
+end
+
+local function playScene(scene: StorylineDialogue.Scene)
+	gui.Enabled = false
+	StorylineDialogue.play(scene)
+	gui.Enabled = isOpen
+end
+
+onChallenge = function(index: number)
+	local s = snapshot
+	local stage = StorylineConfig.getStage(index)
+	if busy or not s or not stage or not StorylineConfig.isStageUnlocked(s, index) then
+		return
+	end
+	busy = true
+	render()
+
+	local episode = StorylineConfig.getEpisodeForStage(index)
+	if episode and index == episode.firstStage and not s.seenEpisodes[episode.id] then
+		playScene({ lines = episode.opening })
+		send(Actions.MarkEpisodeSeen, episode.id)
+	end
+
+	local lastLine = stage.intro[#stage.intro]
+	playScene({
+		title = stage.name,
+		subtitle = `Stage {index} · {stage.boss.name}, {stage.boss.title}`,
+		versus = { ally = lastLine, enemy = stage.defeat },
+		lines = stage.intro,
+	})
+
+	latestResult = nil
+	task.wait(0.2)
+	send(Actions.Challenge, index)
+	local result = waitForResult(index)
+	if not result then
+		showNotice("The mountain is silent. Try again in a moment.")
+	elseif result.outcome == "victory" then
+		local rewards = result.rewards
+		playScene({
+			banner = if rewards then `Victory · {rewardText(rewards)}` else "Victory",
+			lines = { stage.victory },
+		})
+	else
+		playScene({
+			banner = if result.outcome == "timeout"
+				then "The duel stalls · Train and return"
+				else "Defeat · Train and return",
+			lines = { stage.defeat },
+		})
+	end
+
+	busy = false
+	render()
+end
+
+-- Wiring -----------------------------------------------------------------------------------------
+
+closeButton.Activated:Connect(function()
+	player:SetAttribute(ACTIVE_PANEL, "")
+end)
+
+syncRemote.OnClientEvent:Connect(function(payload: Snapshot)
+	snapshot = payload
+	render()
+end)
+
+resultRemote.OnClientEvent:Connect(function(payload: Result)
+	latestResult = payload
+end)
+
+player:GetAttributeChangedSignal(ACTIVE_PANEL):Connect(function()
+	setOpen(player:GetAttribute(ACTIVE_PANEL) == PANEL_NAME)
+end)
+
+local function watchViewport()
+	rescale()
+	local camera = Workspace.CurrentCamera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	end
+end
+watchViewport()
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
+
+render()
+gui.Parent = playerGui
+send(Actions.Sync)
+setOpen(player:GetAttribute(ACTIVE_PANEL) == PANEL_NAME)

@@ -1,0 +1,47 @@
+--!strict
+
+-- Remote names and payload types for the Storyline (Act I: Mountain Gate).
+-- Client -> server: StorylineAction:FireServer(action, ...args).
+-- Server -> client: StorylineSync:FireClient(snapshot) and StorylineResult:FireClient(result).
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local StorylineConfig = require(script.Parent.StorylineConfig)
+
+export type Snapshot = {
+	highestStage: number,
+	seenEpisodes: { [string]: boolean },
+	teamPower: number,
+}
+
+export type Outcome = "victory" | "defeat" | "timeout"
+
+export type Result = {
+	stage: number,
+	outcome: Outcome,
+	firstClear: boolean,
+	rounds: number,
+	rewards: StorylineConfig.Rewards?,
+}
+
+local StorylineRemotes = {
+	FOLDER_NAME = "StorylineRemotes",
+	ACTION = "StorylineAction",
+	SYNC = "StorylineSync",
+	RESULT = "StorylineResult",
+	PANEL_NAME = "Storyline",
+	ACTIVE_PANEL_ATTRIBUTE = "ActivePanel",
+}
+
+StorylineRemotes.Actions = {
+	Sync = "Sync",
+	Challenge = "Challenge", -- (stage: number)
+	MarkEpisodeSeen = "MarkEpisodeSeen", -- (episodeId: string)
+}
+
+function StorylineRemotes.getRemote(name: string): RemoteEvent
+	local folder = ReplicatedStorage:WaitForChild(StorylineRemotes.FOLDER_NAME)
+	return folder:WaitForChild(name) :: RemoteEvent
+end
+
+return StorylineRemotes

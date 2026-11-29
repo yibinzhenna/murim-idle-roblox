@@ -1,0 +1,341 @@
+--!strict
+
+-- Server-authoritative Storyline (Act I: Mountain Gate). Stage battles are resolved here with the
+-- BattleConfig combat rules, using the arena squad (Player attributes `MurimLineup` and
+-- `BattleSquadLevel`, both written by the server). First clears grant Recruitment Edicts through
+-- ServerStorage.SummoningBridge.GrantEdicts and hero shards through HeroLineupBridge.GrantSummons.
+-- Progress saves as the optional profile key `storyline` (highest stage cleared + episodes seen).
+
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+
+local BattleConfig = require(ReplicatedStorage.BattleConfig)
+local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
+local StorylineRemotes = require(ReplicatedStorage.Shared.StorylineRemotes)
+
+local PlayerData = require(script.Parent.Parent.Persistence.PlayerData)
+
+type Progress = StorylineConfig.Progress
+type Unit = BattleConfig.Unit
+type UnitTemplate = BattleConfig.UnitTemplate
+
+local SECTION_NAME = "storyline"
+local ACTION_COOLDOWN = 0.5
+local CHALLENGE_COOLDOWN = 1.5
+local MAX_SQUAD_LEVEL = 10000
+
+local Actions = StorylineRemotes.Actions
+
+local states: { [Player]: Progress } = {}
+local lastAction: { [Player]: number } = {}
+local lastChallenge: { [Player]: number } = {}
+local rng = Random.new()
+local actionRemote: RemoteEvent
+local syncRemote: RemoteEvent
+local resultRemote: RemoteEvent
+
+local function random(): number
+	return rng:NextNumber()
+end
+
+local function createRemotes()
+	local folder = ReplicatedStorage:FindFirstChild(StorylineRemotes.FOLDER_NAME)
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = StorylineRemotes.FOLDER_NAME
+		folder.Parent = ReplicatedStorage
+	end
+	assert(folder, "StorylineRemotes folder missing")
+
+	local function ensure(name: string): RemoteEvent
+		local remote = folder:FindFirstChild(name) :: RemoteEvent?
+		if remote then
+			return remote
+		end
+		local created = Instance.new("RemoteEvent")
+		created.Name = name
+		created.Parent = folder
+		return created
+	end
+	actionRemote = ensure(StorylineRemotes.ACTION)
+	syncRemote = ensure(StorylineRemotes.SYNC)
+	resultRemote = ensure(StorylineRemotes.RESULT)
+end
+
+-- Squad ------------------------------------------------------------------------------------------
+
+local VALID_WEAPONS: { [string]: BattleConfig.Weapon } = {
+	sword = "sword",
+	saber = "saber",
+	spear = "spear",
+	guandao = "guandao",
+	staff = "staff",
+	bow = "bow",
+	fists = "fists",
+	fan = "fan",
+}
+
+local VALID_ROLES: { [string]: BattleConfig.Role } = {
+	striker = "striker",
+	guardian = "guardian",
+	ranged = "ranged",
+	support = "support",
+}
+
+local function positiveNumber(value: unknown): number?
+	if type(value) == "number" and value == value and value > 0 and value < 1e9 then
+		return value
+	end
+	return nil
+end
+
+local function readTemplate(entry: unknown): UnitTemplate?
+	if type(entry) ~= "table" then
+		return nil
+	end
+	local raw = entry :: { [string]: unknown }
+	local hp, atk = positiveNumber(raw.hp), positiveNumber(raw.atk)
+	local name = if type(raw.name) == "string" then string.sub(raw.name, 1, 24) else nil
+	if not (hp and atk and name) then
+		return nil
+	end
+	return {
+		id = if type(raw.id) == "string" then raw.id else name,
+		name = name,
+		faction = if type(raw.faction) == "string" then raw.faction else "jade",
+		weapon = VALID_WEAPONS[if type(raw.weapon) == "string" then raw.weapon else ""] or "sword",
+		role = VALID_ROLES[if type(raw.role) == "string" then raw.role else ""] or "striker",
+		hp = hp,
+		atk = atk,
+		def = positiveNumber(raw.def) or 0,
+		spd = positiveNumber(raw.spd) or 100,
+	}
+end
+
+-- Same squad the arena fights with: the server-written lineup attribute, else the starters.
+local function readLineup(player: Player): { UnitTemplate }
+	local raw = player:GetAttribute("MurimLineup")
+	if type(raw) == "string" then
+		local ok, decoded = pcall(function(): unknown
+			return HttpService:JSONDecode(raw)
+		end)
+		if ok and type(decoded) == "table" then
+			local lineup = {}
+			for _, entry in ipairs(decoded :: { unknown }) do
+				local template = readTemplate(entry)
+				if template then
+					table.insert(lineup, template)
+				end
+				if #lineup >= BattleConfig.MAX_SQUAD then
+					break
+				end
+			end
+			if #lineup > 0 then
+				return lineup
+			end
+		end
+	end
+	return BattleConfig.StarterSquad
+end
+
+local function readSquadLevel(player: Player): number
+	local level = player:GetAttribute("BattleSquadLevel")
+	if type(level) == "number" and level == level then
+		return math.clamp(math.floor(level), 1, MAX_SQUAD_LEVEL)
+	end
+	return 1
+end
+
+local function buildAllies(player: Player): { Unit }
+	return BattleConfig.buildSquad(readLineup(player), readSquadLevel(player))
+end
+
+local function buildEnemies(stageIndex: number): { Unit }
+	local stage = StorylineConfig.getStage(stageIndex) :: StorylineConfig.Stage
+	local enemies = BattleConfig.buildSquad(StorylineConfig.buildEnemyTemplates(stageIndex), 1)
+	for slot, unit in enemies do
+		unit.side = "enemy"
+		unit.uid = `e{slot}`
+		if slot == 1 then
+			unit.isBoss = true
+			unit.skill = stage.boss.skill
+		end
+	end
+	return enemies
+end
+
+local function teamPower(player: Player): number
+	local total = 0
+	for _, unit in buildAllies(player) do
+		total += BattleConfig.unitPower(unit)
+	end
+	return total
+end
+
+local function simulate(allies: { Unit }, enemies: { Unit }): (StorylineRemotes.Outcome, number)
+	local battle = BattleConfig.newBattle(allies, enemies)
+	for round = 1, BattleConfig.STORY_ROUND_CAP do
+		battle.round = round
+		for _, actor in BattleConfig.turnOrder(battle) do
+			BattleConfig.act(battle, actor, random)
+			local outcome = BattleConfig.outcome(battle)
+			if outcome then
+				return outcome :: StorylineRemotes.Outcome, round
+			end
+		end
+	end
+	return "timeout", BattleConfig.STORY_ROUND_CAP
+end
+
+-- Rewards ----------------------------------------------------------------------------------------
+
+local function grantRewards(player: Player, rewards: StorylineConfig.Rewards)
+	local summoning = ServerStorage:FindFirstChild("SummoningBridge")
+	local grantEdicts = if summoning then summoning:FindFirstChild("GrantEdicts") else nil
+	if grantEdicts and grantEdicts:IsA("BindableEvent") and rewards.edicts > 0 then
+		grantEdicts:Fire(player, rewards.edicts)
+	elseif rewards.edicts > 0 then
+		warn("[StorylineService] SummoningBridge.GrantEdicts missing; Edict reward skipped")
+	end
+
+	local shards = rewards.shards
+	if shards then
+		local lineup = ServerStorage:FindFirstChild("HeroLineupBridge")
+		local grantSummons = if lineup then lineup:FindFirstChild("GrantSummons") else nil
+		if grantSummons and grantSummons:IsA("BindableFunction") then
+			local ok = pcall(function(): unknown
+				return grantSummons:Invoke(player, { { heroId = shards.heroId, shards = shards.amount } })
+			end)
+			if not ok then
+				warn("[StorylineService] GrantSummons failed; shard reward skipped")
+			end
+		else
+			warn("[StorylineService] HeroLineupBridge.GrantSummons missing; shard reward skipped")
+		end
+	end
+end
+
+-- Remotes ----------------------------------------------------------------------------------------
+
+local function sync(player: Player)
+	local state = states[player]
+	if not state then
+		return
+	end
+	local snapshot: StorylineRemotes.Snapshot = {
+		highestStage = state.highestStage,
+		seenEpisodes = table.clone(state.seenEpisodes),
+		teamPower = teamPower(player),
+	}
+	syncRemote:FireClient(player, snapshot)
+end
+
+local function onChallenge(player: Player, state: Progress, stageIndex: unknown)
+	if typeof(stageIndex) ~= "number" or stageIndex ~= math.floor(stageIndex) then
+		return
+	end
+	if not StorylineConfig.isStageUnlocked(state, stageIndex) then
+		return
+	end
+	local now = os.clock()
+	if now - (lastChallenge[player] or 0) < CHALLENGE_COOLDOWN then
+		return
+	end
+	lastChallenge[player] = now
+
+	local stage = StorylineConfig.getStage(stageIndex) :: StorylineConfig.Stage
+	local outcome: StorylineRemotes.Outcome, rounds: number = simulate(buildAllies(player), buildEnemies(stageIndex))
+	local firstClear = outcome == "victory" and stageIndex > state.highestStage
+	if firstClear then
+		state.highestStage = stageIndex
+		grantRewards(player, stage.rewards)
+	end
+
+	local result: StorylineRemotes.Result = {
+		stage = stageIndex,
+		outcome = outcome,
+		firstClear = firstClear,
+		rounds = rounds,
+		rewards = if firstClear then stage.rewards else nil,
+	}
+	resultRemote:FireClient(player, result)
+	sync(player)
+end
+
+local function onMarkEpisodeSeen(player: Player, state: Progress, episodeId: unknown)
+	if typeof(episodeId) ~= "string" then
+		return
+	end
+	local episode = StorylineConfig.getEpisode(episodeId)
+	if not episode or state.seenEpisodes[episode.id] then
+		return
+	end
+	if not StorylineConfig.isStageUnlocked(state, episode.firstStage) then
+		return
+	end
+	state.seenEpisodes[episode.id] = true
+	sync(player)
+end
+
+local function onAction(player: Player, action: unknown, arg: unknown)
+	local state = states[player]
+	if not state or typeof(action) ~= "string" then
+		return
+	end
+	local now = os.clock()
+	if now - (lastAction[player] or 0) < ACTION_COOLDOWN then
+		return
+	end
+	lastAction[player] = now
+
+	if action == Actions.Sync then
+		sync(player)
+	elseif action == Actions.Challenge then
+		onChallenge(player, state, arg)
+	elseif action == Actions.MarkEpisodeSeen then
+		onMarkEpisodeSeen(player, state, arg)
+	end
+end
+
+-- Lifecycle --------------------------------------------------------------------------------------
+
+local function writeProfile(player: Player, profile: PlayerData.Profile)
+	local state = states[player]
+	if not state then
+		return
+	end
+	profile.storyline = {
+		highestStage = state.highestStage,
+		seenEpisodes = table.clone(state.seenEpisodes),
+	}
+end
+
+local function onPlayerAdded(player: Player)
+	if states[player] then
+		return
+	end
+	local profile = PlayerData.waitForProfile(player)
+	if not profile or player.Parent == nil then
+		return
+	end
+	states[player] = StorylineConfig.sanitize(profile.storyline)
+	sync(player)
+end
+
+local function onPlayerRemoving(player: Player)
+	PlayerData.releaseSection(player, SECTION_NAME)
+	states[player] = nil
+	lastAction[player] = nil
+	lastChallenge[player] = nil
+end
+
+createRemotes()
+PlayerData.registerSection(SECTION_NAME, writeProfile)
+actionRemote.OnServerEvent:Connect(onAction)
+Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(onPlayerRemoving)
+for _, player in Players:GetPlayers() do
+	task.spawn(onPlayerAdded, player)
+end
