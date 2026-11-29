@@ -40,6 +40,12 @@
       },
       "EconomyConfig": {
         "$path": "src/ReplicatedStorage/EconomyConfig.luau"
+      },
+      "StageConfig": {
+        "$path": "src/ReplicatedStorage/StageConfig.luau"
+      },
+      "StageRemotes": {
+        "$path": "src/ReplicatedStorage/StageRemotes.luau"
       }
     },
 

@@ -1,0 +1,148 @@
+--!strict
+
+-- Story Stage progression and idle spoils tuning. StageService (server) owns the saved state and every grant;
+-- clients only use these helpers to preview the pot between syncs.
+--
+-- Idle spoils: while the squad farms its current stage (highestCleared + 1), one mob cycle every
+-- CYCLE_SECONDS adds Coins and Hero (squad) XP, and every IRON_CYCLES_PER_CACHE cycles adds one Spirit Iron
+-- cache worth one idle-wave Spirit Iron drop. Accrual runs from a saved os.time() mark, so time offline counts,
+-- and the whole uncollected pot is capped at IDLE_CAP_SECONDS.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local BattleConfig = require(ReplicatedStorage.BattleConfig)
+local EconomyConfig = require(ReplicatedStorage.EconomyConfig)
+
+-- Uncollected spoils. Amounts are fractional; collection grants whole units and carries the remainder.
+export type Pot = {
+	seconds: number,
+	coins: number,
+	xp: number,
+	ironCaches: number,
+}
+
+-- Saved as the optional profile key `stages`.
+export type SaveData = {
+	highestCleared: number,
+	squadLevel: number,
+	squadXp: number,
+	idleMark: number, -- os.time() the live accrual runs from; 0 = not started yet
+	bank: Pot, -- spoils accrued at earlier stages (settled whenever the farm stage advances)
+}
+
+export type Rewards = {
+	coins: number,
+	xp: number,
+	ironCaches: number,
+	spiritIron: number,
+}
+
+local StageConfig = {
+	IDLE_CAP_SECONDS = 8 * 60 * 60,
+	CYCLE_SECONDS = 60,
+	IRON_CYCLES_PER_CACHE = 10,
+	MIN_COLLECT_SECONDS = 60,
+	-- Share of one live idle wave's XP earned per idle cycle.
+	XP_SHARE = 0.25,
+
+	MAX_STAGE = 1e6,
+	MAX_LEVEL = 1e4,
+	MAX_AMOUNT = 1e15,
+}
+
+function StageConfig.farmStage(highestCleared: number): number
+	return math.max(0, math.floor(highestCleared)) + 1
+end
+
+function StageConfig.coinsPerCycle(stage: number): number
+	return 2 + math.max(1, math.floor(stage))
+end
+
+function StageConfig.xpPerCycle(stage: number): number
+	return BattleConfig.idleWaveRewards(math.max(1, math.floor(stage)), 1).xp * StageConfig.XP_SHARE
+end
+
+function StageConfig.spiritIronPerCache(stage: number): number
+	return EconomyConfig.getWaveReward(stage)
+end
+
+function StageConfig.emptyPot(): Pot
+	return { seconds = 0, coins = 0, xp = 0, ironCaches = 0 }
+end
+
+-- `pot` plus `seconds` more farming at `stage`, stopping once the pot holds IDLE_CAP_SECONDS.
+function StageConfig.extendPot(pot: Pot, stage: number, seconds: number): Pot
+	local live = math.clamp(seconds, 0, math.max(0, StageConfig.IDLE_CAP_SECONDS - pot.seconds))
+	local cycles = live / StageConfig.CYCLE_SECONDS
+	return {
+		seconds = pot.seconds + live,
+		coins = pot.coins + cycles * StageConfig.coinsPerCycle(stage),
+		xp = pot.xp + cycles * StageConfig.xpPerCycle(stage),
+		ironCaches = pot.ironCaches + cycles / StageConfig.IRON_CYCLES_PER_CACHE,
+	}
+end
+
+-- The full uncollected pot at `now` (os.time()).
+function StageConfig.computePot(save: SaveData, now: number): Pot
+	local elapsed = if save.idleMark > 0 then now - save.idleMark else 0
+	return StageConfig.extendPot(save.bank, StageConfig.farmStage(save.highestCleared), elapsed)
+end
+
+-- Whole-unit rewards for a pot; Spirit Iron caches pay out at `stage`'s idle-wave rate.
+function StageConfig.toRewards(pot: Pot, stage: number): Rewards
+	local caches = math.floor(pot.ironCaches + 1e-6)
+	return {
+		coins = math.floor(pot.coins + 1e-6),
+		xp = math.floor(pot.xp + 1e-6),
+		ironCaches = caches,
+		spiritIron = caches * StageConfig.spiritIronPerCache(stage),
+	}
+end
+
+function StageConfig.isCapped(pot: Pot): boolean
+	return pot.seconds >= StageConfig.IDLE_CAP_SECONDS
+end
+
+function StageConfig.createDefault(): SaveData
+	return {
+		highestCleared = 0,
+		squadLevel = 1,
+		squadXp = 0,
+		idleMark = 0,
+		bank = StageConfig.emptyPot(),
+	}
+end
+
+local function readNumber(value: unknown, fallback: number, minValue: number, maxValue: number): number
+	if typeof(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then
+		return fallback
+	end
+	return math.clamp(value :: number, minValue, maxValue)
+end
+
+local function readInteger(value: unknown, fallback: number, minValue: number, maxValue: number): number
+	return math.floor(readNumber(value, fallback, minValue, maxValue))
+end
+
+function StageConfig.sanitizePot(raw: unknown): Pot
+	local data: { [string]: unknown } = if typeof(raw) == "table" then raw :: any else {}
+	return {
+		seconds = readNumber(data.seconds, 0, 0, StageConfig.IDLE_CAP_SECONDS),
+		coins = readNumber(data.coins, 0, 0, StageConfig.MAX_AMOUNT),
+		xp = readNumber(data.xp, 0, 0, StageConfig.MAX_AMOUNT),
+		ironCaches = readNumber(data.ironCaches, 0, 0, StageConfig.MAX_AMOUNT),
+	}
+end
+
+function StageConfig.sanitize(raw: unknown): SaveData
+	local data: { [string]: unknown } = if typeof(raw) == "table" then raw :: any else {}
+	return {
+		highestCleared = readInteger(data.highestCleared, 0, 0, StageConfig.MAX_STAGE),
+		squadLevel = readInteger(data.squadLevel, 1, 1, StageConfig.MAX_LEVEL),
+		squadXp = readNumber(data.squadXp, 0, 0, StageConfig.MAX_AMOUNT),
+		idleMark = readInteger(data.idleMark, 0, 0, StageConfig.MAX_AMOUNT),
+		bank = StageConfig.sanitizePot(data.bank),
+	}
+end
+
+return StageConfig

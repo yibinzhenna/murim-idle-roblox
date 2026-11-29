@@ -12,7 +12,7 @@
 	Each entry is either a starter hero id ("lin_mei") or a table
 	{ id, name, faction, weapon, role, hp, atk, def, spd }.
 
-	Battle wallet and progress are session-only until the persistence owner adds a profile section.
+	Stage progress and squad level/XP persist through Stages/StageService; the battle wallet is session-only.
 ]]
 
 local HttpService = game:GetService("HttpService")
@@ -24,6 +24,7 @@ local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
 
 local GearService = require(ServerScriptService.Gear.GearService)
+local StageService = require(ServerScriptService.Stages.StageService)
 
 type Unit = BattleConfig.Unit
 type UnitTemplate = BattleConfig.UnitTemplate
@@ -42,6 +43,7 @@ type PlayerState = {
 	wavesCleared: number,
 	speed: number,
 	ready: boolean,
+	loaded: boolean,
 	inStory: boolean,
 	pendingStage: number?,
 	lastChallenge: number,
@@ -221,6 +223,9 @@ local function sync(player: Player, state: PlayerState)
 		speed = state.speed,
 	}
 	remotes[BattleRemotes.BattleSync]:FireClient(player, payload)
+	if state.loaded then
+		StageService.recordProgress(player, state.highestCleared, state.level, state.xp)
+	end
 end
 
 local function isActive(player: Player, state: PlayerState): boolean
@@ -414,7 +419,22 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 	end
 end
 
+local function loadProgress(player: Player, state: PlayerState)
+	local saved = StageService.waitForProgress(player)
+	if not saved or not isActive(player, state) then
+		return
+	end
+	state.highestCleared = saved.highestCleared
+	state.level = saved.level
+	state.xp = saved.xp
+	state.loaded = true
+	if state.ready then
+		sync(player, state)
+	end
+end
+
 local function battleLoop(player: Player, state: PlayerState)
+	loadProgress(player, state)
 	local deadline = os.clock() + 15
 	while not state.ready and os.clock() < deadline and isActive(player, state) do
 		task.wait(0.2)
@@ -445,6 +465,7 @@ local function onPlayerAdded(player: Player)
 		wavesCleared = 0,
 		speed = 1,
 		ready = false,
+		loaded = false,
 		inStory = false,
 		pendingStage = nil,
 		lastChallenge = 0,
@@ -506,6 +527,18 @@ remotes[BattleRemotes.DialogueDone].OnServerEvent:Connect(function(player: Playe
 	end
 	state.ack = `{id}:{phase}`
 end)
+
+StageService.bindBattle({
+	grantXp = function(player: Player, amount: number): (boolean, number?)
+		local state = states[player]
+		if not state or not state.loaded then
+			return false, nil
+		end
+		local leveled = grantXp(state, amount)
+		sync(player, state)
+		return true, leveled
+	end,
+})
 
 Players.PlayerAdded:Connect(onPlayerAdded)
 Players.PlayerRemoving:Connect(function(player: Player)
