@@ -9,6 +9,8 @@ local Gear = require(ReplicatedStorage.Shared.Gear)
 local StoryActs = require(ReplicatedStorage.Shared.StoryActs)
 local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
 
+local PlayerData = require(script.Parent.Persistence.PlayerData)
+
 type Snapshot = StoryEconomyNet.Snapshot
 type Notice = StoryEconomyNet.Notice
 
@@ -102,6 +104,31 @@ local function copyGearLevels(levels: Gear.GearLevels): Gear.GearLevels
 		copy[characterId] = table.clone(slots)
 	end
 	return copy
+end
+
+local function applyProfile(state: StoryEconomyState, profile: PlayerData.Profile)
+	state.coins = profile.coins
+	state.gems = profile.gems
+	state.spiritStonesPurchased = profile.spiritStonesPurchased
+	state.refinementScrolls = profile.refinementScrolls
+	state.clearedEpisodes = table.clone(profile.story.clearedEpisodes)
+	state.clearedActs = table.clone(profile.story.clearedActs)
+	state.gearLevels = copyGearLevels(profile.gear)
+	state.powerRating = Gear.computePowerRating(state.gearLevels)
+end
+
+local function writeProfile(player: Player, profile: PlayerData.Profile)
+	local state = playerStates[player]
+	if not state then
+		return
+	end
+	profile.coins = state.coins
+	profile.gems = state.gems
+	profile.spiritStonesPurchased = state.spiritStonesPurchased
+	profile.refinementScrolls = state.refinementScrolls
+	profile.story.clearedEpisodes = table.clone(state.clearedEpisodes)
+	profile.story.clearedActs = table.clone(state.clearedActs)
+	profile.gear = copyGearLevels(state.gearLevels)
 end
 
 local function buildSnapshot(state: StoryEconomyState): Snapshot
@@ -289,12 +316,19 @@ local function onSyncRequest(player: Player)
 end
 
 local function onPlayerAdded(player: Player)
-	playerStates[player] = createDefaultState()
+	local profile = PlayerData.waitForProfile(player)
+	if not profile then
+		return
+	end
+	local state = createDefaultState()
+	applyProfile(state, profile)
+	playerStates[player] = state
 	lastActionTimes[player] = {}
 	sync(player)
 end
 
 local function onPlayerRemoving(player: Player)
+	PlayerData.releaseSection(player, "storyEconomy")
 	playerStates[player] = nil
 	lastActionTimes[player] = nil
 end
@@ -302,6 +336,7 @@ end
 local function initialize()
 	createRemotes()
 	createBridge()
+	PlayerData.registerSection("storyEconomy", writeProfile)
 
 	remotes[StoryEconomyNet.ClearEpisode].OnServerEvent:Connect(onClearEpisode)
 	remotes[StoryEconomyNet.UpgradeGear].OnServerEvent:Connect(onUpgradeGear)
