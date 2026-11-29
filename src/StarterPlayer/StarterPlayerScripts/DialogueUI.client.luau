@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local CharacterArt = require(ReplicatedStorage.Shared.CharacterArt)
 local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
 local StoryPrologue = require(ReplicatedStorage.Shared.StoryPrologue)
 local Summons = require(ReplicatedStorage.Shared.Summons)
@@ -24,6 +25,8 @@ type Refs = {
 	skipButton: TextButton,
 	actionButton: TextButton,
 	portraitStroke: UIStroke,
+	portraitArt: CanvasGroup,
+	seal: Frame,
 	sealStroke: UIStroke,
 	emblemLabel: TextLabel,
 	rarityLabel: TextLabel,
@@ -40,6 +43,8 @@ local FADE_TIME = 0.6
 local SPEAKER_FADE_TIME = 0.2
 local CHAPTER_HOLD_TIME = 2.6
 local TUTORIAL_RESPONSE_TIMEOUT = 5
+-- 2:3 hanging scroll inset in the 156x216 portrait panel, leaving room for the card's shadow.
+local PORTRAIT_CARD_SIZE = UDim2.fromOffset(136, 204)
 
 local Colors = UITheme.Colors
 local Fonts = UITheme.Fonts
@@ -231,7 +236,16 @@ local function buildChapterCard(parent: Instance): CanvasGroup
 	return card
 end
 
-local function buildPortrait(parent: Instance): (UIStroke, UIStroke, TextLabel, TextLabel)
+type PortraitRefs = {
+	portraitStroke: UIStroke,
+	portraitArt: CanvasGroup,
+	seal: Frame,
+	sealStroke: UIStroke,
+	emblemLabel: TextLabel,
+	rarityLabel: TextLabel,
+}
+
+local function buildPortrait(parent: Instance): PortraitRefs
 	local portrait = Instance.new("Frame")
 	portrait.Name = "Portrait"
 	portrait.Size = UDim2.new(0, 156, 1, 0)
@@ -266,7 +280,22 @@ local function buildPortrait(parent: Instance): (UIStroke, UIStroke, TextLabel, 
 	rarity.Size = UDim2.new(1, -16, 0, 16)
 	rarity.Parent = portrait
 
-	return portraitStroke, sealStroke, emblem, rarity
+	local art = Instance.new("CanvasGroup")
+	art.Name = "PortraitArt"
+	art.Size = UDim2.fromScale(1, 1)
+	art.BackgroundTransparency = 1
+	art.GroupTransparency = 1
+	art.ZIndex = 2
+	art.Parent = portrait
+
+	return {
+		portraitStroke = portraitStroke,
+		portraitArt = art,
+		seal = seal,
+		sealStroke = sealStroke,
+		emblemLabel = emblem,
+		rarityLabel = rarity,
+	}
 end
 
 local function buildGui(): Refs
@@ -306,7 +335,7 @@ local function buildGui(): Refs
 	sizeConstraint.MaxSize = Vector2.new(980, 216)
 	sizeConstraint.Parent = dialogue
 
-	local portraitStroke, sealStroke, emblemLabel, rarityLabel = buildPortrait(dialogue)
+	local portrait = buildPortrait(dialogue)
 
 	local panel = Instance.new("Frame")
 	panel.Name = "Panel"
@@ -447,10 +476,12 @@ local function buildGui(): Refs
 		advanceButton = advanceButton,
 		skipButton = skipButton,
 		actionButton = actionButton,
-		portraitStroke = portraitStroke,
-		sealStroke = sealStroke,
-		emblemLabel = emblemLabel,
-		rarityLabel = rarityLabel,
+		portraitStroke = portrait.portraitStroke,
+		portraitArt = portrait.portraitArt,
+		seal = portrait.seal,
+		sealStroke = portrait.sealStroke,
+		emblemLabel = portrait.emblemLabel,
+		rarityLabel = portrait.rarityLabel,
 		nameLabel = nameLabel,
 		tag = tag,
 		tagStroke = tagStroke,
@@ -516,6 +547,22 @@ local function typeText(ui: Refs, text: string)
 	end
 end
 
+-- Shows the speaker's CharacterArt scroll; returns false (art cleared) for narration or unknown ids.
+local function setPortraitArt(ui: Refs, speakerId: string): boolean
+	ui.portraitArt:ClearAllChildren()
+	if not CharacterArt.GetProfile(speakerId) then
+		return false
+	end
+
+	local card = CharacterArt.BuildPortraitCard(speakerId, PORTRAIT_CARD_SIZE)
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.Position = UDim2.fromScale(0.5, 0.5)
+	-- Display only: clicks fall through to the advance catcher.
+	card.Interactable = false
+	card.Parent = ui.portraitArt
+	return true
+end
+
 local function setSpeaker(ui: Refs, speakerId: string, token: number)
 	if currentSpeakerId == speakerId then
 		return
@@ -528,6 +575,7 @@ local function setSpeaker(ui: Refs, speakerId: string, token: number)
 		for _, label in fadingLabels do
 			tween(label, SPEAKER_FADE_TIME, { TextTransparency = 1 })
 		end
+		tween(ui.portraitArt, SPEAKER_FADE_TIME, { GroupTransparency = 1 })
 		task.wait(SPEAKER_FADE_TIME)
 		if token ~= beatToken then
 			return
@@ -547,6 +595,17 @@ local function setSpeaker(ui: Refs, speakerId: string, token: number)
 	local tier = if speaker.rarity then Summons.getRarityTier(speaker.rarity) else nil
 	ui.rarityLabel.Text = if tier then string.upper(tier.name) else "NARRATION"
 	ui.rarityLabel.TextColor3 = if tier then tier.color:Lerp(Colors.Parchment, 0.3) else Colors.ParchmentDim
+
+	local hasArt = setPortraitArt(ui, speakerId)
+	ui.seal.Visible = not hasArt
+	ui.rarityLabel.Visible = not hasArt
+	if hasArt then
+		if isFirst then
+			ui.portraitArt.GroupTransparency = 0
+		else
+			tween(ui.portraitArt, SPEAKER_FADE_TIME + 0.1, { GroupTransparency = 0 })
+		end
+	end
 
 	local accent = speaker.accentColor
 	tween(ui.emblemLabel, SPEAKER_FADE_TIME, { TextColor3 = accent })

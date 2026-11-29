@@ -4,7 +4,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local CharacterArt = require(ReplicatedStorage.Shared.CharacterArt)
 local Characters = require(ReplicatedStorage.Shared.Characters)
+local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
 local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local Summons = require(ReplicatedStorage.Shared.Summons)
@@ -14,6 +16,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 
 type DisplayEntry = {
 	id: string,
+	isCharacter: boolean,
 	name: string,
 	subtitle: string?,
 	rarity: string,
@@ -21,6 +24,19 @@ type DisplayEntry = {
 	shortBonusText: string,
 	lore: string,
 }
+
+local Colors = UITheme.Colors
+
+local OVERLAY_FADE_TIME = 0.35
+local OVERLAY_TRANSPARENCY = 0.16
+local CARD_FADE_TIME = 0.45
+local CARD_STAGGER = 0.08
+local CARD_RISE = 12
+local SEAL_HOLD_TIME = 1.0
+-- MurimVFX.PlaySealReveal: 0.3s pause, 0.42s press, 0.12s settle before the hold begins.
+local SEAL_SETTLE_TIME = 0.84
+local EPIC_RANK = Summons.getRarityRank("epic")
+local LEGENDARY_RANK = Summons.getRarityRank("legendary")
 
 local summonGui: ScreenGui? = nil
 local isAnimating = false
@@ -31,8 +47,44 @@ local SummonUI = {}
 -- Fires with `isTutorial: boolean` whenever a summon reveal is dismissed.
 SummonUI.AnimationClosed = animationClosedEvent.Event
 
-local function getRarityTier(rarityId: string)
-	return Summons.getRarityTier(rarityId)
+local function getRarityTier(rarityId: string): Summons.RarityTier
+	return Summons.getRarityTier(rarityId) or Summons.RarityTiers[1]
+end
+
+local function tween(instance: Instance, time: number, props: { [string]: any }): Tween
+	local t =
+		TweenService:Create(instance, TweenInfo.new(time, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), props)
+	t:Play()
+	return t
+end
+
+local function addCorner(parent: GuiObject, radius: number)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius)
+	corner.Parent = parent
+end
+
+local function addStroke(parent: GuiObject, color: Color3, transparency: number, thickness: number): UIStroke
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Color = color
+	stroke.Transparency = transparency
+	stroke.Thickness = thickness
+	stroke.Parent = parent
+	return stroke
+end
+
+local function createLabel(name: string, parent: Instance, text: string, font: Enum.Font, size: number, color: Color3)
+	local label = Instance.new("TextLabel")
+	label.Name = name
+	label.BackgroundTransparency = 1
+	label.Text = text
+	label.Font = font
+	label.TextSize = size
+	label.TextColor3 = color
+	label.TextWrapped = true
+	label.Parent = parent
+	return label
 end
 
 local function createSummonPanel(): ScreenGui
@@ -155,6 +207,7 @@ local function resolvePull(pull: Summons.SummonPull): DisplayEntry?
 		local bonusPercent = math.floor(character.qiBonus * 100 + 0.5)
 		return {
 			id = character.id,
+			isCharacter = true,
 			name = character.name,
 			subtitle = `{character.title} · {character.faction}`,
 			rarity = character.rarity,
@@ -171,7 +224,8 @@ local function resolvePull(pull: Summons.SummonPull): DisplayEntry?
 	local rarity = getRarityTier(manual.rarity)
 	return {
 		id = manual.id,
-		name = (if rarity then rarity.titlePrefix else "") .. manual.name,
+		isCharacter = false,
+		name = rarity.titlePrefix .. manual.name,
 		subtitle = nil,
 		rarity = manual.rarity,
 		bonusText = string.format("Qi Bonus: ×%.2f", manual.qiMultiplier),
@@ -180,7 +234,7 @@ local function resolvePull(pull: Summons.SummonPull): DisplayEntry?
 	}
 end
 
-local function createAnimationGui(): ScreenGui
+local function createAnimationGui(): (ScreenGui, Frame, Frame)
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "SummonReveal"
 	screenGui.ResetOnSpawn = false
@@ -190,335 +244,303 @@ local function createAnimationGui(): ScreenGui
 
 	local overlay = Instance.new("Frame")
 	overlay.Name = "AnimationOverlay"
-	overlay.Size = UDim2.new(1, 0, 1, 0)
-	overlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-	overlay.BackgroundTransparency = 0.3
+	overlay.Size = UDim2.fromScale(1, 1)
+	overlay.BackgroundColor3 = Color3.new(1, 1, 1)
+	overlay.BackgroundTransparency = 1
 	overlay.BorderSizePixel = 0
 	overlay.ZIndex = 10
+	overlay.Parent = screenGui
+
+	local wash = Instance.new("UIGradient")
+	wash.Rotation = 90
+	wash.Color = ColorSequence.new(Colors.LacquerLight, Colors.Ink)
+	wash.Parent = overlay
 
 	local centerFrame = Instance.new("Frame")
 	centerFrame.Name = "CenterFrame"
-	centerFrame.Size = UDim2.new(0, 400, 0, 400)
-	centerFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+	centerFrame.Size = UDim2.fromOffset(400, 400)
+	centerFrame.Position = UDim2.fromScale(0.5, 0.5)
 	centerFrame.AnchorPoint = Vector2.new(0.5, 0.5)
 	centerFrame.BackgroundTransparency = 1
+	centerFrame.ZIndex = 1
 	centerFrame.Parent = overlay
 
-	overlay.Parent = screenGui
-	return screenGui
+	return screenGui, overlay, centerFrame
 end
 
-local function createGlowEffect(parent: Frame, color: Color3, size: number)
-	local glow = Instance.new("Frame")
-	glow.Name = "Glow"
-	glow.Size = UDim2.new(0, size, 0, size)
-	glow.Position = UDim2.new(0.5, 0, 0.5, 0)
-	glow.AnchorPoint = Vector2.new(0.5, 0.5)
-	glow.BackgroundColor3 = color
-	glow.BackgroundTransparency = 0.5
-	glow.BorderSizePixel = 0
-	glow.ZIndex = parent.ZIndex + 1
-	glow.Parent = parent
-
-	local glowCorner = Instance.new("UICorner")
-	glowCorner.CornerRadius = UDim.new(1, 0)
-	glowCorner.Parent = glow
-
-	return glow
-end
-
-local function createCard(entry: DisplayEntry, index: number, total: number): Frame
-	local rarity = getRarityTier(entry.rarity)
-	if not rarity then
-		rarity = Summons.RarityTiers[1]
-	end
-
-	local card = Instance.new("Frame")
-	card.Name = "Card_" .. entry.id
-	card.BackgroundColor3 = UITheme.Colors.InkLight
-	card.BorderSizePixel = 0
-	card.ZIndex = 11
-
+local function getCellLayout(index: number, total: number): (UDim2, UDim2)
 	if total == 1 then
-		card.Size = UDim2.new(0, 350, 0, 450)
-		card.Position = UDim2.new(0.5, 0, 0.5, 0)
-	else
-		local columns = 5
-		local rows = 2
-		local cardWidth = 140
-		local cardHeight = 180
-		local spacing = 10
-
-		local col = (index - 1) % columns
-		local row = math.floor((index - 1) / columns)
-
-		local totalWidth = columns * cardWidth + (columns - 1) * spacing
-		local totalHeight = rows * cardHeight + (rows - 1) * spacing
-
-		local startX = -totalWidth / 2
-		local startY = -totalHeight / 2
-
-		card.Size = UDim2.new(0, cardWidth, 0, cardHeight)
-		card.Position = UDim2.new(0.5, startX + col * (cardWidth + spacing), 0.5, startY + row * (cardHeight + spacing))
+		return UDim2.fromOffset(350, 450), UDim2.fromScale(0.5, 0.5)
 	end
 
-	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	local columns = 5
+	local rows = math.ceil(total / columns)
+	local cellWidth = 140
+	local cellHeight = 180
+	local spacing = 10
 
-	local cardCorner = Instance.new("UICorner")
-	cardCorner.CornerRadius = UDim.new(0, 8)
-	cardCorner.Parent = card
+	local col = (index - 1) % columns
+	local row = math.floor((index - 1) / columns)
+	local totalWidth = columns * cellWidth + (columns - 1) * spacing
+	local totalHeight = rows * cellHeight + (rows - 1) * spacing
+	local x = -totalWidth / 2 + cellWidth / 2 + col * (cellWidth + spacing)
+	local y = -totalHeight / 2 + cellHeight / 2 + row * (cellHeight + spacing)
 
-	local border = Instance.new("Frame")
-	border.Name = "Border"
-	border.Size = UDim2.new(1, 0, 1, 0)
-	border.BackgroundColor3 = rarity.color
-	border.BackgroundTransparency = 0
-	border.BorderSizePixel = 0
-	border.ZIndex = card.ZIndex
-	border.Parent = card
+	return UDim2.fromOffset(cellWidth, cellHeight), UDim2.new(0.5, x, 0.5, y)
+end
 
-	local borderCorner = Instance.new("UICorner")
-	borderCorner.CornerRadius = UDim.new(0, 8)
-	borderCorner.Parent = border
+local function buildCharacterContent(cell: CanvasGroup, entry: DisplayEntry, isSingle: boolean): boolean
+	if not CharacterArt.GetProfile(entry.id) then
+		return false
+	end
 
-	local innerPadding = Instance.new("UIPadding")
-	innerPadding.PaddingTop = UDim.new(0, 4)
-	innerPadding.PaddingBottom = UDim.new(0, 4)
-	innerPadding.PaddingLeft = UDim.new(0, 4)
-	innerPadding.PaddingRight = UDim.new(0, 4)
-	innerPadding.Parent = border
+	-- Inset so the card's hover lift and shadow stay inside the CanvasGroup's clip.
+	local cardSize = if isSingle then UDim2.fromOffset(256, 384) else UDim2.fromOffset(100, 150)
+	local card = CharacterArt.BuildPortraitCard(entry.id, cardSize)
+	card.AnchorPoint = Vector2.new(0.5, 0)
+	card.Position = UDim2.new(0.5, 0, 0, if isSingle then 10 else 6)
+	card.Parent = cell
 
-	local content = Instance.new("Frame")
-	content.Name = "Content"
-	content.Size = UDim2.new(1, -8, 1, -8)
-	content.Position = UDim2.new(0, 4, 0, 4)
-	content.BackgroundColor3 = UITheme.Colors.Ink
-	content.BorderSizePixel = 0
-	content.ZIndex = card.ZIndex + 1
-	content.Parent = card
+	local bonus = createLabel(
+		"BonusLabel",
+		cell,
+		if isSingle then entry.bonusText else entry.shortBonusText,
+		if isSingle then UITheme.Fonts.Serif else UITheme.Fonts.Body,
+		if isSingle then 20 else 12,
+		Colors.Jade:Lerp(Colors.Parchment, 0.35)
+	)
+	bonus.AnchorPoint = Vector2.new(0.5, 1)
+	bonus.Position = UDim2.new(0.5, 0, 1, if isSingle then -14 else -2)
+	bonus.Size = UDim2.new(1, 0, 0, if isSingle then 26 else 16)
+	return true
+end
 
-	local contentCorner = Instance.new("UICorner")
-	contentCorner.CornerRadius = UDim.new(0, 6)
-	contentCorner.Parent = content
+local function buildManualContent(cell: CanvasGroup, entry: DisplayEntry, isSingle: boolean)
+	local tier = getRarityTier(entry.rarity)
+	local style = CharacterArt.GetRarityStyle(entry.rarity)
+	local inset = if isSingle then 18 else 8
 
-	local namePadding = Instance.new("UIPadding")
-	namePadding.PaddingTop = UDim.new(0, 12)
-	namePadding.PaddingBottom = UDim.new(0, 12)
-	namePadding.PaddingLeft = UDim.new(0, 12)
-	namePadding.PaddingRight = UDim.new(0, 12)
-	namePadding.Parent = content
+	local body = Instance.new("Frame")
+	body.Name = "Body"
+	body.AnchorPoint = Vector2.new(0.5, 0.5)
+	body.Position = UDim2.fromScale(0.5, 0.5)
+	body.Size = UDim2.new(1, -8, 1, -8)
+	body.BackgroundColor3 = Color3.new(1, 1, 1)
+	body.BorderSizePixel = 0
+	body.Parent = cell
+	addCorner(body, 6)
+	addStroke(body, style.frame, 0.2, 1.5)
 
-	local nameLabel = Instance.new("TextLabel")
-	nameLabel.Name = "NameLabel"
-	nameLabel.Size = UDim2.new(1, 0, 0, total == 1 and 50 or 30)
-	nameLabel.Position = UDim2.new(0, 0, 0, 0)
-	nameLabel.BackgroundTransparency = 1
-	nameLabel.Text = entry.name
-	nameLabel.TextColor3 = rarity.color
-	nameLabel.Font = UITheme.Fonts.Title
-	nameLabel.TextSize = total == 1 and 20 or 14
-	nameLabel.TextWrapped = true
+	local wash = Instance.new("UIGradient")
+	wash.Rotation = 90
+	wash.Color = ColorSequence.new(Colors.LacquerLight, Colors.Lacquer)
+	wash.Parent = body
+
+	local innerBorder = Instance.new("Frame")
+	innerBorder.Name = "InnerBorder"
+	innerBorder.AnchorPoint = Vector2.new(0.5, 0.5)
+	innerBorder.Position = UDim2.fromScale(0.5, 0.5)
+	innerBorder.Size = UDim2.new(1, -10, 1, -10)
+	innerBorder.BackgroundTransparency = 1
+	innerBorder.Parent = body
+	addCorner(innerBorder, 4)
+	addStroke(innerBorder, style.frame, 0.7, 1)
+
+	local sealSize = if isSingle then 64 else 34
+	local seal = CharacterArt.BuildSealStamp(UITheme.RarityMarks[entry.rarity] or UITheme.RarityMarks.common)
+	seal.AnchorPoint = Vector2.new(0.5, 0)
+	seal.Position = UDim2.new(0.5, 0, 0, inset)
+	seal.Size = UDim2.fromOffset(sealSize, sealSize)
+	seal.Rotation = -3
+	seal.Parent = body
+
+	local top = inset + sealSize + (if isSingle then 14 else 6)
+	local nameHeight = if isSingle then 52 else 34
+	local nameLabel =
+		createLabel("NameLabel", body, entry.name, UITheme.Fonts.Serif, if isSingle then 26 else 15, Colors.Parchment)
+	nameLabel.Position = UDim2.fromOffset(inset, top)
+	nameLabel.Size = UDim2.new(1, -inset * 2, 0, nameHeight)
 	nameLabel.TextYAlignment = Enum.TextYAlignment.Top
-	nameLabel.ZIndex = content.ZIndex + 1
-	nameLabel.Parent = content
 
-	local rarityLabel = Instance.new("TextLabel")
-	rarityLabel.Name = "RarityLabel"
-	rarityLabel.Size = UDim2.new(1, 0, 0, total == 1 and 30 or 20)
-	rarityLabel.Position = UDim2.new(0, 0, 0, total == 1 and 55 or 35)
-	rarityLabel.BackgroundTransparency = 1
-	rarityLabel.Text = if entry.subtitle and total == 1 then `{rarity.name} · {entry.subtitle}` else rarity.name
-	rarityLabel.TextColor3 = rarity.color
-	rarityLabel.Font = UITheme.Fonts.Body
-	rarityLabel.TextSize = total == 1 and 16 or 12
-	rarityLabel.ZIndex = content.ZIndex + 1
-	rarityLabel.Parent = content
+	local rarityLabel = createLabel(
+		"RarityLabel",
+		body,
+		string.upper(tier.name),
+		UITheme.Fonts.Body,
+		if isSingle then 13 else 10,
+		style.glow
+	)
+	rarityLabel.Position = UDim2.fromOffset(inset, top + nameHeight)
+	rarityLabel.Size = UDim2.new(1, -inset * 2, 0, if isSingle then 18 else 14)
 
-	if total == 1 then
-		local loreLabel = Instance.new("TextLabel")
-		loreLabel.Name = "LoreLabel"
-		loreLabel.Size = UDim2.new(1, 0, 0, 100)
-		loreLabel.Position = UDim2.new(0, 0, 0, 100)
-		loreLabel.BackgroundTransparency = 1
-		loreLabel.Text = entry.lore
-		loreLabel.TextColor3 = UITheme.Colors.TextDim
-		loreLabel.Font = UITheme.Fonts.Body
-		loreLabel.TextSize = 14
-		loreLabel.TextWrapped = true
+	if isSingle then
+		local divider = Instance.new("Frame")
+		divider.Name = "Divider"
+		divider.AnchorPoint = Vector2.new(0.5, 0)
+		divider.Position = UDim2.new(0.5, 0, 0, top + nameHeight + 30)
+		divider.Size = UDim2.new(0.6, 0, 0, 1)
+		divider.BackgroundColor3 = style.frame
+		divider.BorderSizePixel = 0
+		divider.Parent = body
+
+		local dividerFade = Instance.new("UIGradient")
+		dividerFade.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.5, 0.2),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		dividerFade.Parent = divider
+
+		local loreLabel = createLabel("LoreLabel", body, entry.lore, UITheme.Fonts.Body, 14, Colors.ParchmentDim)
+		loreLabel.Position = UDim2.fromOffset(inset, top + nameHeight + 44)
+		loreLabel.Size = UDim2.new(1, -inset * 2, 0, 110)
 		loreLabel.TextYAlignment = Enum.TextYAlignment.Top
-		loreLabel.ZIndex = content.ZIndex + 1
-		loreLabel.Parent = content
-
-		local bonusLabel = Instance.new("TextLabel")
-		bonusLabel.Name = "BonusLabel"
-		bonusLabel.Size = UDim2.new(1, 0, 0, 40)
-		bonusLabel.Position = UDim2.new(0, 0, 1, -50)
-		bonusLabel.BackgroundTransparency = 1
-		bonusLabel.Text = entry.bonusText
-		bonusLabel.TextColor3 = UITheme.Colors.Jade
-		bonusLabel.Font = UITheme.Fonts.Title
-		bonusLabel.TextSize = 18
-		bonusLabel.ZIndex = content.ZIndex + 1
-		bonusLabel.Parent = content
-	else
-		local bonusLabel = Instance.new("TextLabel")
-		bonusLabel.Name = "BonusLabel"
-		bonusLabel.Size = UDim2.new(1, 0, 0, 20)
-		bonusLabel.Position = UDim2.new(0, 0, 1, -30)
-		bonusLabel.BackgroundTransparency = 1
-		bonusLabel.Text = entry.shortBonusText
-		bonusLabel.TextColor3 = UITheme.Colors.Jade
-		bonusLabel.Font = UITheme.Fonts.Body
-		bonusLabel.TextSize = 12
-		bonusLabel.ZIndex = content.ZIndex + 1
-		bonusLabel.Parent = content
+		loreLabel.LineHeight = 1.15
 	end
 
-	createGlowEffect(card, rarity.glowColor, total == 1 and 380 or 150)
-
-	return card
+	local bonusLabel = createLabel(
+		"BonusLabel",
+		body,
+		if isSingle then entry.bonusText else entry.shortBonusText,
+		if isSingle then UITheme.Fonts.Serif else UITheme.Fonts.Body,
+		if isSingle then 20 else 12,
+		Colors.Jade:Lerp(Colors.Parchment, 0.35)
+	)
+	bonusLabel.AnchorPoint = Vector2.new(0.5, 1)
+	bonusLabel.Position = UDim2.new(0.5, 0, 1, -inset)
+	bonusLabel.Size = UDim2.new(1, -inset * 2, 0, if isSingle then 26 else 16)
 end
 
-local function playSummonAnimation(highestRarity: string, manuals: { DisplayEntry }, isTutorial: boolean)
+local function createCard(entry: DisplayEntry, index: number, total: number): CanvasGroup
+	local isSingle = total == 1
+	local size, position = getCellLayout(index, total)
+
+	local cell = Instance.new("CanvasGroup")
+	cell.Name = "Card_" .. entry.id
+	cell.AnchorPoint = Vector2.new(0.5, 0.5)
+	cell.Size = size
+	cell.Position = position
+	cell.BackgroundTransparency = 1
+	cell.BorderSizePixel = 0
+	cell.ZIndex = 11
+
+	if not (entry.isCharacter and buildCharacterContent(cell, entry, isSingle)) then
+		buildManualContent(cell, entry, isSingle)
+	end
+
+	return cell
+end
+
+local function getRevealMark(highestRarity: string, entries: { DisplayEntry }): string
+	for _, entry in entries do
+		if entry.isCharacter and entry.rarity == highestRarity then
+			local profile = CharacterArt.GetProfile(entry.id)
+			if profile then
+				return profile.calligraphyMark
+			end
+		end
+	end
+	return UITheme.RarityMarks[highestRarity] or UITheme.RarityMarks.common
+end
+
+-- Plays a reveal that deepens with rarity and returns how long to wait before showing cards.
+local function playRarityReveal(
+	overlay: Frame,
+	centerFrame: Frame,
+	highestRarity: string,
+	entries: { DisplayEntry }
+): number
+	local tint = CharacterArt.GetRarityStyle(highestRarity).glow
+	local rank = Summons.getRarityRank(highestRarity)
+
+	if rank >= LEGENDARY_RANK then
+		MurimVFX.PlayJadeMistDrift(overlay, tint, 14).ZIndex = 0
+		MurimVFX.PlaySealReveal(centerFrame, getRevealMark(highestRarity, entries), tint, SEAL_HOLD_TIME)
+		return SEAL_SETTLE_TIME + SEAL_HOLD_TIME
+	elseif rank >= EPIC_RANK then
+		MurimVFX.PlayJadeMistDrift(overlay, tint, 8).ZIndex = 0
+		MurimVFX.PlayInkRipple(centerFrame, tint, 1.4)
+		return 0.9
+	end
+
+	MurimVFX.PlayInkRipple(centerFrame, tint, 1.2)
+	return 0.7
+end
+
+local function createRevealButton(name: string, parent: Instance, text: string, isPrimary: boolean): TextButton
+	local button = Instance.new("TextButton")
+	button.Name = name
+	button.AnchorPoint = Vector2.new(0.5, 0.5)
+	button.Size = UDim2.fromOffset(180, 44)
+	button.BackgroundColor3 = if isPrimary then Colors.GoldMuted else Colors.Lacquer
+	button.BackgroundTransparency = if isPrimary then 0 else 0.2
+	button.Text = text
+	button.TextColor3 = if isPrimary then Colors.Lacquer else Colors.ParchmentDim
+	button.Font = UITheme.Fonts.Serif
+	button.TextSize = 20
+	button.AutoButtonColor = false
+	button.BorderSizePixel = 0
+	button.ZIndex = 15
+	button.Parent = parent
+	addCorner(button, 3)
+	addStroke(button, if isPrimary then Colors.Parchment else Colors.ParchmentDim, 0.6, 1)
+
+	local restColor = button.BackgroundColor3
+	local hoverColor = if isPrimary then Colors.Gold:Lerp(Colors.GoldMuted, 0.4) else Colors.LacquerLight
+	button.MouseEnter:Connect(function()
+		tween(button, 0.2, { BackgroundColor3 = hoverColor })
+	end)
+	button.MouseLeave:Connect(function()
+		tween(button, 0.2, { BackgroundColor3 = restColor })
+	end)
+	return button
+end
+
+local function playSummonAnimation(highestRarity: string, entries: { DisplayEntry }, isTutorial: boolean)
 	if isAnimating then
 		return
 	end
 	isAnimating = true
 
-	local animOverlay = createAnimationGui()
-	animOverlay.Parent = playerGui
-
-	local overlayFrame = animOverlay:FindFirstChild("AnimationOverlay") :: Frame
-	local centerFrame = overlayFrame:FindFirstChild("CenterFrame") :: Frame
+	local animGui, overlay, centerFrame = createAnimationGui()
+	animGui.Parent = playerGui
 
 	local function closeAnimation()
 		if not isAnimating then
 			return
 		end
-		animOverlay:Destroy()
+		animGui:Destroy()
 		isAnimating = false
 		animationClosedEvent:Fire(isTutorial)
 	end
 
-	local rarity = getRarityTier(highestRarity)
-	if not rarity then
-		rarity = Summons.RarityTiers[1]
-	end
+	tween(overlay, OVERLAY_FADE_TIME, { BackgroundTransparency = OVERLAY_TRANSPARENCY })
+	task.wait(OVERLAY_FADE_TIME)
 
-	local chargeGlow = createGlowEffect(centerFrame, Color3.fromRGB(255, 255, 255), 100)
-	chargeGlow.BackgroundTransparency = 0.8
+	task.wait(playRarityReveal(overlay, centerFrame, highestRarity, entries))
 
-	local chargeTween = TweenService:Create(
-		chargeGlow,
-		TweenInfo.new(1.0, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ Size = UDim2.new(0, 300, 0, 300), BackgroundTransparency = 0.3, BackgroundColor3 = rarity.glowColor }
-	)
-	chargeTween:Play()
-	chargeTween.Completed:Wait()
-
-	task.wait(0.3)
-
-	local burstGlow = createGlowEffect(centerFrame, rarity.glowColor, 300)
-	burstGlow.BackgroundTransparency = 0.1
-
-	local burstTween = TweenService:Create(
-		burstGlow,
-		TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ Size = UDim2.new(0, 800, 0, 800), BackgroundTransparency = 1 }
-	)
-	burstTween:Play()
-
-	for i = 1, 3 do
-		local ring = Instance.new("Frame")
-		ring.Size = UDim2.new(0, 200, 0, 200)
-		ring.Position = UDim2.new(0.5, 0, 0.5, 0)
-		ring.AnchorPoint = Vector2.new(0.5, 0.5)
-		ring.BackgroundColor3 = rarity.color
-		ring.BackgroundTransparency = 0.5
-		ring.BorderSizePixel = 0
-		ring.ZIndex = centerFrame.ZIndex + 2
-		ring.Parent = centerFrame
-
-		local ringCorner = Instance.new("UICorner")
-		ringCorner.CornerRadius = UDim.new(1, 0)
-		ringCorner.Parent = ring
-
-		local ringTween = TweenService:Create(
-			ring,
-			TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Size = UDim2.new(0, 600, 0, 600), BackgroundTransparency = 1 }
-		)
-		task.wait(0.15 * i)
-		ringTween:Play()
-	end
-
-	task.wait(0.5)
-
-	chargeGlow:Destroy()
-	burstGlow:Destroy()
-
-	for i, manual in manuals do
-		local card = createCard(manual, i, #manuals)
+	for i, entry in entries do
+		local card = createCard(entry, i, #entries)
+		local restPosition = card.Position
+		card.GroupTransparency = 1
+		card.Position = restPosition + UDim2.fromOffset(0, CARD_RISE)
 		card.Parent = centerFrame
-		card.BackgroundTransparency = 1
+		tween(card, CARD_FADE_TIME, { GroupTransparency = 0, Position = restPosition })
 
-		local appearTween = TweenService:Create(
-			card,
-			TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-			{ BackgroundTransparency = 0 }
-		)
-		appearTween:Play()
-
-		if #manuals > 1 then
-			task.wait(0.1)
+		if #entries > 1 then
+			task.wait(CARD_STAGGER)
 		end
 	end
 
-	if #manuals > 1 then
-		local skipButton = Instance.new("TextButton")
-		skipButton.Name = "SkipButton"
-		skipButton.Size = UDim2.new(0, 180, 0, 50)
-		skipButton.Position = UDim2.new(0.5, -190, 1, -70)
-		skipButton.AnchorPoint = Vector2.new(0.5, 0.5)
-		skipButton.BackgroundColor3 = UITheme.Colors.InkLight
-		skipButton.Text = "Skip"
-		skipButton.TextColor3 = UITheme.Colors.Text
-		skipButton.Font = UITheme.Fonts.Body
-		skipButton.TextSize = UITheme.Sizes.BodyText
-		skipButton.BorderSizePixel = 0
-		skipButton.ZIndex = 15
-		skipButton.Parent = centerFrame
-
-		local skipCorner = Instance.new("UICorner")
-		skipCorner.CornerRadius = UDim.new(0, 8)
-		skipCorner.Parent = skipButton
-
+	local isMulti = #entries > 1
+	if isMulti then
+		local skipButton = createRevealButton("SkipButton", overlay, "Skip", false)
+		skipButton.Position = UDim2.new(0.5, -100, 1, -56)
 		skipButton.Activated:Connect(closeAnimation)
 	end
 
-	local closeButton = Instance.new("TextButton")
-	closeButton.Name = "CloseButton"
-	closeButton.Size = UDim2.new(0, 180, 0, 50)
-	closeButton.AnchorPoint = Vector2.new(0.5, 0.5)
-	closeButton.BackgroundColor3 = UITheme.Colors.Gold
-	closeButton.Text = "Close"
-	closeButton.TextColor3 = UITheme.Colors.Ink
-	closeButton.Font = UITheme.Fonts.Body
-	closeButton.TextSize = UITheme.Sizes.BodyText
-	closeButton.BorderSizePixel = 0
-	closeButton.ZIndex = 15
-	closeButton.Parent = centerFrame
-
-	if #manuals > 1 then
-		closeButton.Position = UDim2.new(0.5, 190, 1, -70)
-	else
-		closeButton.Position = UDim2.new(0.5, 0, 1, -70)
-	end
-
-	local closeCorner = Instance.new("UICorner")
-	closeCorner.CornerRadius = UDim.new(0, 8)
-	closeCorner.Parent = closeButton
-
+	local closeButton = createRevealButton("CloseButton", overlay, "Close", true)
+	closeButton.Position = UDim2.new(0.5, if isMulti then 100 else 0, 1, -56)
 	closeButton.Activated:Connect(closeAnimation)
 end
 
@@ -543,30 +565,39 @@ local function requestSummon(summonType: string)
 	RemotesModule.GetRemote(RemotesModule.RequestSummon):FireServer(summonType)
 end
 
-function SummonUI.ToggleSummonUI()
-	if not summonGui then
-		summonGui = createSummonPanel()
-		summonGui.Parent = playerGui
-
-		local panelFrame = summonGui:FindFirstChild("PanelFrame") :: Frame
-		local closeButton = panelFrame:FindFirstChild("CloseButton") :: TextButton
-		local singleButton = panelFrame:FindFirstChild("SingleButton") :: TextButton
-		local multiButton = panelFrame:FindFirstChild("MultiButton") :: TextButton
-
-		closeButton.Activated:Connect(function()
-			SummonUI.ToggleSummonUI()
-		end)
-
-		singleButton.Activated:Connect(function()
-			requestSummon("single")
-		end)
-
-		multiButton.Activated:Connect(function()
-			requestSummon("multi")
-		end)
+local function getSummonGui(): ScreenGui
+	local existing = summonGui
+	if existing then
+		return existing
 	end
 
-	summonGui.Enabled = not summonGui.Enabled
+	local created = createSummonPanel()
+	created.Parent = playerGui
+	summonGui = created
+
+	local panelFrame = created:FindFirstChild("PanelFrame") :: Frame
+	local closeButton = panelFrame:FindFirstChild("CloseButton") :: TextButton
+	local singleButton = panelFrame:FindFirstChild("SingleButton") :: TextButton
+	local multiButton = panelFrame:FindFirstChild("MultiButton") :: TextButton
+
+	closeButton.Activated:Connect(function()
+		SummonUI.ToggleSummonUI()
+	end)
+
+	singleButton.Activated:Connect(function()
+		requestSummon("single")
+	end)
+
+	multiButton.Activated:Connect(function()
+		requestSummon("multi")
+	end)
+
+	return created
+end
+
+function SummonUI.ToggleSummonUI()
+	local gui = getSummonGui()
+	gui.Enabled = not gui.Enabled
 end
 
 RemotesModule.GetRemote(RemotesModule.SummonResult).OnClientEvent:Connect(onSummonResult)
