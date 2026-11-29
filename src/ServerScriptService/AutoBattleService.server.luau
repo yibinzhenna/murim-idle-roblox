@@ -1,0 +1,507 @@
+--!strict
+
+--[[
+	Server-authoritative 5v5 auto-battler.
+	Idle mode cycles mob waves at the player's current stage; Story mode fights the stage boss squad
+	with a round cap. Every hit is resolved here and streamed to the client via BattleRemotes.
+
+	Squad source, in order:
+	  1. ServerScriptService.HeroLineupService (ModuleScript) exposing `getBattleSquad(player)`
+	  2. Player attribute "MurimLineup" (JSON array)
+	  3. BattleConfig.StarterSquad
+	Each entry is either a starter hero id ("lin_mei") or a table
+	{ id, name, faction, weapon, role, hp, atk, def, spd }.
+
+	Battle wallet and progress are session-only until the persistence owner adds a profile section.
+]]
+
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local BattleConfig = require(ReplicatedStorage.BattleConfig)
+local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
+
+type Unit = BattleConfig.Unit
+type UnitTemplate = BattleConfig.UnitTemplate
+type Battle = BattleConfig.Battle
+type Mode = BattleRemotes.Mode
+type Result = BattleRemotes.Result
+
+type PlayerState = {
+	gold: number,
+	gems: number,
+	scrolls: number,
+	level: number,
+	xp: number,
+	highestCleared: number,
+	wave: number,
+	wavesCleared: number,
+	speed: number,
+	ready: boolean,
+	inStory: boolean,
+	pendingStage: number?,
+	lastChallenge: number,
+	ack: string?,
+	resend: (() -> ())?,
+}
+
+local remotes: { [string]: RemoteEvent } = {}
+for _, name in BattleRemotes.RemoteNames do
+	remotes[name] = BattleRemotes.get(name)
+end
+
+local states: { [Player]: PlayerState } = {}
+local rng = Random.new()
+local nextBattleId = 0
+
+local function random(): number
+	return rng:NextNumber()
+end
+
+local VALID_WEAPONS: { [string]: BattleConfig.Weapon } = {
+	sword = "sword",
+	saber = "saber",
+	spear = "spear",
+	guandao = "guandao",
+	staff = "staff",
+	bow = "bow",
+	fists = "fists",
+	fan = "fan",
+}
+
+local VALID_ROLES: { [string]: BattleConfig.Role } = {
+	striker = "striker",
+	guardian = "guardian",
+	ranged = "ranged",
+	support = "support",
+}
+
+local starterById: { [string]: UnitTemplate } = {}
+for _, template in BattleConfig.StarterSquad do
+	starterById[template.id] = template
+end
+
+local function positiveNumber(value: unknown): number?
+	if type(value) == "number" and value == value and value > 0 and value < 1e9 then
+		return value
+	end
+	return nil
+end
+
+local function sanitizeEntry(entry: unknown): UnitTemplate?
+	if type(entry) == "string" then
+		return starterById[entry]
+	end
+	if type(entry) ~= "table" then
+		return nil
+	end
+	local raw = entry :: { [string]: unknown }
+	local id = if type(raw.id) == "string" then raw.id else nil
+	local fallback = if id then starterById[id] else nil
+	local hp = positiveNumber(raw.hp) or (fallback and fallback.hp)
+	local atk = positiveNumber(raw.atk) or (fallback and fallback.atk)
+	local def = positiveNumber(raw.def) or (fallback and fallback.def) or 0
+	local spd = positiveNumber(raw.spd) or (fallback and fallback.spd) or 100
+	local name = if type(raw.name) == "string" then raw.name else (fallback and fallback.name)
+	if not (hp and atk and name) then
+		return nil
+	end
+	local weapon: BattleConfig.Weapon = VALID_WEAPONS[if type(raw.weapon) == "string" then raw.weapon else ""]
+		or (if fallback then fallback.weapon else "sword")
+	local role: BattleConfig.Role = VALID_ROLES[if type(raw.role) == "string" then raw.role else ""]
+		or (if fallback then fallback.role else "striker")
+	return {
+		id = id or name,
+		name = string.sub(name, 1, 24),
+		faction = if type(raw.faction) == "string" then raw.faction else (fallback and fallback.faction or "jade"),
+		weapon = weapon,
+		role = role,
+		hp = hp,
+		atk = atk,
+		def = def,
+		spd = spd,
+	}
+end
+
+local function sanitizeLineup(value: unknown): { UnitTemplate }?
+	if type(value) ~= "table" then
+		return nil
+	end
+	local lineup = {}
+	for _, entry in ipairs(value :: { unknown }) do
+		local template = sanitizeEntry(entry)
+		if template then
+			table.insert(lineup, template)
+		end
+		if #lineup >= BattleConfig.MAX_SQUAD then
+			break
+		end
+	end
+	return if #lineup > 0 then lineup else nil
+end
+
+local function readLineup(player: Player): { UnitTemplate }
+	local module = ServerScriptService:FindFirstChild("HeroLineupService")
+	if module and module:IsA("ModuleScript") then
+		local ok, result = pcall(function(): unknown
+			local service = require(module) :: any
+			if type(service) == "table" and type(service.getBattleSquad) == "function" then
+				return service.getBattleSquad(player)
+			end
+			return nil
+		end)
+		local lineup = if ok then sanitizeLineup(result) else nil
+		if lineup then
+			return lineup
+		end
+	end
+
+	local raw = player:GetAttribute("MurimLineup")
+	if type(raw) == "string" then
+		local ok, decoded = pcall(function(): unknown
+			return HttpService:JSONDecode(raw)
+		end)
+		local lineup = if ok then sanitizeLineup(decoded) else nil
+		if lineup then
+			return lineup
+		end
+	end
+
+	return BattleConfig.StarterSquad
+end
+
+local function teamPower(squad: { Unit }): number
+	local total = 0
+	for _, unit in squad do
+		total += BattleConfig.unitPower(unit)
+	end
+	return total
+end
+
+local function snapshot(unit: Unit): BattleRemotes.UnitSnapshot
+	return {
+		uid = unit.uid,
+		name = unit.name,
+		faction = unit.faction,
+		weapon = unit.weapon,
+		side = unit.side,
+		slot = unit.slot,
+		hp = unit.hp,
+		maxHp = unit.maxHp,
+		isBoss = unit.isBoss,
+	}
+end
+
+local function currentStage(state: PlayerState): number
+	return state.highestCleared + 1
+end
+
+local function sync(player: Player, state: PlayerState)
+	local squad = BattleConfig.buildSquad(readLineup(player), state.level)
+	local power = teamPower(squad)
+	player:SetAttribute("BattleTeamPower", power)
+	player:SetAttribute("BattleHighestStage", state.highestCleared)
+	player:SetAttribute("BattleSquadLevel", state.level)
+	local payload: BattleRemotes.SyncPayload = {
+		gold = state.gold,
+		gems = state.gems,
+		scrolls = state.scrolls,
+		level = state.level,
+		xp = state.xp,
+		xpNext = BattleConfig.xpToNext(state.level),
+		teamPower = power,
+		highestCleared = state.highestCleared,
+		currentStage = currentStage(state),
+		wavesCleared = state.wavesCleared,
+		wavesPerStage = BattleConfig.WAVES_PER_STAGE,
+		speed = state.speed,
+	}
+	remotes[BattleRemotes.BattleSync]:FireClient(player, payload)
+end
+
+local function isActive(player: Player, state: PlayerState): boolean
+	return states[player] == state and player.Parent == Players
+end
+
+local function pause(player: Player, state: PlayerState, seconds: number)
+	task.wait(seconds / state.speed)
+	return isActive(player, state)
+end
+
+local function waitForAck(player: Player, state: PlayerState, key: string, timeout: number): boolean
+	local deadline = os.clock() + timeout
+	while os.clock() < deadline do
+		if not isActive(player, state) then
+			return false
+		end
+		if state.ack == key then
+			return true
+		end
+		task.wait(0.1)
+	end
+	return isActive(player, state)
+end
+
+local function grantXp(state: PlayerState, amount: number): number?
+	state.xp += amount
+	local leveled: number? = nil
+	while state.xp >= BattleConfig.xpToNext(state.level) do
+		state.xp -= BattleConfig.xpToNext(state.level)
+		state.level += 1
+		leveled = state.level
+	end
+	return leveled
+end
+
+local function applyIdleRewards(state: PlayerState, stage: number, wave: number): BattleConfig.Rewards
+	local rewards = BattleConfig.idleWaveRewards(stage, wave)
+	if random() < BattleConfig.IDLE_SCROLL_CHANCE then
+		rewards.scrolls = 1
+	end
+	if random() < BattleConfig.IDLE_GEM_CHANCE then
+		rewards.gems = BattleConfig.IDLE_GEM_AMOUNT
+	end
+	state.gold += rewards.gold
+	state.gems += rewards.gems
+	state.scrolls += rewards.scrolls
+	state.wavesCleared = math.min(state.wavesCleared + 1, BattleConfig.WAVES_PER_STAGE)
+	state.wave = (state.wave % BattleConfig.WAVES_PER_STAGE) + 1
+	return rewards
+end
+
+local function applyStoryRewards(state: PlayerState, stage: number): (BattleConfig.Rewards, boolean)
+	local story = BattleConfig.getStoryStage(stage)
+	local firstClear = stage > state.highestCleared
+	local xp = BattleConfig.idleWaveRewards(stage, 1).xp * 3
+	local rewards: BattleConfig.Rewards = if firstClear
+		then { gold = story.firstClearGold, gems = story.firstClearGems, scrolls = story.firstClearScrolls, xp = xp }
+		else { gold = story.repeatGold, gems = 0, scrolls = 0, xp = xp }
+	state.gold += rewards.gold
+	state.gems += rewards.gems
+	state.scrolls += rewards.scrolls
+	if firstClear then
+		state.highestCleared = stage
+		state.wave = 1
+		state.wavesCleared = 0
+	end
+	return rewards, firstClear
+end
+
+local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: number)
+	local story = if mode == "story" then BattleConfig.getStoryStage(stage) else nil
+	local allies = BattleConfig.buildSquad(readLineup(player), state.level)
+	local enemies = if mode == "story"
+		then BattleConfig.buildStoryEnemies(stage)
+		else BattleConfig.buildIdleWave(stage, state.wave)
+	local battle: Battle = BattleConfig.newBattle(allies, enemies)
+	local roundCap = if mode == "story" then BattleConfig.STORY_ROUND_CAP else BattleConfig.IDLE_ROUND_CAP
+	local wave = state.wave
+
+	nextBattleId += 1
+	local id = nextBattleId
+	local reward = if story
+		then {
+			gold = if stage > state.highestCleared then story.firstClearGold else story.repeatGold,
+			gems = if stage > state.highestCleared then story.firstClearGems else 0,
+			scrolls = if stage > state.highestCleared then story.firstClearScrolls else 0,
+			xp = 0,
+		}
+		else BattleConfig.idleWaveRewards(stage, wave)
+
+	local function startPayload(includeIntro: boolean): BattleRemotes.StartPayload
+		local allySnaps, enemySnaps = {}, {}
+		for _, unit in battle.units do
+			table.insert(if unit.side == "ally" then allySnaps else enemySnaps, snapshot(unit))
+		end
+		return {
+			id = id,
+			mode = mode,
+			stage = stage,
+			stageName = if story then story.name else `Stage {stage}`,
+			wave = wave,
+			wavesPerStage = BattleConfig.WAVES_PER_STAGE,
+			roundCap = roundCap,
+			allies = allySnaps,
+			enemies = enemySnaps,
+			intro = if includeIntro and story then story.intro else nil,
+			reward = reward,
+		}
+	end
+
+	state.inStory = mode == "story"
+	state.resend = function()
+		remotes[BattleRemotes.BattleStart]:FireClient(player, startPayload(false))
+		remotes[BattleRemotes.BattleRound]:FireClient(player, { id = id, round = math.max(1, battle.round) })
+	end
+	remotes[BattleRemotes.BattleStart]:FireClient(player, startPayload(true))
+
+	if story and not waitForAck(player, state, `{id}:intro`, BattleConfig.INTRO_TIMEOUT_SECONDS) then
+		return
+	end
+
+	local result: Result = "timeout"
+	local finished = false
+	for round = 1, roundCap do
+		battle.round = round
+		remotes[BattleRemotes.BattleRound]:FireClient(player, { id = id, round = round } :: BattleRemotes.RoundPayload)
+		for _, actor in BattleConfig.turnOrder(battle) do
+			if mode == "idle" and state.pendingStage then
+				result = "interrupted"
+				finished = true
+				break
+			end
+			local action = BattleConfig.act(battle, actor, random)
+			if action then
+				local payload: BattleRemotes.ActionPayload = { id = id, round = round, action = action }
+				remotes[BattleRemotes.BattleAction]:FireClient(player, payload)
+				if not pause(player, state, BattleConfig.ACTION_SECONDS) then
+					return
+				end
+			end
+			local outcome = BattleConfig.outcome(battle)
+			if outcome then
+				result = if outcome == "victory" then "victory" else "defeat"
+				finished = true
+				break
+			end
+		end
+		if finished then
+			break
+		end
+		if not pause(player, state, BattleConfig.ROUND_GAP_SECONDS) then
+			return
+		end
+	end
+
+	state.resend = nil
+	state.inStory = false
+
+	local rewards: BattleConfig.Rewards? = nil
+	local firstClear = false
+	local levelUp: number? = nil
+	if result == "victory" then
+		if story then
+			rewards, firstClear = applyStoryRewards(state, stage)
+		else
+			rewards = applyIdleRewards(state, stage, wave)
+		end
+		levelUp = grantXp(state, (rewards :: BattleConfig.Rewards).xp)
+	end
+
+	local line = if story and result == "victory"
+		then story.victory
+		elseif story and result ~= "interrupted" then story.defeat
+		else nil
+	local payload: BattleRemotes.EndPayload = {
+		id = id,
+		mode = mode,
+		result = result,
+		rewards = rewards,
+		firstClear = firstClear,
+		levelUp = levelUp,
+		line = line,
+	}
+	remotes[BattleRemotes.BattleEnd]:FireClient(player, payload)
+	sync(player, state)
+
+	if line then
+		waitForAck(player, state, `{id}:outro`, BattleConfig.OUTRO_TIMEOUT_SECONDS)
+	end
+end
+
+local function battleLoop(player: Player, state: PlayerState)
+	local deadline = os.clock() + 15
+	while not state.ready and os.clock() < deadline and isActive(player, state) do
+		task.wait(0.2)
+	end
+	while isActive(player, state) do
+		local pending = state.pendingStage
+		state.pendingStage = nil
+		if pending then
+			runBattle(player, state, "story", pending)
+		else
+			runBattle(player, state, "idle", currentStage(state))
+		end
+		if not pause(player, state, BattleConfig.BETWEEN_BATTLES_SECONDS) then
+			break
+		end
+	end
+end
+
+local function onPlayerAdded(player: Player)
+	local state: PlayerState = {
+		gold = 0,
+		gems = 0,
+		scrolls = 0,
+		level = 1,
+		xp = 0,
+		highestCleared = 0,
+		wave = 1,
+		wavesCleared = 0,
+		speed = 1,
+		ready = false,
+		inStory = false,
+		pendingStage = nil,
+		lastChallenge = 0,
+		ack = nil,
+		resend = nil,
+	}
+	states[player] = state
+	task.spawn(battleLoop, player, state)
+end
+
+remotes[BattleRemotes.RequestSync].OnServerEvent:Connect(function(player: Player)
+	local state = states[player]
+	if not state then
+		return
+	end
+	state.ready = true
+	sync(player, state)
+	local resend = state.resend
+	if resend then
+		resend()
+	end
+end)
+
+remotes[BattleRemotes.SetSpeed].OnServerEvent:Connect(function(player: Player, speed: unknown)
+	local state = states[player]
+	if not state or type(speed) ~= "number" or not table.find(BattleConfig.SPEEDS, speed) then
+		return
+	end
+	state.speed = speed
+	sync(player, state)
+end)
+
+remotes[BattleRemotes.ChallengeStage].OnServerEvent:Connect(function(player: Player, stage: unknown)
+	local state = states[player]
+	if not state or type(stage) ~= "number" or stage ~= math.floor(stage) then
+		return
+	end
+	if stage < 1 or stage > currentStage(state) or state.inStory or state.pendingStage then
+		return
+	end
+	local now = os.clock()
+	if now - state.lastChallenge < 1 then
+		return
+	end
+	state.lastChallenge = now
+	state.pendingStage = stage
+end)
+
+remotes[BattleRemotes.DialogueDone].OnServerEvent:Connect(function(player: Player, id: unknown, phase: unknown)
+	local state = states[player]
+	if not state or type(id) ~= "number" or (phase ~= "intro" and phase ~= "outro") then
+		return
+	end
+	state.ack = `{id}:{phase}`
+end)
+
+Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(function(player: Player)
+	states[player] = nil
+end)
+for _, player in Players:GetPlayers() do
+	onPlayerAdded(player)
+end

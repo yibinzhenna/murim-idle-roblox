@@ -274,6 +274,13 @@ local function setupHUD()
 	local gui = createHUD()
 	gui.Parent = playerGui
 
+	-- The Murim Arena is the primary screen; this clicker HUD yields to it while it is active.
+	local function yieldToArena()
+		gui.Enabled = player:GetAttribute("MurimArenaActive") ~= true
+	end
+	player:GetAttributeChangedSignal("MurimArenaActive"):Connect(yieldToArena)
+	yieldToArena()
+
 	local mainFrame = gui:FindFirstChild("MainFrame") :: Frame
 	local meditateButton = mainFrame:FindFirstChild("MeditateButton") :: TextButton
 	local breakthroughButton = mainFrame:FindFirstChild("BreakthroughButton") :: TextButton

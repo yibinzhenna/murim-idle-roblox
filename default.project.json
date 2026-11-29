@@ -10,6 +10,12 @@
       },
       "Remotes": {
         "$className": "Folder"
+      },
+      "BattleConfig": {
+        "$path": "src/ReplicatedStorage/BattleConfig.luau"
+      },
+      "BattleRemotes": {
+        "$path": "src/ReplicatedStorage/BattleRemotes.luau"
       }
     },
 

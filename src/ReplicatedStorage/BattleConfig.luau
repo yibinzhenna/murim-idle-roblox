@@ -1,0 +1,709 @@
+--!strict
+
+--[[
+	Pure data + combat rules for the 5v5 Murim auto-battler. No engine services are used here so the
+	same rules run on the server (authoritative) and can be read by the client for labels and previews.
+]]
+
+export type Side = "ally" | "enemy"
+export type Weapon = "sword" | "saber" | "spear" | "guandao" | "staff" | "bow" | "fists" | "fan"
+export type Role = "striker" | "guardian" | "ranged" | "support" | "boss"
+
+export type UnitTemplate = {
+	id: string,
+	name: string,
+	faction: string,
+	weapon: Weapon,
+	role: Role,
+	hp: number,
+	atk: number,
+	def: number,
+	spd: number,
+}
+
+export type Unit = {
+	uid: string,
+	id: string,
+	name: string,
+	faction: string,
+	weapon: Weapon,
+	role: Role,
+	side: Side,
+	slot: number,
+	hp: number,
+	maxHp: number,
+	atk: number,
+	def: number,
+	spd: number,
+	isBoss: boolean,
+	skill: string?,
+	actions: number,
+}
+
+export type DialogueLine = {
+	speaker: string,
+	side: Side,
+	line: string,
+}
+
+export type StoryStage = {
+	index: number,
+	name: string,
+	boss: UnitTemplate,
+	skill: string,
+	minions: { string },
+	intro: { DialogueLine },
+	victory: DialogueLine,
+	defeat: DialogueLine,
+	firstClearGold: number,
+	firstClearGems: number,
+	firstClearScrolls: number,
+	repeatGold: number,
+}
+
+export type Hit = {
+	target: string,
+	amount: number,
+	crit: boolean,
+	hp: number,
+}
+
+export type Action = {
+	actor: string,
+	kind: "hit" | "heal" | "skill",
+	skill: string?,
+	hits: { Hit },
+}
+
+export type Battle = {
+	units: { Unit },
+	byUid: { [string]: Unit },
+	round: number,
+}
+
+export type Rewards = {
+	gold: number,
+	gems: number,
+	scrolls: number,
+	xp: number,
+}
+
+local BattleConfig = {}
+
+BattleConfig.STORY_ROUND_CAP = 15
+BattleConfig.IDLE_ROUND_CAP = 20
+BattleConfig.WAVES_PER_STAGE = 5
+BattleConfig.MAX_SQUAD = 5
+BattleConfig.ACTION_SECONDS = 0.45
+BattleConfig.ROUND_GAP_SECONDS = 0.25
+BattleConfig.BETWEEN_BATTLES_SECONDS = 1.6
+BattleConfig.INTRO_TIMEOUT_SECONDS = 25
+BattleConfig.OUTRO_TIMEOUT_SECONDS = 8
+BattleConfig.SPEEDS = { 1, 2 }
+
+BattleConfig.DAMAGE_SCALE = 1.8
+BattleConfig.CRIT_CHANCE = 0.12
+BattleConfig.CRIT_MULTIPLIER = 1.5
+BattleConfig.SUPPORT_HEAL_THRESHOLD = 0.6
+BattleConfig.BOSS_SKILL_EVERY = 3
+BattleConfig.BOSS_SKILL_POWER = 0.6
+
+BattleConfig.LEVEL_STAT_GROWTH = 1.11
+BattleConfig.STAGE_ENEMY_GROWTH = 1.16
+
+-- Hero order doubles as formation: slots 1-2 are the front line, 3-5 the back line.
+BattleConfig.StarterSquad = {
+	{
+		id = "general_wei",
+		name = "General Wei",
+		faction = "crimson",
+		weapon = "spear",
+		role = "guardian",
+		hp = 760,
+		atk = 66,
+		def = 34,
+		spd = 84,
+	},
+	{
+		id = "iron_monk",
+		name = "Iron Monk",
+		faction = "gold",
+		weapon = "fists",
+		role = "guardian",
+		hp = 900,
+		atk = 50,
+		def = 44,
+		spd = 78,
+	},
+	{
+		id = "lin_mei",
+		name = "Lin Mei",
+		faction = "azure",
+		weapon = "sword",
+		role = "striker",
+		hp = 520,
+		atk = 72,
+		def = 18,
+		spd = 112,
+	},
+	{
+		id = "jade_archer",
+		name = "Jade Archer",
+		faction = "jade",
+		weapon = "bow",
+		role = "ranged",
+		hp = 440,
+		atk = 70,
+		def = 14,
+		spd = 120,
+	},
+	{
+		id = "elder_shen",
+		name = "Elder Shen",
+		faction = "jade",
+		weapon = "staff",
+		role = "support",
+		hp = 480,
+		atk = 54,
+		def = 22,
+		spd = 96,
+	},
+} :: { UnitTemplate }
+
+BattleConfig.Mobs = {
+	mountain_bandit = {
+		id = "mountain_bandit",
+		name = "Mountain Bandit",
+		faction = "bandit",
+		weapon = "saber",
+		role = "striker",
+		hp = 280,
+		atk = 40,
+		def = 10,
+		spd = 88,
+	},
+	rogue_cultivator = {
+		id = "rogue_cultivator",
+		name = "Rogue Cultivator",
+		faction = "ink",
+		weapon = "sword",
+		role = "striker",
+		hp = 240,
+		atk = 46,
+		def = 8,
+		spd = 102,
+	},
+	blood_acolyte = {
+		id = "blood_acolyte",
+		name = "Blood Cult Acolyte",
+		faction = "blood",
+		weapon = "spear",
+		role = "guardian",
+		hp = 340,
+		atk = 36,
+		def = 16,
+		spd = 80,
+	},
+	poison_disciple = {
+		id = "poison_disciple",
+		name = "Poison Sect Disciple",
+		faction = "violet",
+		weapon = "fan",
+		role = "ranged",
+		hp = 220,
+		atk = 48,
+		def = 6,
+		spd = 108,
+	},
+	shadow_assassin = {
+		id = "shadow_assassin",
+		name = "Shadow Assassin",
+		faction = "ink",
+		weapon = "saber",
+		role = "ranged",
+		hp = 200,
+		atk = 54,
+		def = 6,
+		spd = 124,
+	},
+} :: { [string]: UnitTemplate }
+
+local MOB_ROTATION = { "mountain_bandit", "rogue_cultivator", "blood_acolyte", "poison_disciple", "shadow_assassin" }
+
+local function boss(
+	id: string,
+	name: string,
+	faction: string,
+	weapon: Weapon,
+	hp: number,
+	atk: number,
+	def: number,
+	spd: number
+): UnitTemplate
+	return {
+		id = id,
+		name = name,
+		faction = faction,
+		weapon = weapon,
+		role = "boss",
+		hp = hp,
+		atk = atk,
+		def = def,
+		spd = spd,
+	}
+end
+
+local function line(speaker: string, side: Side, text: string): DialogueLine
+	return { speaker = speaker, side = side, line = text }
+end
+
+-- Boss stats are stage-1 values; `getStoryStage` scales them by stage.
+local STORY: { { any } } = {
+	{
+		"Black Pine Pass",
+		boss("iron_fang_gou", "Iron Fang Gou", "bandit", "saber", 1500, 52, 14, 90),
+		"Fang Rush",
+		{ "mountain_bandit", "mountain_bandit" },
+		"This pass is mine. Pay in silver or in blood.",
+		"Lin Mei",
+		"We brought neither. Draw.",
+		"Lin Mei",
+		"The pass is open. Keep moving.",
+		"Cut down by children...",
+	},
+	{
+		"Willow Ferry",
+		boss("river_serpent_lu", "River Serpent Lu", "ink", "spear", 1450, 56, 14, 100),
+		"Coiling Tide",
+		{ "rogue_cultivator", "mountain_bandit" },
+		"No one crosses the river without my leave.",
+		"General Wei",
+		"Then we take the ferry by force.",
+		"General Wei",
+		"Ferry's ours. Load the boat.",
+		"The river keeps what it takes.",
+	},
+	{
+		"Grey Ash Temple",
+		boss("fallen_abbot_kong", "Fallen Abbot Kong", "gold", "staff", 1650, 50, 22, 82),
+		"Ash Bell Strike",
+		{ "blood_acolyte", "rogue_cultivator" },
+		"The Buddha left this temple. So will you.",
+		"Iron Monk",
+		"You wear the robe. You forgot the vow.",
+		"Iron Monk",
+		"Rest now, brother. The bell is quiet.",
+		"Kneel. Repent. Burn.",
+	},
+	{
+		"Southwind Market",
+		boss("poison_widow_hua", "Poison Widow Hua", "violet", "fan", 1400, 62, 12, 110),
+		"Nightshade Veil",
+		{ "poison_disciple", "poison_disciple" },
+		"Every cup in this market is mine to sweeten.",
+		"Elder Shen",
+		"Hold your breath. Strike fast.",
+		"Elder Shen",
+		"Burn her stalls. Leave no vial whole.",
+		"Sleep. The poison is kind.",
+	},
+	{
+		"Iron Blood Fortress",
+		boss("iron_blood_warlord", "Iron Blood Warlord", "blood", "guandao", 1750, 58, 20, 84),
+		"Iron Blood Sweep",
+		{ "blood_acolyte", "blood_acolyte", "mountain_bandit" },
+		"My walls were built on the bones of heroes.",
+		"General Wei",
+		"Then we add one more. Yours.",
+		"General Wei",
+		"The fortress falls. Raise our banner.",
+		"More bones for my walls.",
+	},
+	{
+		"Misty Bamboo Grove",
+		boss("shadow_blade_mo", "Shadow Blade Mo", "ink", "sword", 1650, 66, 14, 124),
+		"Thousand Leaf Cut",
+		{ "shadow_assassin", "shadow_assassin", "rogue_cultivator" },
+		"You will not see the blade that ends you.",
+		"Jade Archer",
+		"I don't need to see it. Just you.",
+		"Jade Archer",
+		"Clear sky over the grove again.",
+		"The mist swallows another fool.",
+	},
+	{
+		"Frozen Peak Gate",
+		boss("frost_palm_bai", "Frost Palm Elder Bai", "azure", "fists", 1850, 60, 24, 92),
+		"Frost Palm",
+		{ "rogue_cultivator", "blood_acolyte", "rogue_cultivator" },
+		"The gate opens for the worthy. You are not.",
+		"Lin Mei",
+		"Then we prove it on your palms.",
+		"Lin Mei",
+		"The gate opens. Mind the ice.",
+		"Freeze, and be forgotten.",
+	},
+	{
+		"Red Sand Canyon",
+		boss("desert_hawk_khan", "Desert Hawk Khan", "bandit", "bow", 1600, 70, 14, 118),
+		"Hawk Rain",
+		{ "mountain_bandit", "shadow_assassin", "mountain_bandit" },
+		"My arrows find water before you do.",
+		"Iron Monk",
+		"Shoot. My skin is older than your bow.",
+		"Iron Monk",
+		"The canyon is quiet. Drink, then march.",
+		"Bleach their bones in the sun.",
+	},
+	{
+		"Nine Bells Tower",
+		boss("bellkeeper_ruan", "Bellkeeper Ruan", "gold", "staff", 1950, 62, 26, 86),
+		"Ninth Bell",
+		{ "blood_acolyte", "poison_disciple", "blood_acolyte" },
+		"When the ninth bell rings, your hearts stop.",
+		"Elder Shen",
+		"Then we finish before the eighth.",
+		"Elder Shen",
+		"Silence the bells. We climb on.",
+		"Dong. Dong. Dong.",
+	},
+	{
+		"Crimson Lotus Hall",
+		boss("crimson_lotus_elder", "Crimson Lotus Elder", "crimson", "sword", 2100, 68, 24, 104),
+		"Lotus Bloom Blade",
+		{ "rogue_cultivator", "poison_disciple", "shadow_assassin" },
+		"The lotus blooms red. Today it blooms for you.",
+		"Lin Mei",
+		"Your petals fall first, Elder.",
+		"Lin Mei",
+		"The Crimson Lotus wilts. Onward.",
+		"Another petal for my pond.",
+	},
+	{
+		"Thunder Cliff",
+		boss("thunder_fist_lei", "Thunder Fist Lei", "azure", "fists", 2200, 72, 24, 96),
+		"Heaven Splitting Fist",
+		{ "blood_acolyte", "mountain_bandit", "blood_acolyte" },
+		"Every storm on this cliff answers my fist.",
+		"General Wei",
+		"Storms pass. Soldiers stay.",
+		"General Wei",
+		"The cliff is ours. Hold the high ground.",
+		"Thunder does not miss.",
+	},
+	{
+		"Ghost Lantern Road",
+		boss("lantern_witch_yin", "Lantern Witch Yin", "violet", "fan", 1950, 78, 16, 120),
+		"Soul Lantern",
+		{ "poison_disciple", "shadow_assassin", "poison_disciple" },
+		"Follow the lanterns. They lead to my door.",
+		"Jade Archer",
+		"I'll shoot out every last one.",
+		"Jade Archer",
+		"The road is dark. Good. We march unseen.",
+		"Another light for my road.",
+	},
+	{
+		"Heaven's Ladder",
+		boss("sword_saint_shade", "Sword Saint's Shade", "ink", "sword", 2300, 80, 26, 116),
+		"Heavenly Sword Rain",
+		{ "rogue_cultivator", "shadow_assassin", "rogue_cultivator", "blood_acolyte" },
+		"Ten thousand steps. None of you will reach the top.",
+		"Lin Mei",
+		"I only need to reach you.",
+		"Lin Mei",
+		"The shade bows. The ladder is ours.",
+		"Fall back to the bottom.",
+	},
+	{
+		"Blood Moon Altar",
+		boss("demon_herald", "Demon Sect Herald", "blood", "saber", 2400, 82, 26, 106),
+		"Blood Moon Rite",
+		{ "blood_acolyte", "poison_disciple", "shadow_assassin", "blood_acolyte" },
+		"The Sovereign wakes at moonrise. You are the offering.",
+		"Elder Shen",
+		"Then we end the rite before it starts.",
+		"Elder Shen",
+		"The altar is broken. One gate left.",
+		"The moon drinks deep tonight.",
+	},
+	{
+		"Demon Sect Throne",
+		boss("demon_sovereign", "Demon Sect Sovereign", "violet", "guandao", 2800, 86, 30, 100),
+		"Ten Hells Sweep",
+		{ "shadow_assassin", "blood_acolyte", "poison_disciple", "blood_acolyte" },
+		"Kneel, and I may let you serve me.",
+		"General Wei",
+		"We came to end you. Not to kneel.",
+		"General Wei",
+		"The throne is empty. The murim breathes again.",
+		"Kneel. As all things do.",
+	},
+}
+
+BattleConfig.STORY_STAGE_COUNT = #STORY
+
+local function stageScale(stage: number): number
+	return BattleConfig.STAGE_ENEMY_GROWTH ^ (stage - 1)
+end
+
+function BattleConfig.getStoryStage(stage: number): StoryStage
+	local index = math.max(1, math.floor(stage))
+	local loop = (index - 1) // #STORY
+	local entry = STORY[((index - 1) % #STORY) + 1]
+	local template = entry[2] :: UnitTemplate
+	local name = entry[1] :: string
+	if loop > 0 then
+		name ..= ` {string.rep("I", math.min(loop + 1, 3))}`
+	end
+	local bossSpeaker = template.name
+	local heroSpeaker = entry[6] :: string
+	local victorySpeaker = entry[8] :: string
+	return {
+		index = index,
+		name = name,
+		boss = template,
+		skill = entry[3] :: string,
+		minions = entry[4] :: { string },
+		intro = {
+			line(bossSpeaker, "enemy", entry[5] :: string),
+			line(heroSpeaker, "ally", entry[7] :: string),
+		},
+		victory = line(victorySpeaker, "ally", entry[9] :: string),
+		defeat = line(bossSpeaker, "enemy", entry[10] :: string),
+		firstClearGold = math.floor(400 * 1.28 ^ (index - 1)),
+		firstClearGems = 40 + 10 * index,
+		firstClearScrolls = if index % 5 == 0 then 3 else 1,
+		repeatGold = math.floor(90 * 1.2 ^ (index - 1)),
+	}
+end
+
+function BattleConfig.levelMultiplier(level: number): number
+	return BattleConfig.LEVEL_STAT_GROWTH ^ (math.max(1, level) - 1)
+end
+
+function BattleConfig.xpToNext(level: number): number
+	return math.floor(40 * 1.12 ^ (math.max(1, level) - 1))
+end
+
+function BattleConfig.idleWaveRewards(stage: number, wave: number): Rewards
+	local base = math.floor(24 * 1.16 ^ (stage - 1))
+	return {
+		gold = base + (wave - 1) * math.floor(base * 0.1),
+		gems = 0,
+		scrolls = 0,
+		xp = math.floor(12 * 1.16 ^ (stage - 1)),
+	}
+end
+
+BattleConfig.IDLE_SCROLL_CHANCE = 0.06
+BattleConfig.IDLE_GEM_CHANCE = 0.12
+BattleConfig.IDLE_GEM_AMOUNT = 3
+
+function BattleConfig.unitPower(unit: { hp: number, atk: number, def: number, spd: number }): number
+	return math.floor(unit.hp * 0.25 + unit.atk * 4 + unit.def * 3 + unit.spd * 1.5)
+end
+
+local function makeUnit(template: UnitTemplate, side: Side, slot: number, scale: number, isBoss: boolean): Unit
+	local hp = math.floor(template.hp * scale)
+	return {
+		uid = `{if side == "ally" then "a" else "e"}{slot}`,
+		id = template.id,
+		name = template.name,
+		faction = template.faction,
+		weapon = template.weapon,
+		role = template.role,
+		side = side,
+		slot = slot,
+		hp = hp,
+		maxHp = hp,
+		atk = math.floor(template.atk * scale),
+		def = math.floor(template.def * scale),
+		spd = template.spd,
+		isBoss = isBoss,
+		skill = nil,
+		actions = 0,
+	}
+end
+
+function BattleConfig.buildSquad(templates: { UnitTemplate }, level: number): { Unit }
+	local scale = BattleConfig.levelMultiplier(level)
+	local squad = {}
+	for slot, template in templates do
+		if slot > BattleConfig.MAX_SQUAD then
+			break
+		end
+		table.insert(squad, makeUnit(template, "ally", slot, scale, false))
+	end
+	return squad
+end
+
+function BattleConfig.idleWaveSize(wave: number): number
+	return math.clamp(2 + math.ceil(wave / 2), 3, BattleConfig.MAX_SQUAD)
+end
+
+function BattleConfig.buildIdleWave(stage: number, wave: number): { Unit }
+	local scale = stageScale(stage) * (0.9 + 0.05 * (wave - 1))
+	local enemies = {}
+	for slot = 1, BattleConfig.idleWaveSize(wave) do
+		local mobId = MOB_ROTATION[((stage + wave + slot - 3) % #MOB_ROTATION) + 1]
+		table.insert(enemies, makeUnit(BattleConfig.Mobs[mobId], "enemy", slot, scale, false))
+	end
+	return enemies
+end
+
+function BattleConfig.buildStoryEnemies(stage: number): { Unit }
+	local story = BattleConfig.getStoryStage(stage)
+	local scale = stageScale(stage)
+	local bossUnit = makeUnit(story.boss, "enemy", 1, scale, true)
+	bossUnit.skill = story.skill
+	local enemies = { bossUnit }
+	for index, mobId in story.minions do
+		table.insert(enemies, makeUnit(BattleConfig.Mobs[mobId], "enemy", index + 1, scale, false))
+	end
+	return enemies
+end
+
+function BattleConfig.newBattle(allies: { Unit }, enemies: { Unit }): Battle
+	local units = {}
+	local byUid = {}
+	for _, unit in allies do
+		table.insert(units, unit)
+		byUid[unit.uid] = unit
+	end
+	for _, unit in enemies do
+		table.insert(units, unit)
+		byUid[unit.uid] = unit
+	end
+	return { units = units, byUid = byUid, round = 0 }
+end
+
+function BattleConfig.turnOrder(battle: Battle): { Unit }
+	local order = {}
+	for _, unit in battle.units do
+		if unit.hp > 0 then
+			table.insert(order, unit)
+		end
+	end
+	table.sort(order, function(a, b)
+		if a.spd ~= b.spd then
+			return a.spd > b.spd
+		end
+		if a.side ~= b.side then
+			return a.side == "ally"
+		end
+		return a.slot < b.slot
+	end)
+	return order
+end
+
+local function living(battle: Battle, side: Side): { Unit }
+	local result = {}
+	for _, unit in battle.units do
+		if unit.side == side and unit.hp > 0 then
+			table.insert(result, unit)
+		end
+	end
+	return result
+end
+
+function BattleConfig.outcome(battle: Battle): ("victory" | "defeat")?
+	if #living(battle, "enemy") == 0 then
+		return "victory"
+	end
+	if #living(battle, "ally") == 0 then
+		return "defeat"
+	end
+	return nil
+end
+
+function BattleConfig.damage(atk: number, def: number, roll: number, crit: boolean): number
+	local base = atk * atk / (atk + def)
+	local variance = 0.92 + roll * 0.16
+	local amount = base * BattleConfig.DAMAGE_SCALE * variance * (if crit then BattleConfig.CRIT_MULTIPLIER else 1)
+	return math.max(1, math.floor(amount))
+end
+
+local function pickTarget(actor: Unit, foes: { Unit }): Unit
+	if actor.role == "ranged" then
+		local weakest = foes[1]
+		for _, foe in foes do
+			if foe.hp < weakest.hp then
+				weakest = foe
+			end
+		end
+		return weakest
+	end
+	-- Melee hits the front line first: lowest slot that is still standing.
+	local front = foes[1]
+	for _, foe in foes do
+		if foe.slot < front.slot then
+			front = foe
+		end
+	end
+	return front
+end
+
+local function strike(actor: Unit, target: Unit, random: () -> number, power: number): Hit
+	local crit = random() < BattleConfig.CRIT_CHANCE
+	local amount = math.max(1, math.floor(BattleConfig.damage(actor.atk, target.def, random(), crit) * power))
+	target.hp = math.max(0, target.hp - amount)
+	return { target = target.uid, amount = amount, crit = crit, hp = target.hp }
+end
+
+-- Resolves one unit's turn and mutates HP in `battle`. `random` returns a float in [0, 1).
+function BattleConfig.act(battle: Battle, actor: Unit, random: () -> number): Action?
+	if actor.hp <= 0 then
+		return nil
+	end
+	local foeSide: Side = if actor.side == "ally" then "enemy" else "ally"
+	local foes = living(battle, foeSide)
+	if #foes == 0 then
+		return nil
+	end
+	actor.actions += 1
+
+	if actor.role == "support" then
+		local wounded: Unit? = nil
+		for _, ally in living(battle, actor.side) do
+			local ratio = ally.hp / ally.maxHp
+			if
+				ratio < BattleConfig.SUPPORT_HEAL_THRESHOLD and (wounded == nil or ratio < wounded.hp / wounded.maxHp)
+			then
+				wounded = ally
+			end
+		end
+		if wounded then
+			local amount = math.floor(actor.atk * 1.8)
+			wounded.hp = math.min(wounded.maxHp, wounded.hp + amount)
+			return {
+				actor = actor.uid,
+				kind = "heal",
+				hits = { { target = wounded.uid, amount = amount, crit = false, hp = wounded.hp } },
+			}
+		end
+	end
+
+	if actor.isBoss and actor.actions % BattleConfig.BOSS_SKILL_EVERY == 0 then
+		local hits = {}
+		for _, foe in foes do
+			table.insert(hits, strike(actor, foe, random, BattleConfig.BOSS_SKILL_POWER))
+		end
+		return { actor = actor.uid, kind = "skill", skill = actor.skill, hits = hits }
+	end
+
+	return { actor = actor.uid, kind = "hit", hits = { strike(actor, pickTarget(actor, foes), random, 1) } }
+end
+
+function BattleConfig.sideHp(battle: Battle, side: Side): (number, number)
+	local hp, maxHp = 0, 0
+	for _, unit in battle.units do
+		if unit.side == side then
+			hp += unit.hp
+			maxHp += unit.maxHp
+		end
+	end
+	return hp, maxHp
+end
+
+return BattleConfig

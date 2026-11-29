@@ -1,0 +1,125 @@
+--!strict
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local BattleConfig = require(script.Parent.BattleConfig)
+
+local BattleRemotes = {
+	FOLDER_NAME = "BattleRemotes",
+
+	-- Server -> client
+	BattleStart = "BattleStart",
+	BattleRound = "BattleRound",
+	BattleAction = "BattleAction",
+	BattleEnd = "BattleEnd",
+	BattleSync = "BattleSync",
+
+	-- Client -> server
+	ChallengeStage = "ChallengeStage",
+	SetSpeed = "SetSpeed",
+	DialogueDone = "DialogueDone",
+	RequestSync = "RequestSync",
+}
+
+BattleRemotes.RemoteNames = {
+	BattleRemotes.BattleStart,
+	BattleRemotes.BattleRound,
+	BattleRemotes.BattleAction,
+	BattleRemotes.BattleEnd,
+	BattleRemotes.BattleSync,
+	BattleRemotes.ChallengeStage,
+	BattleRemotes.SetSpeed,
+	BattleRemotes.DialogueDone,
+	BattleRemotes.RequestSync,
+}
+
+export type Mode = "idle" | "story"
+export type Result = "victory" | "defeat" | "timeout" | "interrupted"
+
+export type UnitSnapshot = {
+	uid: string,
+	name: string,
+	faction: string,
+	weapon: string,
+	side: BattleConfig.Side,
+	slot: number,
+	hp: number,
+	maxHp: number,
+	isBoss: boolean,
+}
+
+export type StartPayload = {
+	id: number,
+	mode: Mode,
+	stage: number,
+	stageName: string,
+	wave: number,
+	wavesPerStage: number,
+	roundCap: number,
+	allies: { UnitSnapshot },
+	enemies: { UnitSnapshot },
+	intro: { BattleConfig.DialogueLine }?,
+	reward: BattleConfig.Rewards,
+}
+
+export type RoundPayload = {
+	id: number,
+	round: number,
+}
+
+export type ActionPayload = {
+	id: number,
+	round: number,
+	action: BattleConfig.Action,
+}
+
+export type EndPayload = {
+	id: number,
+	mode: Mode,
+	result: Result,
+	rewards: BattleConfig.Rewards?,
+	firstClear: boolean,
+	levelUp: number?,
+	line: BattleConfig.DialogueLine?,
+}
+
+export type SyncPayload = {
+	gold: number,
+	gems: number,
+	scrolls: number,
+	level: number,
+	xp: number,
+	xpNext: number,
+	teamPower: number,
+	highestCleared: number,
+	currentStage: number,
+	wavesCleared: number,
+	wavesPerStage: number,
+	speed: number,
+}
+
+-- Server builds the folder; clients wait for it.
+function BattleRemotes.get(remoteName: string): RemoteEvent
+	if RunService:IsServer() then
+		local folder = ReplicatedStorage:FindFirstChild(BattleRemotes.FOLDER_NAME)
+		if not folder then
+			local created = Instance.new("Folder")
+			created.Name = BattleRemotes.FOLDER_NAME
+			created.Parent = ReplicatedStorage
+			folder = created
+		end
+		local remote = (folder :: Instance):FindFirstChild(remoteName) :: RemoteEvent?
+		if not remote then
+			local created = Instance.new("RemoteEvent")
+			created.Name = remoteName
+			created.Parent = folder
+			remote = created
+		end
+		return remote :: RemoteEvent
+	end
+	local folder = ReplicatedStorage:WaitForChild(BattleRemotes.FOLDER_NAME)
+	return folder:WaitForChild(remoteName) :: RemoteEvent
+end
+
+return BattleRemotes
