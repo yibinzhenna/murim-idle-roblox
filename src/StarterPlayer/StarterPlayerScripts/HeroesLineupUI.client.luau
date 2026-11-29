@@ -1037,13 +1037,15 @@ local function renderSlots()
 			})
 			round(tag)
 			stroke(tag, C.Gold, 1, 0.3)
-			label(tag, `{HeroRoster.Factions[hero.faction].hanzi} Lv {state.level}`, {
+			local tagText = label(tag, `{hero.name} Lv {state.level}`, {
 				TextXAlignment = Enum.TextXAlignment.Center,
 				TextColor3 = C.White,
 				Font = SANS_BOLD,
-				TextSize = 12,
+				TextScaled = true,
+				TextWrapped = false,
 				ZIndex = 5,
 			})
+			new("UITextSizeConstraint", { MaxTextSize = 12 }, tagText)
 			local open = new("TextButton", {
 				BackgroundTransparency = 1,
 				Text = "",
