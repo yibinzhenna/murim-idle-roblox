@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 local BondConfig = require(ReplicatedStorage.BondConfig)
 local HeroLineupRemotes = require(ReplicatedStorage.HeroLineupRemotes)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
+local HeroUpgradeConfig = require(ReplicatedStorage.HeroUpgradeConfig)
 local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
 
 type Hero = HeroRoster.Hero
@@ -958,7 +959,7 @@ local function heroCP(heroId: string): number
 	if not state then
 		return 0
 	end
-	return HeroRoster.computeCP(HeroRoster.computeStats(heroId, state.level, state.stars, state.gear))
+	return HeroRoster.computeCP(HeroRoster.computeStats(heroId, state.level, state.stars, state.gear, state.ascension))
 end
 
 local function renderTeamTabs()
@@ -1422,7 +1423,7 @@ bondsButton.TextSize = 14
 -- View 2: Hero detail ----------------------------------------------------------------------------
 
 local STAT_COLORS = { ATK = C.ATK, HP = C.HP, DEF = C.DEF, SPD = C.SPD }
-local DETAIL_TABS = { "Upgrade", "Gear", "Star Up" }
+local DETAIL_TABS = { "Upgrade", "Gear", "Star Up", "Ascend" }
 
 local function buildStage(parent: Instance, hero: Hero, owned: boolean, stars: number)
 	local faction = HeroRoster.Factions[hero.faction]
@@ -1628,7 +1629,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 end
 
 local function renderUpgradeTab(content: Frame, hero: Hero, state: HeroLineupRemotes.HeroView)
-	local cap = HeroRoster.getLevelCap(state.stars)
+	local cap = HeroRoster.getLevelCap(state.stars, state.ascension)
 	local headroom = cap - state.level
 	local nextCost = if headroom > 0 then HeroRoster.getLevelCost(state.level) else 0
 	local tenCost = HeroRoster.getLevelRangeCost(state.level, math.min(10, headroom))
@@ -1636,7 +1637,7 @@ local function renderUpgradeTab(content: Frame, hero: Hero, state: HeroLineupRem
 	label(
 		content,
 		if headroom > 0
-			then `Lv {state.level} → {state.level + 1} costs {formatNumber(nextCost)} Gold. Gold on hand: {formatNumber(
+			then `Lv {state.level} → {state.level + 1} costs {formatNumber(nextCost)} Coins. Coins on hand: {formatNumber(
 				totalGold()
 			)}.`
 			else `{hero.name} is at the Lv {cap} cap. Ascend to raise it.`,
@@ -1648,7 +1649,7 @@ local function renderUpgradeTab(content: Frame, hero: Hero, state: HeroLineupRem
 	)
 	button(
 		content,
-		`Level +1\n{formatNumber(nextCost)} Gold`,
+		`Level +1\n{formatNumber(nextCost)} Coins`,
 		C.JadeButton,
 		UDim2.fromOffset(124, 52),
 		UDim2.fromOffset(14, 60),
@@ -1659,7 +1660,7 @@ local function renderUpgradeTab(content: Frame, hero: Hero, state: HeroLineupRem
 		13
 	button(
 		content,
-		`Level +10\n{formatNumber(tenCost)} Gold`,
+		`Level +10\n{formatNumber(tenCost)} Coins`,
 		C.JadeButton,
 		UDim2.fromOffset(124, 52),
 		UDim2.fromOffset(146, 60),
@@ -1670,7 +1671,7 @@ local function renderUpgradeTab(content: Frame, hero: Hero, state: HeroLineupRem
 		13
 	button(
 		content,
-		`Level Max\n{formatNumber(maxCost)} Gold`,
+		`Level Max\n{formatNumber(maxCost)} Coins`,
 		C.JadeDeep,
 		UDim2.fromOffset(124, 52),
 		UDim2.fromOffset(278, 60),
@@ -1679,7 +1680,7 @@ local function renderUpgradeTab(content: Frame, hero: Hero, state: HeroLineupRem
 		end
 	).TextSize =
 		13
-	label(content, "Level Max buys as many levels as your Gold allows. Passives unlock at Lv 25, 100 and 200.", {
+	label(content, "Level Max buys as many levels as your Coins allow. Passives unlock at Lv 25, 100 and 200.", {
 		Position = UDim2.fromOffset(14, 120),
 		Size = UDim2.new(1, -28, 0, 40),
 		TextSize = 12,
@@ -1733,7 +1734,7 @@ end
 
 local function renderStarTab(content: Frame, hero: Hero, state: HeroLineupRemotes.HeroView)
 	local shardCost, goldCost = HeroRoster.getStarUpCost(state.stars)
-	local current = HeroRoster.computeStats(hero.id, state.level, state.stars, state.gear)
+	local current = HeroRoster.computeStats(hero.id, state.level, state.stars, state.gear, state.ascension)
 	if not shardCost or not goldCost then
 		label(content, `{hero.name} has reached {HeroRoster.MAX_STARS} stars.`, {
 			Position = UDim2.fromOffset(14, 10),
@@ -1743,12 +1744,13 @@ local function renderStarTab(content: Frame, hero: Hero, state: HeroLineupRemote
 		})
 		return
 	end
-	local nextStats = HeroRoster.computeStats(hero.id, state.level, state.stars + 1, state.gear)
+	local nextStats = HeroRoster.computeStats(hero.id, state.level, state.stars + 1, state.gear, state.ascension)
 	label(
 		content,
-		`{state.stars}★ → {state.stars + 1}★   ·   Level cap {HeroRoster.getLevelCap(state.stars)} → {HeroRoster.getLevelCap(
-			state.stars + 1
-		)}`,
+		`{state.stars}★ → {state.stars + 1}★   ·   Level cap {HeroRoster.getLevelCap(
+			state.stars,
+			state.ascension
+		)} → {HeroRoster.getLevelCap(state.stars + 1, state.ascension)}`,
 		{
 			Position = UDim2.fromOffset(14, 8),
 			Size = UDim2.new(1, -28, 0, 26),
@@ -1767,7 +1769,7 @@ local function renderStarTab(content: Frame, hero: Hero, state: HeroLineupRemote
 	end
 	label(
 		content,
-		`Needs {shardCost} {hero.name} shards and {formatNumber(goldCost)} Gold. Recruit or claim Archive chests for shards.`,
+		`Needs {shardCost} {hero.name} shards and {formatNumber(goldCost)} Coins. Recruit or claim Archive chests for shards.`,
 		{
 			Position = UDim2.fromOffset(14, 96),
 			Size = UDim2.new(1, -28, 0, 36),
@@ -1775,6 +1777,84 @@ local function renderStarTab(content: Frame, hero: Hero, state: HeroLineupRemote
 			TextColor3 = C.InkSoft,
 		}
 	)
+end
+
+local function renderAscendTab(content: Frame, hero: Hero, state: HeroLineupRemotes.HeroView)
+	local tier = HeroUpgradeConfig.clampAscension(state.ascension)
+	local pips = frame(content, {
+		Position = UDim2.fromOffset(14, 10),
+		Size = UDim2.fromOffset(150, 22),
+		BackgroundTransparency = 1,
+	})
+	for index = 1, HeroUpgradeConfig.MAX_ASCENSION do
+		local pip = frame(pips, {
+			Position = UDim2.fromOffset((index - 1) * 26, 3),
+			Size = UDim2.fromOffset(16, 16),
+			Rotation = 45,
+			BackgroundColor3 = if index <= tier then C.Gold else C.TanDeep,
+		})
+		stroke(pip, C.Lacquer, 1.5, 0)
+	end
+	label(content, HeroUpgradeConfig.getTierName(tier), {
+		Position = UDim2.fromOffset(170, 8),
+		Size = UDim2.new(1, -184, 0, 26),
+		Font = SERIF_BOLD,
+		TextSize = 16,
+	})
+
+	local cost = HeroUpgradeConfig.getAscendCost(tier)
+	if not cost then
+		label(content, `{hero.name} has walked every gate. Level cap {HeroRoster.getLevelCap(state.stars, tier)}.`, {
+			Position = UDim2.fromOffset(14, 44),
+			Size = UDim2.new(1, -28, 0, 40),
+			TextSize = 13,
+		})
+		return
+	end
+
+	local cap = HeroRoster.getLevelCap(state.stars, tier)
+	local current = HeroRoster.computeStats(hero.id, state.level, state.stars, state.gear, tier)
+	local nextStats = HeroRoster.computeStats(hero.id, state.level, state.stars, state.gear, tier + 1)
+	label(content, `Level cap {cap} → {HeroRoster.getLevelCap(state.stars, tier + 1)}`, {
+		Position = UDim2.fromOffset(14, 38),
+		Size = UDim2.fromOffset(200, 20),
+		Font = SANS_BOLD,
+		TextSize = 13,
+	})
+	for index, stat in { "ATK", "HP", "DEF" } do
+		label(content, `{stat}  {formatNumber(current[stat])} → {formatNumber(nextStats[stat])}`, {
+			Position = UDim2.fromOffset(14 + ((index - 1) % 2) * 200, 60 + math.floor((index - 1) / 2) * 20),
+			Size = UDim2.fromOffset(196, 20),
+			Font = SANS_BOLD,
+			TextSize = 13,
+			TextColor3 = STAT_COLORS[stat],
+		})
+	end
+
+	local needStars = HeroUpgradeConfig.getRequiredStars(tier)
+	local atCap = state.level >= cap
+	local hasStars = state.stars >= needStars
+	local requirement = if not atCap
+		then `Reach Lv {cap} first (now Lv {state.level}).`
+		elseif not hasStars then `Needs {needStars}★. Star Up first.`
+		else `Ready. Coins on hand: {formatNumber(totalGold())}.`
+	label(content, requirement, {
+		Position = UDim2.fromOffset(14, 104),
+		Size = UDim2.fromOffset(250, 36),
+		TextSize = 12,
+		TextColor3 = if atCap and hasStars then C.JadeDeep else C.InkSoft,
+	})
+	button(
+		content,
+		`Ascend\n{formatNumber(cost)} Coins`,
+		if atCap and hasStars then C.Crimson else C.TanDeep,
+		UDim2.fromOffset(130, 52),
+		UDim2.fromOffset(276, 104),
+		function()
+			send(Actions.Ascend, hero.id)
+		end
+	).TextSize =
+		13
 end
 
 local function renderAscendPanel(parent: Instance, hero: Hero, state: HeroLineupRemotes.HeroView?)
@@ -1786,7 +1866,7 @@ local function renderAscendPanel(parent: Instance, hero: Hero, state: HeroLineup
 	corner(ascend, 8)
 	stroke(ascend, C.Gold, 2, 0)
 	gradient(ascend, C.LacquerSoft, C.Lacquer)
-	label(ascend, if state then "ASCEND" else "UNLOCK", {
+	label(ascend, if state then "STAR UP" else "UNLOCK", {
 		Position = UDim2.fromOffset(0, 8),
 		Size = UDim2.new(1, 0, 0, 26),
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -1825,16 +1905,20 @@ local function renderAscendPanel(parent: Instance, hero: Hero, state: HeroLineup
 		TextSize = 13,
 		TextColor3 = C.Parchment,
 	})
-	label(ascend, if goldCost then `{formatNumber(goldCost)} Gold` elseif state and not need then "Max stars" else "", {
-		Position = UDim2.fromOffset(0, 104),
-		Size = UDim2.new(1, 0, 0, 20),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = SANS,
-		TextSize = 13,
-		TextColor3 = C.GoldPale,
-	})
+	label(
+		ascend,
+		if goldCost then `{formatNumber(goldCost)} Coins` elseif state and not need then "Max stars" else "",
+		{
+			Position = UDim2.fromOffset(0, 104),
+			Size = UDim2.new(1, 0, 0, 20),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Font = SANS,
+			TextSize = 13,
+			TextColor3 = C.GoldPale,
+		}
+	)
 	if state then
-		button(ascend, "ASCEND", C.Crimson, UDim2.new(1, -28, 0, 44), UDim2.fromOffset(14, 132), function()
+		button(ascend, "STAR UP", C.Crimson, UDim2.new(1, -28, 0, 44), UDim2.fromOffset(14, 132), function()
 			send(Actions.StarUp, hero.id)
 		end).TextSize =
 			17
@@ -1844,7 +1928,7 @@ local function renderAscendPanel(parent: Instance, hero: Hero, state: HeroLineup
 		end)
 		button(
 			ascend,
-			`Recruit · {HeroRoster.RECRUIT_GOLD_COST} Gold`,
+			`Recruit · {HeroRoster.RECRUIT_GOLD_COST} Coins`,
 			C.LacquerSoft,
 			UDim2.new(1, -28, 0, 26),
 			UDim2.fromOffset(14, 164),
@@ -1893,10 +1977,11 @@ local function renderDetail()
 		hero.id,
 		math.max(level, 1),
 		if state then state.stars else 1,
-		if state then state.gear else nil
+		if state then state.gear else nil,
+		if state then state.ascension else nil
 	)
 	local shards = if snapshot then snapshot.shards[hero.id] or 0 else 0
-	local cap = HeroRoster.getLevelCap(if state then state.stars else 1)
+	local cap = HeroRoster.getLevelCap(if state then state.stars else 1, if state then state.ascension else nil)
 	label(
 		info,
 		if state
@@ -1954,8 +2039,8 @@ local function renderDetail()
 				tabs,
 				tabName,
 				if active then C.Lacquer else C.TanDeep,
-				UDim2.fromOffset(134, 30),
-				UDim2.fromOffset((index - 1) * 143, 0),
+				UDim2.fromOffset(99, 30),
+				UDim2.fromOffset((index - 1) * 107, 0),
 				function()
 					detailTab = tabName
 					render()
@@ -1967,6 +2052,8 @@ local function renderDetail()
 			renderGearTab(content, hero, state)
 		elseif detailTab == "Star Up" then
 			renderStarTab(content, hero, state)
+		elseif detailTab == "Ascend" then
+			renderAscendTab(content, hero, state)
 		else
 			renderUpgradeTab(content, hero, state)
 		end
@@ -2212,7 +2299,7 @@ local function renderArchive()
 		})
 	end
 	local reward = if nextMilestone
-		then `Next chest at {nextMilestone.owned} heroes: {formatNumber(nextMilestone.gold)} Gold, {nextMilestone.gems} Jade Gems, {nextMilestone.shards} shards`
+		then `Next chest at {nextMilestone.owned} heroes: {formatNumber(nextMilestone.gold)} Coins, {nextMilestone.gems} Jade Gems, {nextMilestone.shards} shards`
 		else "Every Archive chest claimed."
 	label(archiveFooter, reward, {
 		Position = UDim2.fromOffset(650, 4),
@@ -2243,7 +2330,7 @@ render = function()
 	detailView.Visible = view == "detail"
 	archiveView.Visible = view == "archive"
 	local gems = if snapshot then snapshot.reserveGems else 0
-	walletLabel.Text = `Gold {formatNumber(totalGold())}   ·   Jade Gems {formatNumber(gems)}`
+	walletLabel.Text = `Coins {formatNumber(totalGold())}   ·   Jade Gems {formatNumber(gems)}`
 	if view == "detail" then
 		renderDetail()
 	elseif view == "archive" then
@@ -2338,7 +2425,7 @@ task.spawn(function()
 	economySync.OnClientEvent:Connect(function(economy: StoryEconomyNet.Snapshot)
 		storyCoins = economy.coins
 		if isOpen then
-			walletLabel.Text = `Gold {formatNumber(totalGold())}   ·   Jade Gems {formatNumber(
+			walletLabel.Text = `Coins {formatNumber(totalGold())}   ·   Jade Gems {formatNumber(
 				if snapshot then snapshot.reserveGems else 0
 			)}`
 		end

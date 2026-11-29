@@ -15,6 +15,8 @@ local StoryActs = require(ReplicatedStorage.Shared.StoryActs)
 local SummoningConfig = require(ReplicatedStorage.Shared.SummoningConfig)
 local Summons = require(ReplicatedStorage.Shared.Summons)
 
+local LineupSaveData = require(script.Parent.Parent.Lineup.LineupSaveData)
+
 export type StoryProgress = {
 	prologueDone: boolean,
 	clearedEpisodes: { [string]: number },
@@ -39,6 +41,7 @@ export type Profile = {
 	sect: SectConfig.Sect,
 	alchemy: AlchemyConfig.Alchemy,
 	summoning: SummoningConfig.Summoning,
+	heroes: LineupSaveData.SaveData?,
 }
 
 local ProfileSchema = {
@@ -197,6 +200,8 @@ function ProfileSchema.migrate(raw: unknown): (Profile, boolean)
 	}
 	-- Optional key added without a version bump; missing or invalid data falls back to an empty sect.
 	profile.sect = SectConfig.sanitize(data.sect, profile.characters, profile.realm)
+	-- Optional Heroes / Lineup key; nil means the default starter roster.
+	profile.heroes = LineupSaveData.sanitize(data.heroes)
 
 	return profile, storedVersion <= ProfileSchema.VERSION
 end

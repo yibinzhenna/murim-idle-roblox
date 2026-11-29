@@ -46,6 +46,7 @@ export type LineupEntry = {
 	level: number,
 	stars: number,
 	gear: HeroRoster.GearLevels?,
+	ascension: number?,
 }
 
 export type TeamResult = {
@@ -242,7 +243,7 @@ function BondConfig.computeTeam(entries: { LineupEntry }): TeamResult
 	for _, entry in entries do
 		if HeroRoster.getHero(entry.heroId) and not heroStats[entry.heroId] then
 			table.insert(heroIds, entry.heroId)
-			local stats = HeroRoster.computeStats(entry.heroId, entry.level, entry.stars, entry.gear)
+			local stats = HeroRoster.computeStats(entry.heroId, entry.level, entry.stars, entry.gear, entry.ascension)
 			heroStats[entry.heroId] = stats
 			for _, stat in HeroRoster.STAT_ORDER do
 				baseStats[stat] += stats[stat]
