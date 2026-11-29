@@ -2,7 +2,7 @@
 
 -- Heroes / Lineup / Hero Detail / Archive: parchment-and-lacquer panels for the Murim hero roster.
 -- Display only: every change is a HeroAction request; the server's HeroSync snapshot is the truth.
--- Opens when LocalPlayer.ActivePanel == "Heroes" (MurimArenaUI navigation) or from the fallback button.
+-- Opens when LocalPlayer.ActivePanel == "Heroes" (the Heroes medallion in MurimArenaUI's bottom nav).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -554,33 +554,6 @@ local screenGui = new("ScreenGui", {
 	DisplayOrder = 6,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
-
-local toggle = new("TextButton", {
-	Name = "HeroesButton",
-	AnchorPoint = Vector2.new(0, 0.5),
-	Position = UDim2.new(0, 20, 0.5, 0),
-	Size = UDim2.fromOffset(132, 44),
-	BackgroundColor3 = C.Lacquer,
-	AutoButtonColor = true,
-	Text = "",
-}, screenGui)
-corner(toggle, 6)
-stroke(toggle, C.Gold, 1.5, 0.2)
-local toggleSeal = frame(toggle, {
-	AnchorPoint = Vector2.new(0, 0.5),
-	Position = UDim2.new(0, 8, 0.5, 0),
-	Size = UDim2.fromOffset(28, 28),
-	BackgroundColor3 = C.Crimson,
-})
-round(toggleSeal)
-label(toggleSeal, "將", { TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = C.White, Font = SERIF_BOLD })
-label(toggle, "Heroes", {
-	Position = UDim2.fromOffset(44, 0),
-	Size = UDim2.new(1, -50, 1, 0),
-	Font = SERIF_BOLD,
-	TextSize = 18,
-	TextColor3 = C.GoldPale,
-})
 
 local panel = new("CanvasGroup", {
 	Name = "Panel",
@@ -2395,26 +2368,9 @@ setOpen = function(open: boolean)
 	end
 end
 
-toggle.Activated:Connect(function()
-	if isOpen then
-		setOpen(false)
-	else
-		player:SetAttribute(ACTIVE_PANEL, PANEL_NAME)
-		setOpen(true)
-	end
-end)
-
 player:GetAttributeChangedSignal(ACTIVE_PANEL):Connect(function()
 	setOpen(player:GetAttribute(ACTIVE_PANEL) == PANEL_NAME)
 end)
-
--- MurimArenaUI provides its own navigation; hide the fallback button while it is present.
-local function updateToggleVisibility()
-	toggle.Visible = playerGui:FindFirstChild("MurimArenaUI") == nil
-end
-playerGui.ChildAdded:Connect(updateToggleVisibility)
-playerGui.ChildRemoved:Connect(updateToggleVisibility)
-updateToggleVisibility()
 
 local camera = Workspace.CurrentCamera
 if camera then
