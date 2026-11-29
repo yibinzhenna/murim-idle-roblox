@@ -13,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 
 local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
+local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 
 type UnitSnapshot = BattleRemotes.UnitSnapshot
 type DialogueLine = BattleConfig.DialogueLine
@@ -313,11 +314,42 @@ local function shade(color: Color3, amount: number): Color3
 	return color:Lerp(Color3.new(0, 0, 0), amount)
 end
 
-local function buildFigure(
-	parent: Instance,
-	spec: { faction: string, weapon: string, isBoss: boolean, role: string?, id: string? },
-	flip: boolean
-): CanvasGroup
+type FigureSpec = { faction: string, weapon: string, isBoss: boolean, role: string?, id: string?, name: string? }
+
+-- Uploaded pixel-art sprite standing on a soft ground shadow; nil when no sprite applies.
+local function buildSpriteFigure(parent: Instance, spec: FigureSpec, flip: boolean): CanvasGroup?
+	local sprite = HeroSpriteAssets.CreateSpriteLabel(spec.id or spec.name, spec.faction, {
+		flipX = flip,
+		size = UDim2.fromOffset(FIG_H, FIG_H),
+		position = UDim2.new(0.5, 0, 1, -4),
+		zIndex = 3,
+	})
+	if not sprite then
+		return nil
+	end
+	local figure: CanvasGroup = make("CanvasGroup", {
+		Name = "Figure",
+		Size = UDim2.fromOffset(FIG_H, FIG_H),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+	}, parent)
+	local shadow = frame(figure, UDim2.fromOffset(78, 14), UDim2.new(0.5, 0, 1, -8), Color3.new(0, 0, 0), 2)
+	shadow.Name = "GroundShadow"
+	shadow.AnchorPoint = Vector2.new(0.5, 0.5)
+	shadow.BackgroundTransparency = 0.72
+	round(shadow)
+	sprite.Parent = figure
+	return figure
+end
+
+local function buildFigure(parent: Instance, spec: FigureSpec, flip: boolean): CanvasGroup
+	local spriteFigure = buildSpriteFigure(parent, spec, flip)
+	if spriteFigure then
+		return spriteFigure
+	end
+
 	local palette = FACTIONS[spec.faction] or FACTIONS.jade
 	local robe, trim = palette.robe, palette.trim
 	local figure: CanvasGroup = make("CanvasGroup", {
@@ -487,11 +519,13 @@ local function spawnUnit(snapshot: UnitSnapshot)
 		):Play()
 	end
 
-	local figure = buildFigure(
-		container,
-		{ faction = snapshot.faction, weapon = snapshot.weapon, isBoss = snapshot.isBoss, id = snapshot.name:lower() },
-		snapshot.side == "enemy"
-	)
+	local figure = buildFigure(container, {
+		faction = snapshot.faction,
+		weapon = snapshot.weapon,
+		isBoss = snapshot.isBoss,
+		id = snapshot.name:lower(),
+		name = snapshot.name,
+	}, snapshot.side == "enemy")
 
 	local bar = frame(container, UDim2.fromOffset(66, 8), UDim2.new(0.5, -33, 0, 8), C.BarBack, 2)
 	round(bar, 3)
@@ -891,10 +925,10 @@ local function lunge(actor: UnitView, target: UnitView?, onImpact: () -> ())
 			home.Y.Scale + (target.home.Y.Scale - home.Y.Scale) * reach
 		)
 	end
-	local out = tween(actor.container, 0.12 / speed, { Position = goal })
+	local out = tween(actor.container, 0.14 / speed, { Position = goal }, Enum.EasingStyle.Back)
 	out.Completed:Once(function()
 		onImpact()
-		tween(actor.container, 0.16 / speed, { Position = home })
+		tween(actor.container, 0.2 / speed, { Position = home }, Enum.EasingStyle.Sine)
 	end)
 end
 
@@ -1005,19 +1039,29 @@ for _, hero in BattleConfig.StarterSquad do
 	speakerSprites[hero.name] = { faction = hero.faction, weapon = hero.weapon, role = hero.role, id = hero.id }
 end
 
-local function spriteFor(
-	entry: DialogueLine
-): { faction: string, weapon: string, isBoss: boolean, role: string?, id: string? }
+local function spriteFor(entry: DialogueLine): FigureSpec
 	local known = speakerSprites[entry.speaker]
 	if known then
-		return { faction = known.faction, weapon = known.weapon, isBoss = false, role = known.role, id = known.id }
+		return {
+			faction = known.faction,
+			weapon = known.weapon,
+			isBoss = false,
+			role = known.role,
+			id = known.id,
+			name = entry.speaker,
+		}
 	end
 	for _, view in views do
 		if view.snapshot.name == entry.speaker then
-			return { faction = view.snapshot.faction, weapon = view.snapshot.weapon, isBoss = view.snapshot.isBoss }
+			return {
+				faction = view.snapshot.faction,
+				weapon = view.snapshot.weapon,
+				isBoss = view.snapshot.isBoss,
+				name = entry.speaker,
+			}
 		end
 	end
-	return { faction = "jade", weapon = "sword", isBoss = false }
+	return { faction = "jade", weapon = "sword", isBoss = false, name = entry.speaker }
 end
 
 local function showLine(state: DialogueState)

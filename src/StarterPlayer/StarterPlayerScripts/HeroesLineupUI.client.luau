@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 local BondConfig = require(ReplicatedStorage.BondConfig)
 local HeroLineupRemotes = require(ReplicatedStorage.HeroLineupRemotes)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
+local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 local HeroUpgradeConfig = require(ReplicatedStorage.HeroUpgradeConfig)
 local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
 
@@ -348,6 +349,28 @@ local function buildFigure(hero: Hero, options: FigureOptions?): Frame
 		local part = rect(parent, (x1 + x2) / 2, (y1 + y2) / 2, math.sqrt(dx * dx + dy * dy), thickness, color, z, 1)
 		part.Rotation = math.deg(math.atan2(dy, dx))
 		return part
+	end
+
+	-- Uploaded pixel-art sprite: soft aura, ground shadow and a gentle idle bob.
+	local sprite = HeroSpriteAssets.CreateSpriteLabel(hero.id, hero.faction, {
+		locked = silhouette,
+		size = UDim2.fromScale(0.94, 0.94),
+		position = UDim2.fromScale(0.5, 0.95),
+		zIndex = 2,
+	})
+	if sprite then
+		local spriteAura = if silhouette then nil else circle(root, 0.5, 0.5, 0.78, v.aura, 1, 0.84)
+		rect(root, 0.5, 0.94, 0.5, 0.06, C.Silhouette, 1, 1, 0.6)
+		sprite.Parent = root
+		if opts.animate and not silhouette then
+			TweenService:Create(sprite, BOB, { Position = UDim2.fromScale(0.5, 0.935) }):Play()
+			if spriteAura then
+				TweenService
+					:Create(spriteAura, BOB, { BackgroundTransparency = 0.74, Size = UDim2.fromScale(0.82, 0.82) })
+					:Play()
+			end
+		end
+		return root
 	end
 
 	-- Aura and ground (outside the bobbing body).
@@ -1014,13 +1037,15 @@ local function renderSlots()
 			})
 			round(tag)
 			stroke(tag, C.Gold, 1, 0.3)
-			label(tag, `{HeroRoster.Factions[hero.faction].hanzi} Lv {state.level}`, {
+			local tagText = label(tag, `{hero.name} Lv {state.level}`, {
 				TextXAlignment = Enum.TextXAlignment.Center,
 				TextColor3 = C.White,
 				Font = SANS_BOLD,
-				TextSize = 12,
+				TextScaled = true,
+				TextWrapped = false,
 				ZIndex = 5,
 			})
+			new("UITextSizeConstraint", { MaxTextSize = 12 }, tagText)
 			local open = new("TextButton", {
 				BackgroundTransparency = 1,
 				Text = "",

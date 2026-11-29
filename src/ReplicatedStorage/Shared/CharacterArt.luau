@@ -1,6 +1,9 @@
 --!strict
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+
+local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 
 export type Palette = {
 	primary: Color3,
@@ -397,6 +400,16 @@ function CharacterArt.BuildCrest(profile: CharacterProfile): Frame
 end
 
 -- Red cinnabar seal with an inset parchment border and the character's calligraphy mark.
+-- The character's own uploaded pixel-art sprite (bottom-centre anchored), or nil if none exists yet.
+function CharacterArt.BuildSprite(characterId: string, size: UDim2, position: UDim2): ImageLabel?
+	return HeroSpriteAssets.CreateSpriteLabel(characterId, nil, {
+		exact = true,
+		name = "Sprite",
+		size = size,
+		position = position,
+	})
+end
+
 function CharacterArt.BuildSealStamp(mark: string): Frame
 	local seal = Instance.new("Frame")
 	seal.Name = "SealStamp"
@@ -569,11 +582,17 @@ function CharacterArt.BuildPortraitCard(characterId: string, size: UDim2?): Text
 	newCircle("Moon", portrait, 2, Vector2.new(0.74, 0.22), 0.2, palette.accent, 0.58)
 	buildInkMountains(portrait, palette)
 
-	local crest = CharacterArt.BuildCrest(profile)
-	crest.Position = UDim2.fromScale(0.5, 0.5)
-	crest.Size = UDim2.fromScale(0.74, 0.74)
-	crest.ZIndex = 12
-	crest.Parent = portrait
+	local sprite = CharacterArt.BuildSprite(profile.id, UDim2.fromScale(0.86, 0.86), UDim2.fromScale(0.5, 0.92))
+	if sprite then
+		sprite.ZIndex = 12
+		sprite.Parent = portrait
+	else
+		local crest = CharacterArt.BuildCrest(profile)
+		crest.Position = UDim2.fromScale(0.5, 0.5)
+		crest.Size = UDim2.fromScale(0.74, 0.74)
+		crest.ZIndex = 12
+		crest.Parent = portrait
+	end
 
 	local seal = CharacterArt.BuildSealStamp(profile.calligraphyMark)
 	seal.AnchorPoint = Vector2.new(0, 0)

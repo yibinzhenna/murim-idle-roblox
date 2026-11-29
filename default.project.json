@@ -28,6 +28,9 @@
       },
       "BattleRemotes": {
         "$path": "src/ReplicatedStorage/BattleRemotes.luau"
+      },
+      "HeroSpriteAssets": {
+        "$path": "src/ReplicatedStorage/HeroSpriteAssets.luau"
       }
     },
 

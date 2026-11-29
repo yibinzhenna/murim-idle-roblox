@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
+local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 local SummoningConfig = require(ReplicatedStorage.Shared.SummoningConfig)
 local SummoningRemotes = require(ReplicatedStorage.Shared.SummoningRemotes)
 
@@ -781,30 +782,40 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 		LineHeight = 0.95,
 		ZIndex = 35,
 	})
+	local sprite = HeroSpriteAssets.CreateSpriteLabel(hero.id, hero.faction, {
+		anchorPoint = Vector2.new(0.5, 0),
+		position = UDim2.new(0.5, 17, 0, 24),
+		size = UDim2.fromOffset(64, 64),
+		zIndex = 35,
+		parent = sheet,
+	})
+	local textTop = if sprite then 86 else 30
 	label(sheet, hero.name, {
-		Position = UDim2.fromOffset(40, 30),
-		Size = UDim2.new(1, -46, 0, 40),
+		Position = UDim2.fromOffset(40, textTop),
+		Size = UDim2.new(1, -46, 0, if sprite then 18 else 40),
 		Font = SERIF_BOLD,
-		TextSize = 15,
+		TextSize = if sprite then 14 else 15,
 		TextColor3 = C.Ink,
 		TextYAlignment = Enum.TextYAlignment.Top,
+		TextTruncate = if sprite then Enum.TextTruncate.AtEnd else Enum.TextTruncate.None,
 		ZIndex = 35,
 	})
 	label(sheet, hero.title, {
-		Position = UDim2.fromOffset(40, 72),
-		Size = UDim2.new(1, -46, 0, 34),
+		Position = UDim2.fromOffset(40, if sprite then 103 else 72),
+		Size = UDim2.new(1, -46, 0, if sprite then 13 else 34),
 		Font = SERIF,
-		TextSize = 13,
+		TextSize = if sprite then 11 else 13,
 		TextColor3 = C.InkSoft,
 		TextYAlignment = Enum.TextYAlignment.Top,
+		TextTruncate = if sprite then Enum.TextTruncate.AtEnd else Enum.TextTruncate.None,
 		ZIndex = 35,
 	})
 	if faction then
 		label(sheet, faction.short, {
-			Position = UDim2.fromOffset(40, 106),
-			Size = UDim2.new(1, -46, 0, 16),
+			Position = UDim2.fromOffset(40, if sprite then 115 else 106),
+			Size = UDim2.new(1, -46, 0, if sprite then 12 else 16),
 			Font = SANS_BOLD,
-			TextSize = 11,
+			TextSize = if sprite then 10 else 11,
 			TextColor3 = faction.color:Lerp(C.Ink, 0.35),
 			ZIndex = 35,
 		})

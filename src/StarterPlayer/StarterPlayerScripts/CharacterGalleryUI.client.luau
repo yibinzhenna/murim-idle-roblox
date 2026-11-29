@@ -409,10 +409,15 @@ local function renderStage(profile: CharacterProfile)
 	art.Size = UDim2.fromScale(1, 1)
 	art.Parent = stage
 
-	local crest = CharacterArt.BuildCrest(profile)
-	crest.Position = UDim2.fromScale(0.5, 0.5)
-	crest.Size = UDim2.fromScale(0.82, 0.82)
-	crest.Parent = art
+	local sprite = CharacterArt.BuildSprite(profile.id, UDim2.fromScale(0.9, 0.9), UDim2.fromScale(0.5, 0.95))
+	if sprite then
+		sprite.Parent = art
+	else
+		local crest = CharacterArt.BuildCrest(profile)
+		crest.Position = UDim2.fromScale(0.5, 0.5)
+		crest.Size = UDim2.fromScale(0.82, 0.82)
+		crest.Parent = art
+	end
 
 	local seal = CharacterArt.BuildSealStamp(profile.calligraphyMark)
 	seal.AnchorPoint = Vector2.new(1, 0)
