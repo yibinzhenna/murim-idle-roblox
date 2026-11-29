@@ -1,0 +1,255 @@
+--!strict
+
+-- Server-authoritative Summoning Hall: 1x / 10x hero summons paid with Recruitment Edicts, with a
+-- persisted pity counter (profile key `summoning`). Rolls happen here; HeroLineupService receives the
+-- heroes through ServerStorage.HeroLineupBridge.GrantSummons (new heroes join, duplicates become shards).
+--
+-- Other server systems may award Edicts with ServerStorage.SummoningBridge.GrantEdicts:Fire(player, amount).
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+
+local HeroRoster = require(ReplicatedStorage.HeroRoster)
+local SummoningConfig = require(ReplicatedStorage.Shared.SummoningConfig)
+local SummoningRemotes = require(ReplicatedStorage.Shared.SummoningRemotes)
+
+local PlayerData = require(script.Parent.Parent.Persistence.PlayerData)
+
+type Summoning = SummoningConfig.Summoning
+type Pull = SummoningRemotes.Pull
+
+local SECTION_NAME = "summoning"
+local ACTION_COOLDOWN = 0.4
+local MAX_EDICT_GRANT = 1000
+
+local Actions = SummoningRemotes.Actions
+
+local states: { [Player]: Summoning } = {}
+local busy: { [Player]: boolean } = {}
+local lastAction: { [Player]: number } = {}
+local rng = Random.new()
+local actionRemote: RemoteEvent
+local syncRemote: RemoteEvent
+local resultRemote: RemoteEvent
+local grantSummonsFunction: BindableFunction? = nil
+
+local function createRemotes()
+	local folder = ReplicatedStorage:FindFirstChild(SummoningRemotes.FOLDER_NAME)
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = SummoningRemotes.FOLDER_NAME
+		folder.Parent = ReplicatedStorage
+	end
+	assert(folder, "SummoningRemotes folder missing")
+
+	local function ensure(name: string): RemoteEvent
+		local remote = folder:FindFirstChild(name) :: RemoteEvent?
+		if remote then
+			return remote
+		end
+		local created = Instance.new("RemoteEvent")
+		created.Name = name
+		created.Parent = folder
+		return created
+	end
+	actionRemote = ensure(SummoningRemotes.ACTION)
+	syncRemote = ensure(SummoningRemotes.SYNC)
+	resultRemote = ensure(SummoningRemotes.RESULT)
+end
+
+local function getGrantSummons(): BindableFunction?
+	if grantSummonsFunction then
+		return grantSummonsFunction
+	end
+	local bridge = ServerStorage:WaitForChild("HeroLineupBridge", 5)
+	local grant = bridge and bridge:WaitForChild("GrantSummons", 5)
+	if grant and grant:IsA("BindableFunction") then
+		grantSummonsFunction = grant
+		return grant
+	end
+	warn("[SummoningService] HeroLineupBridge.GrantSummons missing; summons are unavailable")
+	return nil
+end
+
+local function buildSnapshot(state: Summoning): SummoningRemotes.Snapshot
+	return {
+		edicts = state.edicts,
+		pity = state.pity,
+		pityThreshold = SummoningConfig.PITY_THRESHOLD,
+		totalPulls = state.totalPulls,
+		nextEdictIn = SummoningConfig.secondsUntilNext(state, os.time()),
+	}
+end
+
+local function sync(player: Player, notice: SummoningRemotes.Notice?)
+	local state = states[player]
+	if not state then
+		return
+	end
+	SummoningConfig.accrue(state, os.time())
+	syncRemote:FireClient(player, buildSnapshot(state), notice)
+end
+
+local function reply(player: Player, ok: boolean, text: string)
+	sync(player, { ok = ok, text = text })
+end
+
+local function summon(player: Player, state: Summoning, count: unknown)
+	if not SummoningConfig.isValidCount(count) or busy[player] then
+		return
+	end
+	local pullCount = count :: number
+	SummoningConfig.accrue(state, os.time())
+	local cost = SummoningConfig.getCost(pullCount)
+	if state.edicts < cost then
+		reply(player, false, `Summoning {pullCount}x needs {cost} Recruitment Edicts (you have {state.edicts}).`)
+		return
+	end
+	local grant = getGrantSummons()
+	if not grant then
+		reply(player, false, "The Summoning Hall is closed right now. Try again shortly.")
+		return
+	end
+
+	busy[player] = true
+	local rolls, nextPity = SummoningConfig.rollBatch(function(): number
+		return rng:NextNumber()
+	end, state.pity, pullCount)
+	local requests = {}
+	for _, roll in rolls do
+		table.insert(requests, { heroId = roll.heroId, shards = SummoningConfig.getDuplicateShards(roll.rarity) })
+	end
+	local ok, grants = pcall(function(): any
+		return grant:Invoke(player, requests)
+	end)
+	busy[player] = nil
+
+	-- The player may have left while the grant ran; their saved Edicts and pity stay untouched.
+	if states[player] ~= state then
+		return
+	end
+	if not ok or typeof(grants) ~= "table" or #grants ~= #rolls then
+		reply(player, false, "The Edict went unanswered. No Edicts were spent.")
+		return
+	end
+
+	state.edicts -= cost
+	state.pity = nextPity
+	state.totalPulls = math.min(state.totalPulls + pullCount, SummoningConfig.MAX_TOTAL_PULLS)
+
+	local pulls: { Pull } = {}
+	local best = rolls[1]
+	for index, roll in rolls do
+		local granted = grants[index]
+		table.insert(pulls, {
+			heroId = roll.heroId,
+			rarity = roll.rarity,
+			isNew = granted.isNew == true,
+			pity = roll.pity,
+			shardsGained = granted.shardsGained,
+			shardsOwned = granted.shardsOwned,
+			stars = granted.stars,
+		})
+		if HeroRoster.Rarities[roll.rarity].order > HeroRoster.Rarities[best.rarity].order then
+			best = roll
+		end
+	end
+	resultRemote:FireClient(player, { count = pullCount, pulls = pulls })
+	local bestHero = HeroRoster.getHero(best.heroId)
+	reply(player, true, `{pullCount}x summon complete. Finest: {if bestHero then bestHero.name else best.heroId}.`)
+end
+
+local handlers: { [string]: (Player, Summoning, ...any) -> () } = {
+	[Actions.Summon] = summon,
+	[Actions.Sync] = function(player: Player)
+		sync(player)
+	end,
+}
+
+local function onAction(player: Player, action: unknown, ...: unknown)
+	local state = states[player]
+	if not state or typeof(action) ~= "string" then
+		return
+	end
+	local handler = handlers[action]
+	if not handler then
+		return
+	end
+	local now = os.clock()
+	if now - (lastAction[player] or 0) < ACTION_COOLDOWN then
+		return
+	end
+	lastAction[player] = now
+	handler(player, state, ...)
+end
+
+local function onGrantEdicts(player: Player, amount: unknown)
+	local state = states[player]
+	if not state or typeof(amount) ~= "number" or amount ~= math.floor(amount) then
+		return
+	end
+	if amount <= 0 or amount > MAX_EDICT_GRANT then
+		return
+	end
+	state.edicts = math.min(state.edicts + amount, SummoningConfig.MAX_EDICTS)
+	reply(player, true, `+{amount} Recruitment Edict{if amount == 1 then "" else "s"}.`)
+end
+
+local function createBridge()
+	local bridge = ServerStorage:FindFirstChild("SummoningBridge")
+	if not bridge then
+		bridge = Instance.new("Folder")
+		bridge.Name = "SummoningBridge"
+		bridge.Parent = ServerStorage
+	end
+	assert(bridge, "SummoningBridge folder missing")
+	local event = bridge:FindFirstChild("GrantEdicts") :: BindableEvent?
+	if not event then
+		local created = Instance.new("BindableEvent")
+		created.Name = "GrantEdicts"
+		created.Parent = bridge
+		event = created
+	end
+	(event :: BindableEvent).Event:Connect(onGrantEdicts)
+end
+
+local function writeProfile(player: Player, profile: PlayerData.Profile)
+	local state = states[player]
+	if not state then
+		return
+	end
+	SummoningConfig.accrue(state, os.time())
+	profile.summoning = table.clone(state)
+end
+
+local function onPlayerAdded(player: Player)
+	if states[player] then
+		return
+	end
+	local profile = PlayerData.waitForProfile(player)
+	if not profile or player.Parent == nil then
+		return
+	end
+	local state = table.clone(profile.summoning)
+	SummoningConfig.accrue(state, os.time())
+	states[player] = state
+	sync(player)
+end
+
+local function onPlayerRemoving(player: Player)
+	PlayerData.releaseSection(player, SECTION_NAME)
+	states[player] = nil
+	busy[player] = nil
+	lastAction[player] = nil
+end
+
+createRemotes()
+createBridge()
+PlayerData.registerSection(SECTION_NAME, writeProfile)
+actionRemote.OnServerEvent:Connect(onAction)
+Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(onPlayerRemoving)
+for _, player in Players:GetPlayers() do
+	task.spawn(onPlayerAdded, player)
+end

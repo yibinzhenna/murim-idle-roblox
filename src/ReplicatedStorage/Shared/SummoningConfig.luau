@@ -1,0 +1,208 @@
+--!strict
+
+-- Summoning Hall tuning and pure roll math, shared by SummoningService (authoritative) and
+-- SummoningHallUI (display only). Hero pool and rarities come from ReplicatedStorage.HeroRoster.
+--
+-- Currency: Recruitment Edicts (令). New profiles start with STARTER_EDICTS; one Edict accrues every
+-- EDICT_INTERVAL seconds (online or offline) until the stack reaches ACCRUAL_CAP.
+-- Pity: every summon below PITY_MIN_RARITY advances the counter; at PITY_THRESHOLD the summon is
+-- guaranteed PITY_MIN_RARITY or higher, and any such hero resets it. A 10x summon also guarantees
+-- at least one MULTI_FLOOR_RARITY or higher hero.
+
+local HeroRoster = require(script.Parent.Parent.HeroRoster)
+
+export type Summoning = {
+	edicts: number,
+	pity: number,
+	totalPulls: number,
+	accrualAt: number,
+}
+
+export type Roll = {
+	heroId: string,
+	rarity: string,
+	pity: boolean,
+}
+
+local SummoningConfig = {
+	SINGLE_COUNT = 1,
+	MULTI_COUNT = 10,
+	EDICT_COST = 1,
+	STARTER_EDICTS = 20,
+	EDICT_INTERVAL = 600,
+	ACCRUAL_CAP = 10,
+	MAX_EDICTS = 1e6,
+	MAX_TOTAL_PULLS = 1e9,
+	PITY_THRESHOLD = 30,
+	PITY_MIN_RARITY = "Legendary",
+	MULTI_FLOOR_RARITY = "Epic",
+}
+
+-- Percent chance per summon, keyed by HeroRoster rarity id. Must sum to 100.
+SummoningConfig.Rates = {
+	Rare = 70,
+	Epic = 22,
+	Legendary = 6.5,
+	Mythic = 1.5,
+} :: { [string]: number }
+
+-- Shards granted when a summoned hero is already owned; they feed Star Up and Unlock.
+SummoningConfig.DuplicateShards = {
+	Rare = 5,
+	Epic = 8,
+	Legendary = 12,
+	Mythic = 20,
+} :: { [string]: number }
+
+local heroesByRarity: { [string]: { string } } = {}
+for _, hero in HeroRoster.Heroes do
+	local list = heroesByRarity[hero.rarity]
+	if not list then
+		list = {}
+		heroesByRarity[hero.rarity] = list
+	end
+	table.insert(list, hero.id)
+end
+
+local function rarityOrder(rarityId: string): number
+	local rarity = HeroRoster.Rarities[rarityId]
+	return if rarity then rarity.order else 0
+end
+
+function SummoningConfig.isPityRarity(rarityId: string): boolean
+	return rarityOrder(rarityId) >= rarityOrder(SummoningConfig.PITY_MIN_RARITY)
+end
+
+function SummoningConfig.isValidCount(count: unknown): boolean
+	return count == SummoningConfig.SINGLE_COUNT or count == SummoningConfig.MULTI_COUNT
+end
+
+function SummoningConfig.getCost(count: number): number
+	return count * SummoningConfig.EDICT_COST
+end
+
+function SummoningConfig.getDuplicateShards(rarityId: string): number
+	return SummoningConfig.DuplicateShards[rarityId] or 0
+end
+
+function SummoningConfig.createDefault(): Summoning
+	return {
+		edicts = SummoningConfig.STARTER_EDICTS,
+		pity = 0,
+		totalPulls = 0,
+		accrualAt = 0,
+	}
+end
+
+local function readInteger(value: unknown, fallback: number, minValue: number, maxValue: number): number
+	if typeof(value) ~= "number" or value ~= value or value == math.huge or value == -math.huge then
+		return fallback
+	end
+	return math.floor(math.clamp(value, minValue, maxValue))
+end
+
+-- Profile key `summoning`: missing or invalid fields fall back to defaults.
+function SummoningConfig.sanitize(raw: unknown, now: number): Summoning
+	local summoning = SummoningConfig.createDefault()
+	if typeof(raw) ~= "table" then
+		return summoning
+	end
+	local data = raw :: any
+	summoning.edicts = readInteger(data.edicts, summoning.edicts, 0, SummoningConfig.MAX_EDICTS)
+	summoning.pity = readInteger(data.pity, 0, 0, SummoningConfig.PITY_THRESHOLD - 1)
+	summoning.totalPulls = readInteger(data.totalPulls, 0, 0, SummoningConfig.MAX_TOTAL_PULLS)
+	summoning.accrualAt = readInteger(data.accrualAt, 0, 0, now)
+	return summoning
+end
+
+-- Adds Edicts earned since `accrualAt`. Time spent at or above the cap is not banked.
+function SummoningConfig.accrue(summoning: Summoning, now: number)
+	if summoning.accrualAt <= 0 or summoning.accrualAt > now then
+		summoning.accrualAt = now
+		return
+	end
+	if summoning.edicts >= SummoningConfig.ACCRUAL_CAP then
+		summoning.accrualAt = now
+		return
+	end
+	local ticks = math.floor((now - summoning.accrualAt) / SummoningConfig.EDICT_INTERVAL)
+	if ticks <= 0 then
+		return
+	end
+	summoning.edicts += math.min(ticks, SummoningConfig.ACCRUAL_CAP - summoning.edicts)
+	summoning.accrualAt = if summoning.edicts >= SummoningConfig.ACCRUAL_CAP
+		then now
+		else summoning.accrualAt + ticks * SummoningConfig.EDICT_INTERVAL
+end
+
+-- Seconds until the next Edict, or nil while accrual is paused at the cap.
+function SummoningConfig.secondsUntilNext(summoning: Summoning, now: number): number?
+	if summoning.edicts >= SummoningConfig.ACCRUAL_CAP then
+		return nil
+	end
+	local elapsed = math.max(0, now - summoning.accrualAt)
+	return math.max(0, SummoningConfig.EDICT_INTERVAL - elapsed % SummoningConfig.EDICT_INTERVAL)
+end
+
+-- Picks a rarity whose order is at least `minOrder`, using Rates renormalized over that subset.
+local function rollRarity(random: () -> number, minOrder: number): string
+	local total = 0
+	for _, rarityId in HeroRoster.RarityOrder do
+		if rarityOrder(rarityId) >= minOrder and heroesByRarity[rarityId] then
+			total += SummoningConfig.Rates[rarityId] or 0
+		end
+	end
+	local roll = random() * total
+	local chosen = HeroRoster.RarityOrder[1]
+	for _, rarityId in HeroRoster.RarityOrder do
+		if rarityOrder(rarityId) >= minOrder and heroesByRarity[rarityId] then
+			local rate = SummoningConfig.Rates[rarityId] or 0
+			if rate > 0 then
+				chosen = rarityId
+				roll -= rate
+				if roll < 0 then
+					break
+				end
+			end
+		end
+	end
+	return chosen
+end
+
+local function pickHero(random: () -> number, rarityId: string): string
+	local pool = heroesByRarity[rarityId]
+	local index = math.clamp(math.floor(random() * #pool) + 1, 1, #pool)
+	return pool[index]
+end
+
+-- Rolls `count` summons from `pity`. `random` returns a number in [0, 1).
+-- Returns the rolls in order and the pity counter afterwards.
+function SummoningConfig.rollBatch(random: () -> number, pity: number, count: number): ({ Roll }, number)
+	local rolls: { Roll } = {}
+	local pityOrder = rarityOrder(SummoningConfig.PITY_MIN_RARITY)
+	local floorOrder = rarityOrder(SummoningConfig.MULTI_FLOOR_RARITY)
+	local hasFloor = false
+	for index = 1, count do
+		local minOrder = 0
+		local forcedByPity = pity + 1 >= SummoningConfig.PITY_THRESHOLD
+		if forcedByPity then
+			minOrder = pityOrder
+		elseif count >= SummoningConfig.MULTI_COUNT and index == count and not hasFloor then
+			minOrder = floorOrder
+		end
+		local rarityId = rollRarity(random, minOrder)
+		local order = rarityOrder(rarityId)
+		if order >= floorOrder then
+			hasFloor = true
+		end
+		if order >= pityOrder then
+			pity = 0
+		else
+			pity += 1
+		end
+		table.insert(rolls, { heroId = pickHero(random, rarityId), rarity = rarityId, pity = forcedByPity })
+	end
+	return rolls, pity
+end
+
+return SummoningConfig

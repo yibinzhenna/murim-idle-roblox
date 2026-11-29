@@ -6,7 +6,8 @@
 --
 -- Coin costs draw first from the Archive Coin reserve, then from story Coins through
 -- ServerStorage.StoryEconomyBridge.SpendCoins. Hero state is saved as the optional profile key `heroes`
--- (see Lineup/LineupSaveData). Companions owned through summons join the roster automatically.
+-- (see Lineup/LineupSaveData). Summoned heroes arrive through ServerStorage.HeroLineupBridge.GrantSummons
+-- (see createBridge).
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -43,11 +44,11 @@ local TEAM_SIZE = HeroRoster.TEAM_SIZE
 local TEAM_COUNT = HeroRoster.TEAM_COUNT
 local ACTION_COOLDOWN = 0.12
 local SAVE_SECTION = "heroes"
-local SUMMON_CHECK_SECONDS = 10
+local MAX_GRANTS_PER_CALL = 10
+local MAX_SHARDS_PER_GRANT = 1000
 
 local states: { [Player]: PlayerState } = {}
 local lastAction: { [Player]: number } = {}
-local profiles: { [Player]: PlayerData.Profile } = {}
 local actionRemote: RemoteEvent
 local syncRemote: RemoteEvent
 local spendCoinsFunction: BindableFunction? = nil
@@ -73,6 +74,74 @@ local function createRemotes()
 	end
 	actionRemote = ensure(HeroLineupRemotes.ACTION)
 	syncRemote = ensure(HeroLineupRemotes.SYNC)
+end
+
+export type SummonGrant = { heroId: string, isNew: boolean, shardsGained: number, shardsOwned: number, stars: number }
+
+local sync: (Player, HeroLineupRemotes.Notice?) -> ()
+
+-- Server-only: GrantSummons:Invoke(player, { { heroId: string, shards: number } }) -> { SummonGrant }?
+-- Unowned heroes join the roster; owned heroes gain `shards`. All-or-nothing: nil if anything is invalid.
+local function onGrantSummons(player: Player, requests: unknown): { SummonGrant }?
+	local state = states[player]
+	if not state or typeof(requests) ~= "table" then
+		return nil
+	end
+	local list = requests :: { any }
+	if #list == 0 or #list > MAX_GRANTS_PER_CALL then
+		return nil
+	end
+	for _, request in list do
+		if typeof(request) ~= "table" or not HeroRoster.isHero(request.heroId) then
+			return nil
+		end
+		local shards = request.shards
+		if
+			typeof(shards) ~= "number"
+			or shards ~= math.floor(shards)
+			or shards < 0
+			or shards > MAX_SHARDS_PER_GRANT
+		then
+			return nil
+		end
+	end
+	local grants: { SummonGrant } = {}
+	for _, request in list do
+		local heroId = request.heroId :: string
+		local isNew = state.heroes[heroId] == nil
+		if isNew then
+			state.heroes[heroId] = { level = 1, stars = 1, gear = HeroRoster.createGear(), ascension = 0 }
+		else
+			state.shards[heroId] = (state.shards[heroId] or 0) + request.shards
+		end
+		table.insert(grants, {
+			heroId = heroId,
+			isNew = isNew,
+			shardsGained = if isNew then 0 else request.shards,
+			shardsOwned = state.shards[heroId] or 0,
+			stars = state.heroes[heroId].stars,
+		})
+	end
+	sync(player)
+	return grants
+end
+
+local function createBridge()
+	local bridge = ServerStorage:FindFirstChild("HeroLineupBridge")
+	if not bridge then
+		bridge = Instance.new("Folder")
+		bridge.Name = "HeroLineupBridge"
+		bridge.Parent = ServerStorage
+	end
+	assert(bridge, "HeroLineupBridge folder missing")
+	local grant = bridge:FindFirstChild("GrantSummons") :: BindableFunction?
+	if not grant then
+		local created = Instance.new("BindableFunction")
+		created.Name = "GrantSummons"
+		created.Parent = bridge
+		grant = created
+	end
+	(grant :: BindableFunction).OnInvoke = onGrantSummons
 end
 
 local function getSpendCoins(): BindableFunction?
@@ -270,7 +339,7 @@ local function publishTeam(player: Player, state: PlayerState)
 	player:SetAttribute(Attributes.BattleLineup, if #squad > 0 then HttpService:JSONEncode(squad) else nil)
 end
 
-local function sync(player: Player, notice: HeroLineupRemotes.Notice?)
+sync = function(player: Player, notice: HeroLineupRemotes.Notice?)
 	local state = states[player]
 	if not state then
 		return
@@ -600,34 +669,6 @@ local function claimArchive(player: Player, state: PlayerState)
 	reply(player, false, "No Archive reward ready. Collect more heroes.")
 end
 
--- Summoned companions (profile.characters) that also appear in HeroRoster join the roster at Lv 1.
--- CultivationService copies live summons into the profile on each autosave, so new pulls arrive
--- within about a minute. Returns the names that joined.
-local function grantSummoned(player: Player, state: PlayerState): { string }
-	local profile = profiles[player]
-	local joined: { string } = {}
-	if not profile then
-		return joined
-	end
-	for heroId, count in profile.characters do
-		if count > 0 and HeroRoster.isHero(heroId) and not state.heroes[heroId] then
-			state.heroes[heroId] = { level = 1, stars = 1, gear = HeroRoster.createGear(), ascension = 0 }
-			table.insert(joined, heroName(heroId))
-		end
-	end
-	table.sort(joined)
-	return joined
-end
-
-local function syncWithSummons(player: Player, state: PlayerState)
-	local joined = grantSummoned(player, state)
-	if #joined > 0 then
-		reply(player, true, `{table.concat(joined, ", ")} answered your summons and joined the roster.`)
-	else
-		sync(player)
-	end
-end
-
 local handlers: { [string]: (Player, PlayerState, ...any) -> () } = {
 	[Actions.SetActiveTeam] = setActiveTeam,
 	[Actions.Deploy] = deploy,
@@ -641,7 +682,9 @@ local handlers: { [string]: (Player, PlayerState, ...any) -> () } = {
 	[Actions.Unlock] = unlock,
 	[Actions.Recruit] = recruit,
 	[Actions.ClaimArchive] = claimArchive,
-	[Actions.Sync] = syncWithSummons,
+	[Actions.Sync] = function(player: Player)
+		sync(player)
+	end,
 }
 
 local function onAction(player: Player, action: unknown, ...: unknown)
@@ -661,21 +704,8 @@ local function onAction(player: Player, action: unknown, ...: unknown)
 	handler(player, state, ...)
 end
 
-local function summonLoop(player: Player, state: PlayerState)
-	while states[player] == state do
-		task.wait(SUMMON_CHECK_SECONDS)
-		if states[player] ~= state then
-			break
-		end
-		local joined = grantSummoned(player, state)
-		if #joined > 0 then
-			reply(player, true, `{table.concat(joined, ", ")} answered your summons and joined the roster.`)
-		end
-	end
-end
-
 local function onPlayerAdded(player: Player)
-	if states[player] or profiles[player] then
+	if states[player] then
 		return
 	end
 	local profile = PlayerData.waitForProfile(player)
@@ -686,17 +716,13 @@ local function onPlayerAdded(player: Player)
 	if profile.heroes then
 		applySave(state, profile.heroes)
 	end
-	profiles[player] = profile
 	states[player] = state
-	grantSummoned(player, state)
 	sync(player)
-	task.spawn(summonLoop, player, state)
 end
 
 local function onPlayerRemoving(player: Player)
 	PlayerData.releaseSection(player, SAVE_SECTION)
 	states[player] = nil
-	profiles[player] = nil
 	lastAction[player] = nil
 end
 
@@ -707,6 +733,7 @@ PlayerData.registerSection(SAVE_SECTION, function(player: Player, profile: Playe
 	end
 end)
 createRemotes()
+createBridge()
 actionRemote.OnServerEvent:Connect(onAction)
 Players.PlayerAdded:Connect(onPlayerAdded)
 Players.PlayerRemoving:Connect(onPlayerRemoving)
