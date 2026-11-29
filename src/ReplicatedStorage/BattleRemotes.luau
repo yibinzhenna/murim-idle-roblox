@@ -22,6 +22,9 @@ local BattleRemotes = {
 	RequestSync = "RequestSync",
 }
 
+-- Battle speeds the client may request; the server rejects anything else. The speed button cycles in order.
+BattleRemotes.SPEEDS = { 1, 2, 3 }
+
 BattleRemotes.RemoteNames = {
 	BattleRemotes.BattleStart,
 	BattleRemotes.BattleRound,
@@ -68,10 +71,20 @@ export type RoundPayload = {
 	round: number,
 }
 
+-- Presentation hints for CombatVFX; the authoritative numbers stay in `action`.
+export type ActionFx = {
+	faction: string,
+	heroId: string,
+	weapon: BattleConfig.Weapon,
+	crit: boolean,
+	ultimate: boolean,
+}
+
 export type ActionPayload = {
 	id: number,
 	round: number,
 	action: BattleConfig.Action,
+	fx: ActionFx?,
 }
 
 export type EndPayload = {
