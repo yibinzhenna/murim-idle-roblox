@@ -8,6 +8,7 @@ local Realms = require(ReplicatedStorage.Shared.Realms)
 local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
 local Summons = require(ReplicatedStorage.Shared.Summons)
 
+local AlchemyService = require(script.Parent.Alchemy.AlchemyService)
 local PlayerData = require(script.Parent.Persistence.PlayerData)
 local SectService = require(script.Parent.Sect.SectService)
 
@@ -384,8 +385,9 @@ local function tickLoop()
 				qiGain += currentRealm.meditateQiBonus * deltaTime
 			end
 
-			qiGain *= state.qiMultiplier
+			qiGain *= state.qiMultiplier * AlchemyService.getQiMultiplier(player, state)
 			qiGain += SectService.getQiPerSecond(player, state) * deltaTime
+			qiGain += AlchemyService.claimQiGrant(player)
 
 			state.qi += qiGain
 			state.totalQiEarned += qiGain
