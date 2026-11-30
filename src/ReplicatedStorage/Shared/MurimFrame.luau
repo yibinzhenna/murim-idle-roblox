@@ -573,10 +573,11 @@ local function ensureDockBoard(playerGui: Instance)
 	dockBoard = board
 end
 
--- Creates the plaque for one dock slot inside `screenGui`: a hanzi seal over a short caption. Returns the
--- button; the caller only connects `Activated`.
+-- Creates the plaque for one dock slot: a hanzi seal over a short caption. Returns the button; the caller
+-- only connects `Activated`. Every plaque lives in the dock's own ScreenGui, below all feature panels, so an
+-- open panel always covers the dock instead of a plaque stealing its clicks.
 function MurimFrame.dockButton(
-	screenGui: ScreenGui,
+	_screenGui: ScreenGui,
 	playerGui: Instance,
 	slotName: string,
 	hanzi: string,
@@ -594,7 +595,7 @@ function MurimFrame.dockButton(
 		BackgroundColor3 = Colors.LacquerLight,
 		Text = "",
 		ZIndex = 2,
-	}, screenGui)
+	}, if dockBoard then dockBoard.Parent else nil)
 	make("UIScale", {}, button)
 	MurimFrame.button(button, { color = Colors.LacquerHover })
 	for _, child in button:GetChildren() do
