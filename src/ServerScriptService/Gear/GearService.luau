@@ -18,6 +18,7 @@ local GearConfig = require(ReplicatedStorage.GearConfig)
 local GearRemotes = require(ReplicatedStorage.GearRemotes)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
 
+local BountyProgress = require(script.Parent.Parent.Bounties.BountyProgress)
 local PlayerData = require(script.Parent.Parent.Persistence.PlayerData)
 
 type Armory = GearConfig.Armory
@@ -96,6 +97,17 @@ function GearService.grantArenaRewards(player: Player, mode: string, stage: numb
 	sync(player)
 end
 
+-- Server-only flat Spirit Iron grant (e.g. Daily Bounties). Returns false when the armory is not loaded.
+function GearService.grantSpiritIron(player: Player, amount: number): boolean
+	local armory = states[player]
+	if not armory or amount ~= amount or amount <= 0 then
+		return false
+	end
+	armory.spiritIron = math.min(armory.spiritIron + math.floor(amount), GearConfig.MAX_SPIRIT_IRON)
+	sync(player)
+	return true
+end
+
 local function heroName(heroId: string): string
 	local def = HeroRoster.getHero(heroId)
 	return if def then def.name else heroId
@@ -136,6 +148,7 @@ local function forge(player: Player, armory: Armory, itemId: unknown)
 	end
 	armory.spiritIron -= item.forgeCost
 	armory.inventory[item.id] = owned + 1
+	BountyProgress.record(player, "forge")
 	reply(player, true, `Forged {item.name}.`)
 end
 
@@ -199,6 +212,7 @@ local function upgrade(player: Player, armory: Armory, heroId: unknown, slotId: 
 	end
 	armory.spiritIron -= cost
 	slot.refine += 1
+	BountyProgress.record(player, "forge")
 	onEquipmentChanged(player)
 	reply(player, true, `{heroName(heroId)}'s {item.name} refined to +{slot.refine}.`)
 end

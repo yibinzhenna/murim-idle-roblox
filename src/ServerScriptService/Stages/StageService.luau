@@ -20,6 +20,7 @@ local EconomyConfig = require(ReplicatedStorage.EconomyConfig)
 local StageConfig = require(ReplicatedStorage.StageConfig)
 local StageRemotes = require(ReplicatedStorage.StageRemotes)
 
+local BountyProgress = require(script.Parent.Parent.Bounties.BountyProgress)
 local GearService = require(script.Parent.Parent.Gear.GearService)
 local PlayerData = require(script.Parent.Parent.Persistence.PlayerData)
 
@@ -178,6 +179,7 @@ local function collect(player: Player, save: SaveData)
 		GearService.grantArenaRewards(player, "idle", stage, false)
 	end
 	collecting[player] = nil
+	BountyProgress.record(player, "spoils")
 
 	sync(player, { ok = true, text = "Spoils collected." }, {
 		stage = stage,

@@ -6,6 +6,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local AlchemyConfig = require(ReplicatedStorage.Shared.AlchemyConfig)
+local BountyConfig = require(ReplicatedStorage.BountyConfig)
 local Characters = require(ReplicatedStorage.Shared.Characters)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Gear = require(ReplicatedStorage.Shared.Gear)
@@ -48,6 +49,7 @@ export type Profile = {
 	heroGear: GearConfig.Armory,
 	stages: StageConfig.SaveData,
 	storyline: StorylineConfig.Progress,
+	bounties: BountyConfig.SaveData,
 }
 
 local ProfileSchema = {
@@ -83,6 +85,7 @@ function ProfileSchema.createDefault(): Profile
 		heroGear = GearConfig.createDefault(),
 		stages = StageConfig.createDefault(),
 		storyline = StorylineConfig.createDefault(),
+		bounties = BountyConfig.createDefault(),
 	}
 end
 
@@ -212,6 +215,8 @@ function ProfileSchema.migrate(raw: unknown): (Profile, boolean)
 		stages = StageConfig.sanitize(data.stages),
 		-- Optional key added without a version bump; missing data starts Act I from stage 1.
 		storyline = StorylineConfig.sanitize(data.storyline),
+		-- Optional Daily Bounties key added without a version bump; missing data starts a fresh board.
+		bounties = BountyConfig.sanitize(data.bounties),
 	}
 	-- Optional key added without a version bump; missing or invalid data falls back to an empty sect.
 	profile.sect = SectConfig.sanitize(data.sect, profile.characters, profile.realm)

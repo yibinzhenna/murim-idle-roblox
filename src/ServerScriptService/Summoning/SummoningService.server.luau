@@ -14,6 +14,7 @@ local HeroRoster = require(ReplicatedStorage.HeroRoster)
 local SummoningConfig = require(ReplicatedStorage.Shared.SummoningConfig)
 local SummoningRemotes = require(ReplicatedStorage.Shared.SummoningRemotes)
 
+local BountyProgress = require(script.Parent.Parent.Bounties.BountyProgress)
 local PlayerData = require(script.Parent.Parent.Persistence.PlayerData)
 
 type Summoning = SummoningConfig.Summoning
@@ -156,6 +157,7 @@ local function summon(player: Player, state: Summoning, count: unknown)
 		end
 	end
 	resultRemote:FireClient(player, { count = pullCount, pulls = pulls })
+	BountyProgress.record(player, "summon", pullCount)
 	local bestHero = HeroRoster.getHero(best.heroId)
 	reply(player, true, `{pullCount}x summon complete. Finest: {if bestHero then bestHero.name else best.heroId}.`)
 end
