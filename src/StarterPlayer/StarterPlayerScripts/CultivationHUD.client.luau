@@ -63,7 +63,7 @@ local function createHUD(): ScreenGui
 	realmLabel.BackgroundTransparency = 1
 	realmLabel.Text = "Qi Condensation I"
 	realmLabel.TextColor3 = UITheme.Colors.Gold
-	realmLabel.Font = UITheme.Fonts.Title
+	realmLabel.FontFace = UITheme.Faces.Title
 	realmLabel.TextSize = UITheme.Sizes.TitleText
 	realmLabel.TextXAlignment = Enum.TextXAlignment.Left
 	realmLabel.Parent = mainFrame
@@ -75,7 +75,7 @@ local function createHUD(): ScreenGui
 	qiLabel.BackgroundTransparency = 1
 	qiLabel.Text = "Qi: 0"
 	qiLabel.TextColor3 = UITheme.Colors.Text
-	qiLabel.Font = UITheme.Fonts.Body
+	qiLabel.FontFace = UITheme.Faces.Body
 	qiLabel.TextSize = UITheme.Sizes.BodyText
 	qiLabel.TextXAlignment = Enum.TextXAlignment.Left
 	qiLabel.Parent = mainFrame
@@ -87,7 +87,7 @@ local function createHUD(): ScreenGui
 	qiRateLabel.BackgroundTransparency = 1
 	qiRateLabel.Text = "+1 Qi/sec"
 	qiRateLabel.TextColor3 = UITheme.Colors.Jade
-	qiRateLabel.Font = UITheme.Fonts.Body
+	qiRateLabel.FontFace = UITheme.Faces.Body
 	qiRateLabel.TextSize = UITheme.Sizes.SmallText
 	qiRateLabel.TextXAlignment = Enum.TextXAlignment.Left
 	qiRateLabel.Parent = mainFrame
@@ -99,7 +99,7 @@ local function createHUD(): ScreenGui
 	spiritStonesLabel.BackgroundTransparency = 1
 	spiritStonesLabel.Text = "Spirit Stones: 100"
 	spiritStonesLabel.TextColor3 = UITheme.Colors.Text
-	spiritStonesLabel.Font = UITheme.Fonts.Body
+	spiritStonesLabel.FontFace = UITheme.Faces.Body
 	spiritStonesLabel.TextSize = UITheme.Sizes.SmallText
 	spiritStonesLabel.TextXAlignment = Enum.TextXAlignment.Left
 	spiritStonesLabel.Parent = mainFrame
@@ -111,7 +111,7 @@ local function createHUD(): ScreenGui
 	companionsLabel.BackgroundTransparency = 1
 	companionsLabel.Text = ""
 	companionsLabel.TextColor3 = UITheme.Colors.GoldMuted
-	companionsLabel.Font = UITheme.Fonts.Body
+	companionsLabel.FontFace = UITheme.Faces.Body
 	companionsLabel.TextSize = UITheme.Sizes.SmallText
 	companionsLabel.TextXAlignment = Enum.TextXAlignment.Right
 	companionsLabel.Parent = mainFrame
@@ -145,7 +145,7 @@ local function createHUD(): ScreenGui
 	progressLabel.BackgroundTransparency = 1
 	progressLabel.Text = "0 / 100"
 	progressLabel.TextColor3 = UITheme.Colors.Text
-	progressLabel.Font = UITheme.Fonts.Numbers
+	progressLabel.FontFace = UITheme.Faces.Numbers
 	progressLabel.TextSize = UITheme.Sizes.SmallText
 	progressLabel.ZIndex = 2
 	progressLabel.Parent = progressFrame
@@ -157,7 +157,7 @@ local function createHUD(): ScreenGui
 	meditateButton.BackgroundColor3 = UITheme.Colors.JadeDark
 	meditateButton.Text = "Begin Meditation"
 	meditateButton.TextColor3 = UITheme.Colors.Text
-	meditateButton.Font = UITheme.Fonts.Body
+	meditateButton.FontFace = UITheme.Faces.Body
 	meditateButton.TextSize = UITheme.Sizes.BodyText
 	meditateButton.BorderSizePixel = 0
 	meditateButton.Parent = mainFrame
@@ -173,7 +173,7 @@ local function createHUD(): ScreenGui
 	breakthroughButton.BackgroundColor3 = UITheme.Colors.InkLight
 	breakthroughButton.Text = "Breakthrough (Locked)"
 	breakthroughButton.TextColor3 = UITheme.Colors.TextDim
-	breakthroughButton.Font = UITheme.Fonts.Body
+	breakthroughButton.FontFace = UITheme.Faces.Body
 	breakthroughButton.TextSize = UITheme.Sizes.BodyText
 	breakthroughButton.BorderSizePixel = 0
 	breakthroughButton.Parent = mainFrame
@@ -189,7 +189,7 @@ local function createHUD(): ScreenGui
 	summonButton.BackgroundColor3 = UITheme.Colors.Gold
 	summonButton.Text = "Summon Manuals"
 	summonButton.TextColor3 = UITheme.Colors.Ink
-	summonButton.Font = UITheme.Fonts.Body
+	summonButton.FontFace = UITheme.Faces.Body
 	summonButton.TextSize = UITheme.Sizes.BodyText
 	summonButton.BorderSizePixel = 0
 	summonButton.Parent = mainFrame

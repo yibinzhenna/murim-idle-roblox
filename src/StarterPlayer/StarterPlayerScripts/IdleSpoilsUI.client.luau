@@ -51,9 +51,9 @@ local C = {
 	Muted = UITheme.Colors.ParchmentDim,
 }
 
-local TITLE_FONT = UITheme.Fonts.Title
-local BOLD_FONT = UITheme.Fonts.Button
-local BODY_FONT = UITheme.Fonts.Body
+local TITLE_FONT = UITheme.Faces.Title
+local BOLD_FONT = UITheme.Faces.Button
+local BODY_FONT = UITheme.Faces.Body
 
 local function make(className: string, props: { [string]: any }, parent: Instance?): any
 	local instance = Instance.new(className :: any)
@@ -92,7 +92,7 @@ local function label(
 	position: UDim2,
 	textSize: number,
 	color: Color3,
-	font: Enum.Font?,
+	font: Font?,
 	z: number?
 ): TextLabel
 	return make("TextLabel", {
@@ -102,7 +102,7 @@ local function label(
 		BackgroundTransparency = 1,
 		TextSize = textSize,
 		TextColor3 = color,
-		Font = font or BOLD_FONT,
+		FontFace = font or BOLD_FONT,
 		ZIndex = z or 1,
 	}, parent)
 end
@@ -120,7 +120,7 @@ local function lacquerButton(parent: Instance, text: string, size: UDim2, positi
 		Text = text,
 		TextColor3 = C.GoldPale,
 		TextSize = 17,
-		Font = TITLE_FONT,
+		FontFace = TITLE_FONT,
 		AutoButtonColor = true,
 		ZIndex = z,
 	}, parent)
@@ -227,7 +227,7 @@ local closeButton: TextButton = make("TextButton", {
 	Text = UITheme.Glyphs.Close,
 	TextColor3 = C.Cream,
 	TextSize = 16,
-	Font = BOLD_FONT,
+	FontFace = BOLD_FONT,
 	ZIndex = 27,
 }, panel)
 round(closeButton)

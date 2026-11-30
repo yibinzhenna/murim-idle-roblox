@@ -32,8 +32,8 @@ export type StrikeInfo = {
 
 local P = CombatVFXConfig.Palette
 local T = CombatVFXConfig.Timing
-local TITLE_FONT = UITheme.Fonts.Title
-local BOLD_FONT = UITheme.Fonts.Button
+local TITLE_FONT = UITheme.Faces.Title
+local BOLD_FONT = UITheme.Faces.Button
 
 local CombatVFX = {}
 
@@ -271,7 +271,7 @@ local function number(hit: HitInfo)
 		TextColor3 = if hit.crit then crit.color else P.Cream,
 		TextStrokeColor3 = crit.stroke,
 		TextStrokeTransparency = 0.15,
-		Font = BOLD_FONT,
+		FontFace = BOLD_FONT,
 		ZIndex = 6,
 	}, holder)
 	local fades: { TextLabel } = { value }
@@ -284,7 +284,7 @@ local function number(hit: HitInfo)
 			TextColor3 = P.GoldPale,
 			TextStrokeColor3 = crit.stroke,
 			TextStrokeTransparency = 0.3,
-			Font = BOLD_FONT,
+			FontFace = BOLD_FONT,
 			ZIndex = 6,
 		}, holder)
 		table.insert(fades, tag)
@@ -329,7 +329,7 @@ local function techniqueTag(style: Style, from: UDim2)
 		Text = `{style.glyph}  {style.technique}`,
 		TextSize = 14,
 		TextColor3 = P.Lacquer,
-		Font = TITLE_FONT,
+		FontFace = TITLE_FONT,
 		ZIndex = 8,
 	}, tag)
 	track(tag, duration + 0.05)
@@ -431,7 +431,7 @@ function CombatVFX.ultimate(style: Style, skill: string)
 		Text = style.glyph,
 		TextSize = 20,
 		TextColor3 = P.CrimsonDeep,
-		Font = TITLE_FONT,
+		FontFace = TITLE_FONT,
 		ZIndex = 12,
 	}, seal)
 	local copy: Frame = make("Frame", {
@@ -449,7 +449,7 @@ function CombatVFX.ultimate(style: Style, skill: string)
 		TextSize = 11,
 		TextColor3 = P.GoldPale,
 		TextXAlignment = Enum.TextXAlignment.Left,
-		Font = BOLD_FONT,
+		FontFace = BOLD_FONT,
 		ZIndex = 12,
 	}, copy)
 	make("TextLabel", {
@@ -463,7 +463,7 @@ function CombatVFX.ultimate(style: Style, skill: string)
 		TextStrokeColor3 = callout.stroke,
 		TextStrokeTransparency = 0.4,
 		TextXAlignment = Enum.TextXAlignment.Left,
-		Font = TITLE_FONT,
+		FontFace = TITLE_FONT,
 		ZIndex = 12,
 	}, copy)
 	banner = plate

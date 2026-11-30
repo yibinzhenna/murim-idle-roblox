@@ -44,10 +44,10 @@ local C = {
 	Jade = UITheme.Colors.Jade,
 	Cream = UITheme.Colors.Text,
 }
-local SERIF = UITheme.Fonts.Serif
-local SERIF_BOLD = UITheme.Fonts.Title
-local SANS = UITheme.Fonts.Body
-local SANS_BOLD = UITheme.Fonts.Button
+local SERIF = UITheme.Faces.Serif
+local SERIF_BOLD = UITheme.Faces.Title
+local SANS = UITheme.Faces.Body
+local SANS_BOLD = UITheme.Faces.Button
 
 local PANEL_SIZE = Vector2.new(600, 640)
 local RESULT_TIMEOUT = 8
@@ -86,7 +86,7 @@ end
 local function text(parent: Instance, props: { [string]: any }): TextLabel
 	local label = new("TextLabel", {
 		BackgroundTransparency = 1,
-		Font = SANS,
+		FontFace = SANS,
 		TextSize = 14,
 		TextColor3 = C.Ink,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -200,7 +200,7 @@ corner(seal, 6)
 stroke(seal, C.Gold, 1.5)
 local sealGlyph = text(seal, {
 	Size = UDim2.fromScale(1, 1),
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 20,
 	TextColor3 = C.Cream,
 	TextXAlignment = Enum.TextXAlignment.Center,
@@ -208,7 +208,7 @@ local sealGlyph = text(seal, {
 local actTitle = text(body, {
 	Size = UDim2.fromOffset(360, 32),
 	Position = UDim2.fromOffset(92, 24),
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 26,
 })
 local progressLabel = text(body, {
@@ -221,7 +221,7 @@ local closeButton: TextButton = new("TextButton", {
 	Position = UDim2.new(1, -52, 0, 26),
 	BackgroundColor3 = C.Lacquer,
 	Text = UITheme.Glyphs.Close,
-	Font = SANS_BOLD,
+	FontFace = SANS_BOLD,
 	TextSize = 16,
 	TextColor3 = C.GoldPale,
 }, body)
@@ -251,7 +251,7 @@ for _, act in StorylineConfig.Acts do
 	local tab: TextButton = new("TextButton", {
 		Size = UDim2.new(1 / #StorylineConfig.Acts, -8, 1, 0),
 		LayoutOrder = act.number,
-		Font = SANS_BOLD,
+		FontFace = SANS_BOLD,
 		TextSize = 13,
 		TextWrapped = true,
 		Text = `Act {act.numeral} · {act.title}`,
@@ -304,7 +304,7 @@ for _, episode in StorylineConfig.Episodes do
 		Size = UDim2.new(1, -8, 0, 26),
 		Position = UDim2.fromOffset(4, 4),
 		Text = `Episode {episode.number} · {episode.title}`,
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 20,
 		TextColor3 = C.Lacquer,
 	})
@@ -312,7 +312,7 @@ for _, episode in StorylineConfig.Episodes do
 		Size = UDim2.new(1, -8, 0, 18),
 		Position = UDim2.fromOffset(4, 30),
 		Text = episode.synopsis,
-		Font = SERIF,
+		FontFace = SERIF,
 		TextSize = 17,
 		TextColor3 = C.InkSoft,
 	})
@@ -337,7 +337,7 @@ for _, episode in StorylineConfig.Episodes do
 		text(badge, {
 			Size = UDim2.fromScale(1, 1),
 			Text = tostring(StorylineConfig.stageNumberInAct(index)),
-			Font = SERIF_BOLD,
+			FontFace = SERIF_BOLD,
 			TextSize = 20,
 			TextColor3 = C.GoldPale,
 			TextXAlignment = Enum.TextXAlignment.Center,
@@ -346,7 +346,7 @@ for _, episode in StorylineConfig.Episodes do
 			Size = UDim2.new(1, -200, 0, 24),
 			Position = UDim2.fromOffset(68, 6),
 			Text = stage.name,
-			Font = SERIF_BOLD,
+			FontFace = SERIF_BOLD,
 			TextSize = 18,
 		})
 		local power = text(row, {
@@ -360,12 +360,12 @@ for _, episode in StorylineConfig.Episodes do
 			Size = UDim2.new(1, -200, 0, 16),
 			Position = UDim2.fromOffset(68, 49),
 			TextSize = 12,
-			Font = SANS_BOLD,
+			FontFace = SANS_BOLD,
 		})
 		local button: TextButton = new("TextButton", {
 			Size = UDim2.fromOffset(108, 36),
 			Position = UDim2.new(1, -120, 0.5, -18),
-			Font = SANS_BOLD,
+			FontFace = SANS_BOLD,
 			TextSize = 14,
 		}, row)
 		corner(button, 6)

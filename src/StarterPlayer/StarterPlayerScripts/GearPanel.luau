@@ -36,9 +36,9 @@ local C = {
 	JadeDeep = UITheme.Colors.JadeDark,
 	White = UITheme.Colors.Text,
 }
-local SERIF_BOLD = UITheme.Fonts.Title
-local SANS = UITheme.Fonts.Body
-local SANS_BOLD = UITheme.Fonts.Button
+local SERIF_BOLD = UITheme.Faces.Title
+local SANS = UITheme.Faces.Body
+local SANS_BOLD = UITheme.Faces.Button
 local PANEL_SIZE = Vector2.new(500, 400)
 local ROW_HEIGHT = 56
 
@@ -72,7 +72,7 @@ local function label(parent: Instance, text: string, props: { [string]: any }): 
 	local l = new("TextLabel", {
 		BackgroundTransparency = 1,
 		Text = text,
-		Font = SANS,
+		FontFace = SANS,
 		TextSize = 13,
 		TextColor3 = C.Ink,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -88,7 +88,7 @@ end
 local function button(parent: Instance, text: string, color: Color3, x: number, y: number, onClick: () -> ())
 	local b = new("TextButton", {
 		Text = text,
-		Font = SANS_BOLD,
+		FontFace = SANS_BOLD,
 		TextSize = 12,
 		TextColor3 = C.White,
 		BackgroundColor3 = color,
@@ -195,7 +195,7 @@ local titleLabel = label(header, "", {
 	Position = UDim2.fromOffset(16, 0),
 	Size = UDim2.fromOffset(270, 44),
 	TextTruncate = Enum.TextTruncate.AtEnd,
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 20,
 	TextColor3 = C.GoldPale,
 })
@@ -220,7 +220,7 @@ end
 
 local closeButton = new("TextButton", {
 	Text = "X",
-	Font = SANS_BOLD,
+	FontFace = SANS_BOLD,
 	TextSize = 14,
 	TextColor3 = C.White,
 	BackgroundColor3 = C.Crimson,
@@ -258,7 +258,7 @@ local function render()
 	label(card, `Equipped: {if equipped then `{equipped.name} +{slot.refine}` else "none"}`, {
 		Position = UDim2.fromOffset(12, 6),
 		Size = UDim2.fromOffset(250, 24),
-		Font = SANS_BOLD,
+		FontFace = SANS_BOLD,
 		TextSize = 14,
 		TextColor3 = C.GoldPale,
 	})
@@ -305,7 +305,7 @@ local function render()
 		label(row, `{item.name}  ·  {GearConfig.TIER_NAMES[item.tier]}`, {
 			Position = UDim2.fromOffset(22, 4),
 			Size = UDim2.fromOffset(240, 22),
-			Font = SANS_BOLD,
+			FontFace = SANS_BOLD,
 		})
 		label(row, `{formatStats(GearConfig.getItemStats(item.id, 0))}   ·   Owned {owned}`, {
 			Position = UDim2.fromOffset(22, 24),

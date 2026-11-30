@@ -59,10 +59,10 @@ local C = {
 	DEF = rgb(58, 104, 160),
 	SPD = rgb(204, 144, 40),
 }
-local SERIF = UITheme.Fonts.Serif
-local SERIF_BOLD = UITheme.Fonts.Title
-local SANS = UITheme.Fonts.Body
-local SANS_BOLD = UITheme.Fonts.Button
+local SERIF = UITheme.Faces.Serif
+local SERIF_BOLD = UITheme.Faces.Title
+local SANS = UITheme.Faces.Body
+local SANS_BOLD = UITheme.Faces.Button
 
 local PANEL_SIZE = Vector2.new(1000, 620)
 local HEADER_HEIGHT = 52
@@ -131,7 +131,7 @@ local function label(parent: Instance, text: string, props: { [string]: any }?):
 	local l = new("TextLabel", {
 		BackgroundTransparency = 1,
 		Text = text,
-		Font = SANS,
+		FontFace = SANS,
 		TextSize = 14,
 		TextColor3 = C.Ink,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -158,7 +158,7 @@ local function button(
 ): TextButton
 	local b = new("TextButton", {
 		Text = text,
-		Font = SANS_BOLD,
+		FontFace = SANS_BOLD,
 		TextSize = 14,
 		TextColor3 = C.White,
 		BackgroundColor3 = color,
@@ -237,7 +237,7 @@ local function starRow(parent: Instance, stars: number, size: number, props: { [
 		label(row, "★", {
 			Size = UDim2.fromOffset(size, size),
 			TextSize = size,
-			Font = SANS_BOLD,
+			FontFace = SANS_BOLD,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextColor3 = if index <= stars then C.Gold else rgb(90, 74, 60),
 			TextTransparency = if index <= stars then 0 else 0.35,
@@ -264,7 +264,7 @@ local function factionSeal(parent: Instance, factionId: string, diameter: number
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextColor3 = C.White,
 		TextTransparency = if dim then 0.5 else 0,
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = math.floor(diameter * 0.6),
 		ZIndex = 2,
 	})
@@ -277,7 +277,7 @@ local function pill(parent: Instance, text: string, color: Color3, width: number
 	label(p, text, {
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextColor3 = C.White,
-		Font = SANS_BOLD,
+		FontFace = SANS_BOLD,
 		TextSize = math.min(13, height - 6),
 	})
 	return p
@@ -597,7 +597,7 @@ frame(header, {
 local titleLabel = label(header, "GENERALS / HEROES", {
 	Size = UDim2.new(1, 0, 1, 0),
 	TextXAlignment = Enum.TextXAlignment.Center,
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 24,
 	TextColor3 = C.GoldPale,
 	ZIndex = 6,
@@ -607,7 +607,7 @@ local walletLabel = label(header, "", {
 	Position = UDim2.new(1, -64, 0, 0),
 	Size = UDim2.fromOffset(280, HEADER_HEIGHT),
 	TextXAlignment = Enum.TextXAlignment.Right,
-	Font = SANS_BOLD,
+	FontFace = SANS_BOLD,
 	TextSize = 14,
 	TextColor3 = C.GoldPale,
 	ZIndex = 6,
@@ -634,7 +634,7 @@ local toast = new("TextLabel", {
 	BackgroundColor3 = C.Lacquer,
 	BackgroundTransparency = 1,
 	TextTransparency = 1,
-	Font = SANS_BOLD,
+	FontFace = SANS_BOLD,
 	TextSize = 14,
 	TextColor3 = C.GoldPale,
 	Text = "",
@@ -804,7 +804,7 @@ label(cpBox, "Team Power", {
 	Position = UDim2.fromOffset(12, 0),
 	Size = UDim2.new(0, 90, 1, 0),
 	TextColor3 = C.GoldPale,
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 15,
 })
 local cpValue = label(cpBox, "CP 0", {
@@ -813,7 +813,7 @@ local cpValue = label(cpBox, "CP 0", {
 	Size = UDim2.new(0, 120, 1, 0),
 	TextXAlignment = Enum.TextXAlignment.Right,
 	TextColor3 = C.Gold,
-	Font = SANS_BOLD,
+	FontFace = SANS_BOLD,
 	TextSize = 18,
 })
 button(cpRow, "Auto", C.JadeButton, UDim2.fromOffset(110, 44), UDim2.fromOffset(232, 0), function()
@@ -833,7 +833,7 @@ stroke(bondsBox, C.TanDeep, 2, 0)
 label(bondsBox, "Active Bonds", {
 	Position = UDim2.fromOffset(12, 6),
 	Size = UDim2.fromOffset(200, 26),
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 17,
 })
 local bondsButtonHolder = frame(bondsBox, {
@@ -868,7 +868,7 @@ local searchBox = new("TextBox", {
 	PlaceholderText = "Search heroes",
 	PlaceholderColor3 = C.InkSoft,
 	Text = "",
-	Font = SANS,
+	FontFace = SANS,
 	TextSize = 14,
 	TextColor3 = C.Ink,
 	ClearTextOnFocus = false,
@@ -887,7 +887,7 @@ corner(ownedPill, 6)
 local ownedLabel = label(ownedPill, "Owned 0 / 16", {
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = C.GoldPale,
-	Font = SANS_BOLD,
+	FontFace = SANS_BOLD,
 	TextSize = 13,
 })
 
@@ -1017,7 +1017,7 @@ local function renderSlots()
 			local tagText = label(tag, `{hero.name} Lv {state.level}`, {
 				TextXAlignment = Enum.TextXAlignment.Center,
 				TextColor3 = C.White,
-				Font = SANS_BOLD,
+				FontFace = SANS_BOLD,
 				TextScaled = true,
 				TextWrapped = false,
 				ZIndex = 5,
@@ -1045,7 +1045,7 @@ local function renderSlots()
 				TextXAlignment = Enum.TextXAlignment.Center,
 				TextColor3 = C.White,
 				TextTransparency = 0.3,
-				Font = SANS_BOLD,
+				FontFace = SANS_BOLD,
 				TextSize = 24,
 				ZIndex = 2,
 			})
@@ -1065,7 +1065,7 @@ local function renderActiveBonds()
 	if #active == 0 then
 		label(bondPills, "No bonds yet. Field 2 heroes of one faction or style.", {
 			TextColor3 = C.InkSoft,
-			Font = SANS,
+			FontFace = SANS,
 			TextSize = 13,
 		})
 		return
@@ -1084,19 +1084,19 @@ local function renderActiveBonds()
 		label(seal, bond.hanzi, {
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextColor3 = C.White,
-			Font = SERIF_BOLD,
+			FontFace = SERIF_BOLD,
 			TextSize = 20,
 		})
 		label(p, `{bond.name} ({bond.tierCount})`, {
 			Position = UDim2.fromOffset(46, 3),
 			Size = UDim2.new(1, -52, 0, 20),
-			Font = SANS_BOLD,
+			FontFace = SANS_BOLD,
 			TextSize = 13,
 		})
 		label(p, BondConfig.describeBonus(bond.bonus), {
 			Position = UDim2.fromOffset(46, 21),
 			Size = UDim2.new(1, -52, 0, 18),
-			Font = SANS,
+			FontFace = SANS,
 			TextSize = 12,
 			TextColor3 = C.JadeDeep,
 		})
@@ -1145,7 +1145,7 @@ local function buildHeroCard(parent: Instance, hero: Hero, order: number)
 	label(card, hero.name, {
 		Position = UDim2.fromOffset(8, 118),
 		Size = UDim2.new(1, -16, 0, 20),
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 15,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		TextWrapped = false,
@@ -1153,7 +1153,7 @@ local function buildHeroCard(parent: Instance, hero: Hero, order: number)
 	label(card, if state then `Lv {state.level} · {hero.roles}` else hero.roles, {
 		Position = UDim2.fromOffset(8, 137),
 		Size = UDim2.new(1, -16, 0, 16),
-		Font = SANS,
+		FontFace = SANS,
 		TextSize = 11,
 		TextColor3 = C.InkSoft,
 		TextTruncate = Enum.TextTruncate.AtEnd,
@@ -1203,7 +1203,7 @@ local function buildHeroCard(parent: Instance, hero: Hero, order: number)
 			Position = UDim2.fromOffset(0, 40),
 			Size = UDim2.new(1, 0, 0, 24),
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Font = SANS_BOLD,
+			FontFace = SANS_BOLD,
 			TextSize = 16,
 			TextColor3 = C.GoldPale,
 			ZIndex = 8,
@@ -1212,7 +1212,7 @@ local function buildHeroCard(parent: Instance, hero: Hero, order: number)
 			Position = UDim2.fromOffset(0, 64),
 			Size = UDim2.new(1, 0, 0, 18),
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Font = SANS,
+			FontFace = SANS,
 			TextSize = 12,
 			TextColor3 = C.Parchment,
 			ZIndex = 8,
@@ -1330,7 +1330,7 @@ local bondsHeader = frame(bondsModal, {
 corner(bondsHeader, 6)
 label(bondsHeader, "BONDS", {
 	TextXAlignment = Enum.TextXAlignment.Center,
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 22,
 	TextColor3 = C.GoldPale,
 	ZIndex = 33,
@@ -1382,7 +1382,7 @@ local function renderBondsPopup()
 		label(seal, bond.hanzi, {
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextColor3 = C.White,
-			Font = SERIF_BOLD,
+			FontFace = SERIF_BOLD,
 			TextSize = 22,
 			ZIndex = 35,
 		})
@@ -1390,14 +1390,14 @@ local function renderBondsPopup()
 		label(row, `{bond.name}  ·  {bond.kind}`, {
 			Position = UDim2.fromOffset(56, 4),
 			Size = UDim2.fromOffset(250, 22),
-			Font = SERIF_BOLD,
+			FontFace = SERIF_BOLD,
 			TextSize = 16,
 			ZIndex = 34,
 		})
 		label(row, `{entry.count} / {maxCount} in lineup`, {
 			Position = UDim2.fromOffset(56, 26),
 			Size = UDim2.fromOffset(250, 20),
-			Font = SANS,
+			FontFace = SANS,
 			TextSize = 12,
 			TextColor3 = C.InkSoft,
 			ZIndex = 34,
@@ -1407,7 +1407,7 @@ local function renderBondsPopup()
 			label(row, `({tier.count}) {BondConfig.describeBonus(tier.bonus)}`, {
 				Position = UDim2.fromOffset(300, 4 + (index - 1) * 22),
 				Size = UDim2.fromOffset(330, 22),
-				Font = if reached then SANS_BOLD else SANS,
+				FontFace = if reached then SANS_BOLD else SANS,
 				TextSize = 13,
 				TextColor3 = if reached then C.JadeDeep else C.InkSoft,
 				ZIndex = 34,
@@ -1469,7 +1469,7 @@ local function buildStage(parent: Instance, hero: Hero, owned: boolean, stars: n
 		Size = UDim2.fromOffset(60, 200),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextYAlignment = Enum.TextYAlignment.Top,
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 46,
 		TextColor3 = C.GoldPale,
 		TextTransparency = 0.05,
@@ -1506,7 +1506,7 @@ local function buildStage(parent: Instance, hero: Hero, owned: boolean, stars: n
 		Position = UDim2.new(0.5, 0, 1, -10),
 		Size = UDim2.new(1, -20, 0, 24),
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = SERIF,
+		FontFace = SERIF,
 		TextSize = 17,
 		TextColor3 = C.Parchment,
 		ZIndex = 3,
@@ -1526,7 +1526,7 @@ local function statBox(parent: Instance, stat: string, value: number, x: number)
 	label(box, stat, {
 		Position = UDim2.fromOffset(10, 4),
 		Size = UDim2.new(1, -20, 0, 18),
-		Font = SANS_BOLD,
+		FontFace = SANS_BOLD,
 		TextSize = 13,
 		TextColor3 = C.White,
 		TextTransparency = 0.15,
@@ -1534,7 +1534,7 @@ local function statBox(parent: Instance, stat: string, value: number, x: number)
 	label(box, formatNumber(value), {
 		Position = UDim2.fromOffset(10, 22),
 		Size = UDim2.new(1, -20, 0, 32),
-		Font = SANS_BOLD,
+		FontFace = SANS_BOLD,
 		TextSize = 24,
 		TextColor3 = C.White,
 	})
@@ -1573,7 +1573,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 		gradient(medallion, Color3.new(1, 1, 1), Color3.new(0.65, 0.65, 0.65))
 		label(medallion, if index == 1 then "技" else HeroRoster.Styles[hero.style].hanzi, {
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Font = SERIF_BOLD,
+			FontFace = SERIF_BOLD,
 			TextSize = 30,
 			TextColor3 = C.White,
 		})
@@ -1587,7 +1587,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 			round(lock)
 			label(lock, `LOCKED\n{skill.tag}`, {
 				TextXAlignment = Enum.TextXAlignment.Center,
-				Font = SANS_BOLD,
+				FontFace = SANS_BOLD,
 				TextSize = 11,
 				TextColor3 = C.GoldPale,
 				ZIndex = 4,
@@ -1597,7 +1597,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 			Position = UDim2.fromOffset(x, 244),
 			Size = UDim2.fromOffset(142, 18),
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Font = SANS_BOLD,
+			FontFace = SANS_BOLD,
 			TextSize = 12,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			TextWrapped = false,
@@ -1606,7 +1606,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 			Position = UDim2.fromOffset(x, 260),
 			Size = UDim2.fromOffset(142, 14),
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Font = SANS,
+			FontFace = SANS,
 			TextSize = 11,
 			TextColor3 = C.InkSoft,
 		})
@@ -1625,7 +1625,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 	label(descBox, `{chosen.name}: {chosen.description}`, {
 		Position = UDim2.fromOffset(12, 0),
 		Size = UDim2.new(1, -24, 1, 0),
-		Font = SANS,
+		FontFace = SANS,
 		TextSize = 13,
 	})
 end
@@ -1704,14 +1704,14 @@ local function renderGearTab(content: Frame, hero: Hero, state: HeroLineupRemote
 		stroke(seal, C.Gold, 1.5, 0.1)
 		label(seal, slot.hanzi, {
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Font = SERIF_BOLD,
+			FontFace = SERIF_BOLD,
 			TextSize = 22,
 			TextColor3 = C.GoldPale,
 		})
 		label(content, `{slot.name}  +{level} / {HeroRoster.MAX_GEAR_LEVEL}`, {
 			Position = UDim2.fromOffset(62, y),
 			Size = UDim2.fromOffset(140, 18),
-			Font = SANS_BOLD,
+			FontFace = SANS_BOLD,
 			TextSize = 14,
 		})
 		label(content, `{BondConfig.describeBonus(slot.bonus)} per level`, {
@@ -1753,7 +1753,7 @@ local function renderStarTab(content: Frame, hero: Hero, state: HeroLineupRemote
 		label(content, `{hero.name} has reached {HeroRoster.MAX_STARS} stars.`, {
 			Position = UDim2.fromOffset(14, 10),
 			Size = UDim2.new(1, -28, 0, 30),
-			Font = SERIF_BOLD,
+			FontFace = SERIF_BOLD,
 			TextSize = 16,
 		})
 		return
@@ -1768,7 +1768,7 @@ local function renderStarTab(content: Frame, hero: Hero, state: HeroLineupRemote
 		{
 			Position = UDim2.fromOffset(14, 8),
 			Size = UDim2.new(1, -28, 0, 26),
-			Font = SERIF_BOLD,
+			FontFace = SERIF_BOLD,
 			TextSize = 16,
 		}
 	)
@@ -1776,7 +1776,7 @@ local function renderStarTab(content: Frame, hero: Hero, state: HeroLineupRemote
 		label(content, `{stat}  {formatNumber(current[stat])} → {formatNumber(nextStats[stat])}`, {
 			Position = UDim2.fromOffset(14 + ((index - 1) % 2) * 200, 40 + math.floor((index - 1) / 2) * 24),
 			Size = UDim2.fromOffset(196, 22),
-			Font = SANS_BOLD,
+			FontFace = SANS_BOLD,
 			TextSize = 13,
 			TextColor3 = STAT_COLORS[stat],
 		})
@@ -1812,7 +1812,7 @@ local function renderAscendTab(content: Frame, hero: Hero, state: HeroLineupRemo
 	label(content, HeroUpgradeConfig.getTierName(tier), {
 		Position = UDim2.fromOffset(170, 8),
 		Size = UDim2.new(1, -184, 0, 26),
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 16,
 	})
 
@@ -1832,14 +1832,14 @@ local function renderAscendTab(content: Frame, hero: Hero, state: HeroLineupRemo
 	label(content, `Level cap {cap} → {HeroRoster.getLevelCap(state.stars, tier + 1)}`, {
 		Position = UDim2.fromOffset(14, 38),
 		Size = UDim2.fromOffset(200, 20),
-		Font = SANS_BOLD,
+		FontFace = SANS_BOLD,
 		TextSize = 13,
 	})
 	for index, stat in { "ATK", "HP", "DEF" } do
 		label(content, `{stat}  {formatNumber(current[stat])} → {formatNumber(nextStats[stat])}`, {
 			Position = UDim2.fromOffset(14 + ((index - 1) % 2) * 200, 60 + math.floor((index - 1) / 2) * 20),
 			Size = UDim2.fromOffset(196, 20),
-			Font = SANS_BOLD,
+			FontFace = SANS_BOLD,
 			TextSize = 13,
 			TextColor3 = STAT_COLORS[stat],
 		})
@@ -1884,7 +1884,7 @@ local function renderAscendPanel(parent: Instance, hero: Hero, state: HeroLineup
 		Position = UDim2.fromOffset(0, 8),
 		Size = UDim2.new(1, 0, 0, 26),
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 20,
 		TextColor3 = C.Gold,
 	})
@@ -1915,7 +1915,7 @@ local function renderAscendPanel(parent: Instance, hero: Hero, state: HeroLineup
 		Position = UDim2.fromOffset(0, 84),
 		Size = UDim2.new(1, 0, 0, 20),
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = SANS_BOLD,
+		FontFace = SANS_BOLD,
 		TextSize = 13,
 		TextColor3 = C.Parchment,
 	})
@@ -1926,7 +1926,7 @@ local function renderAscendPanel(parent: Instance, hero: Hero, state: HeroLineup
 			Position = UDim2.fromOffset(0, 104),
 			Size = UDim2.new(1, 0, 0, 20),
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Font = SANS,
+			FontFace = SANS,
 			TextSize = 13,
 			TextColor3 = C.GoldPale,
 		}
@@ -1972,7 +1972,7 @@ local function renderDetail()
 	})
 	label(info, hero.name, {
 		Size = UDim2.fromOffset(400, 36),
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 30,
 		TextWrapped = false,
 	})
@@ -2004,7 +2004,7 @@ local function renderDetail()
 		{
 			Position = UDim2.fromOffset(0, 72),
 			Size = UDim2.fromOffset(470, 28),
-			Font = SANS_BOLD,
+			FontFace = SANS_BOLD,
 			TextSize = 15,
 		}
 	)
@@ -2106,7 +2106,7 @@ corner(archiveInner, 6)
 label(archiveInner, "Hero Archive  名冊", {
 	Position = UDim2.fromOffset(14, 10),
 	Size = UDim2.fromOffset(210, 32),
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 20,
 	TextColor3 = C.GoldPale,
 })
@@ -2117,7 +2117,7 @@ local archiveSearchBox = new("TextBox", {
 	PlaceholderText = "Search archive",
 	PlaceholderColor3 = C.InkSoft,
 	Text = "",
-	Font = SANS,
+	FontFace = SANS,
 	TextSize = 14,
 	TextColor3 = C.Ink,
 	ClearTextOnFocus = false,
@@ -2130,7 +2130,7 @@ local archiveCounter = label(archiveInner, "0 / 16", {
 	Position = UDim2.fromOffset(408, 12),
 	Size = UDim2.fromOffset(70, 30),
 	TextXAlignment = Enum.TextXAlignment.Center,
-	Font = SANS_BOLD,
+	FontFace = SANS_BOLD,
 	TextSize = 18,
 	TextColor3 = C.Gold,
 })
@@ -2184,7 +2184,7 @@ end
 local chestLabel = label(chestButton, "Claim reward", {
 	Position = UDim2.fromOffset(52, 0),
 	Size = UDim2.new(1, -58, 1, 0),
-	Font = SANS_BOLD,
+	FontFace = SANS_BOLD,
 	TextSize = 14,
 	TextColor3 = C.White,
 })
@@ -2269,7 +2269,7 @@ local function renderArchive()
 				Position = UDim2.fromOffset(4, 130),
 				Size = UDim2.new(1, -8, 0, 20),
 				TextXAlignment = Enum.TextXAlignment.Center,
-				Font = SERIF_BOLD,
+				FontFace = SERIF_BOLD,
 				TextSize = 13,
 				TextTruncate = Enum.TextTruncate.AtEnd,
 				TextWrapped = false,
@@ -2307,7 +2307,7 @@ local function renderArchive()
 		label(chip, `{faction.short}  {have}/{count}`, {
 			Position = UDim2.fromOffset(42, 0),
 			Size = UDim2.new(1, -46, 1, 0),
-			Font = SANS_BOLD,
+			FontFace = SANS_BOLD,
 			TextSize = 13,
 			TextColor3 = C.GoldPale,
 		})
