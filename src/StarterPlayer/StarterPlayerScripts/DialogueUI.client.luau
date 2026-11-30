@@ -9,7 +9,8 @@ local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
 local StoryPrologue = require(ReplicatedStorage.Shared.StoryPrologue)
 local Summons = require(ReplicatedStorage.Shared.Summons)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
-local SummonUI = require(script.Parent:WaitForChild("SummonUI") :: ModuleScript)
+script.Parent:WaitForChild("SummonUI") -- sibling modules may be cloned after this script starts
+local SummonUI = require(script.Parent.SummonUI)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -47,7 +48,7 @@ local TUTORIAL_RESPONSE_TIMEOUT = 5
 local PORTRAIT_CARD_SIZE = UDim2.fromOffset(136, 204)
 
 local Colors = UITheme.Colors
-local Fonts = UITheme.Fonts
+local Faces = UITheme.Faces
 
 local phase: Phase = "idle"
 local refs: Refs? = nil
@@ -90,12 +91,12 @@ local function addPadding(parent: GuiObject, vertical: number, horizontal: numbe
 	padding.Parent = parent
 end
 
-local function createLabel(name: string, text: string, font: Enum.Font, size: number, color: Color3): TextLabel
+local function createLabel(name: string, text: string, font: Font, size: number, color: Color3): TextLabel
 	local label = Instance.new("TextLabel")
 	label.Name = name
 	label.BackgroundTransparency = 1
 	label.Text = text
-	label.Font = font
+	label.FontFace = font
 	label.TextSize = size
 	label.TextColor3 = color
 	return label
@@ -180,7 +181,7 @@ local function buildScene(parent: Instance): CanvasGroup
 	mistFade.Transparency = NumberSequence.new(1, 0.05)
 	mistFade.Parent = mist
 
-	local calligraphy = createLabel("Calligraphy", "血\n月\n當\n空", Fonts.Serif, 38, Colors.GoldMuted)
+	local calligraphy = createLabel("Calligraphy", "血\n月\n當\n空", Faces.Serif, 38, Colors.GoldMuted)
 	calligraphy.AnchorPoint = Vector2.new(0, 0)
 	calligraphy.Position = UDim2.fromOffset(48, 56)
 	calligraphy.Size = UDim2.fromOffset(48, 200)
@@ -202,11 +203,11 @@ local function buildChapterCard(parent: Instance): CanvasGroup
 	card.ZIndex = 2
 	card.Parent = parent
 
-	local glyph = createLabel("Glyph", StoryPrologue.CHAPTER_GLYPH, Fonts.Serif, 72, Colors.GoldMuted)
+	local glyph = createLabel("Glyph", StoryPrologue.CHAPTER_GLYPH, Faces.Serif, 72, Colors.GoldMuted)
 	glyph.Size = UDim2.new(1, 0, 0, 90)
 	glyph.Parent = card
 
-	local chapter = createLabel("Chapter", "P R O L O G U E", Fonts.Body, 14, Colors.ParchmentDim)
+	local chapter = createLabel("Chapter", "P R O L O G U E", Faces.Body, 14, Colors.ParchmentDim)
 	chapter.Position = UDim2.fromOffset(0, 100)
 	chapter.Size = UDim2.new(1, 0, 0, 20)
 	chapter.Parent = card
@@ -228,7 +229,7 @@ local function buildChapterCard(parent: Instance): CanvasGroup
 	})
 	ruleFade.Parent = rule
 
-	local subtitle = createLabel("Subtitle", StoryPrologue.CHAPTER_SUBTITLE, Fonts.Serif, 30, Colors.Parchment)
+	local subtitle = createLabel("Subtitle", StoryPrologue.CHAPTER_SUBTITLE, Faces.Serif, 30, Colors.Parchment)
 	subtitle.Position = UDim2.fromOffset(0, 146)
 	subtitle.Size = UDim2.new(1, 0, 0, 40)
 	subtitle.Parent = card
@@ -270,11 +271,11 @@ local function buildPortrait(parent: Instance): PortraitRefs
 	innerRing.Parent = seal
 	addStroke(innerRing, Colors.GoldMuted, 0.75, 1)
 
-	local emblem = createLabel("Emblem", "", Fonts.Serif, 54, Colors.GoldMuted)
+	local emblem = createLabel("Emblem", "", Faces.Serif, 54, Colors.GoldMuted)
 	emblem.Size = UDim2.fromScale(1, 1)
 	emblem.Parent = seal
 
-	local rarity = createLabel("Rarity", "", Fonts.Body, 12, Colors.ParchmentDim)
+	local rarity = createLabel("Rarity", "", Faces.Body, 12, Colors.ParchmentDim)
 	rarity.AnchorPoint = Vector2.new(0.5, 0)
 	rarity.Position = UDim2.new(0.5, 0, 0, 160)
 	rarity.Size = UDim2.new(1, -16, 0, 16)
@@ -366,7 +367,7 @@ local function buildGui(): Refs
 	headerLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	headerLayout.Parent = header
 
-	local nameLabel = createLabel("SpeakerName", "", Fonts.Serif, 28, Colors.Parchment)
+	local nameLabel = createLabel("SpeakerName", "", Faces.Serif, 28, Colors.Parchment)
 	nameLabel.AutomaticSize = Enum.AutomaticSize.X
 	nameLabel.Size = UDim2.fromScale(0, 1)
 	nameLabel.LayoutOrder = 1
@@ -384,7 +385,7 @@ local function buildGui(): Refs
 	local tagStroke = addStroke(tag, Colors.GoldMuted, 0.4, 1)
 	addPadding(tag, 0, 10)
 
-	local tagLabel = createLabel("TagText", "", Fonts.Body, 13, Colors.ParchmentDim)
+	local tagLabel = createLabel("TagText", "", Faces.Body, 13, Colors.ParchmentDim)
 	tagLabel.AutomaticSize = Enum.AutomaticSize.X
 	tagLabel.Size = UDim2.fromScale(0, 1)
 	tagLabel.Parent = tag
@@ -401,7 +402,7 @@ local function buildGui(): Refs
 	dividerFade.Transparency = NumberSequence.new(0.35, 1)
 	dividerFade.Parent = divider
 
-	local bodyLabel = createLabel("Body", "", Fonts.Body, 18, Colors.Parchment)
+	local bodyLabel = createLabel("Body", "", Faces.Body, 18, Colors.Parchment)
 	bodyLabel.Position = UDim2.fromOffset(0, 56)
 	bodyLabel.Size = UDim2.new(1, 0, 1, -100)
 	bodyLabel.TextWrapped = true
@@ -410,7 +411,7 @@ local function buildGui(): Refs
 	bodyLabel.LineHeight = 1.15
 	bodyLabel.Parent = panel
 
-	local continueHint = createLabel("ContinueHint", "click to continue", Fonts.Body, 12, Colors.GoldMuted)
+	local continueHint = createLabel("ContinueHint", "click to continue", Faces.Body, 12, Colors.GoldMuted)
 	continueHint.AnchorPoint = Vector2.new(1, 1)
 	continueHint.Position = UDim2.fromScale(1, 1)
 	continueHint.Size = UDim2.fromOffset(140, 18)
@@ -426,7 +427,7 @@ local function buildGui(): Refs
 	actionButton.BackgroundColor3 = Colors.GoldMuted
 	actionButton.Text = StoryPrologue.TUTORIAL_ACTION_TEXT
 	actionButton.TextColor3 = Colors.Lacquer
-	actionButton.Font = Fonts.Serif
+	actionButton.FontFace = Faces.Serif
 	actionButton.TextSize = 19
 	actionButton.AutoButtonColor = false
 	actionButton.Visible = false
@@ -450,7 +451,7 @@ local function buildGui(): Refs
 	skipButton.BackgroundTransparency = 0.4
 	skipButton.Text = "Skip Prologue  ›"
 	skipButton.TextColor3 = Colors.ParchmentDim
-	skipButton.Font = Fonts.Body
+	skipButton.FontFace = Faces.Body
 	skipButton.TextSize = 14
 	skipButton.AutoButtonColor = false
 	skipButton.Visible = false
@@ -588,7 +589,7 @@ local function setSpeaker(ui: Refs, speakerId: string, token: number)
 	ui.nameLabel.Text = speaker.name
 	ui.tag.Visible = not isNarrator
 	ui.tagLabel.Text = if speaker.title and speaker.faction then `{speaker.title}  ·  {speaker.faction}` else ""
-	ui.bodyLabel.Font = if isNarrator then Fonts.Serif else Fonts.Body
+	ui.bodyLabel.FontFace = if isNarrator then Faces.Serif else Faces.Body
 	ui.bodyLabel.TextSize = if isNarrator then 21 else 18
 	ui.bodyLabel.TextColor3 = if isNarrator then Colors.ParchmentDim else Colors.Parchment
 

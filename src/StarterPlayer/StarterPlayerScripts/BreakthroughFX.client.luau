@@ -105,7 +105,7 @@ end
 local function makeLabel(parent: Instance, props: { [string]: any }): TextLabel
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
-	l.Font = UITheme.Fonts.Serif
+	l.FontFace = UITheme.Faces.Serif
 	l.TextColor3 = Colors.Parchment
 	l.TextXAlignment = Enum.TextXAlignment.Left
 	for key, value in props do

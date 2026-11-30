@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
@@ -46,10 +47,10 @@ local C = {
 	Cream = UITheme.Colors.Text,
 	Error = rgb(255, 196, 176),
 }
-local SERIF = UITheme.Fonts.Serif
-local SERIF_BOLD = UITheme.Fonts.Title
-local SANS = UITheme.Fonts.Body
-local SANS_BOLD = UITheme.Fonts.Button
+local SERIF = UITheme.Faces.Serif
+local SERIF_BOLD = UITheme.Faces.Title
+local SANS = UITheme.Faces.Body
+local SANS_BOLD = UITheme.Faces.Button
 
 local PANEL_SIZE = Vector2.new(920, 600)
 local HEADER_HEIGHT = 54
@@ -127,7 +128,7 @@ local function label(parent: Instance, text: string, props: { [string]: any }?):
 	local l = new("TextLabel", {
 		BackgroundTransparency = 1,
 		Text = text,
-		Font = SANS,
+		FontFace = SANS,
 		TextSize = 14,
 		TextColor3 = C.Ink,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -153,9 +154,7 @@ local function lacquerButton(parent: Instance, size: UDim2, position: UDim2, onC
 		Size = size,
 		Position = position,
 	}, parent)
-	corner(b, 6)
-	border(b, C.Gold, 2)
-	gradient(b, Color3.new(1, 1, 1), rgb(170, 150, 146))
+	MurimFrame.button(b)
 	local inner = frame(b, {
 		Position = UDim2.fromOffset(4, 4),
 		Size = UDim2.new(1, -8, 1, -8),
@@ -203,9 +202,9 @@ local panel = new("CanvasGroup", {
 	GroupTransparency = 1,
 	Visible = false,
 }, screenGui)
-corner(panel, 6)
-border(panel, C.Gold, 3)
-gradient(panel, C.Parchment, C.ParchmentDeep)
+corner(panel, 4)
+border(panel, C.Lacquer, 3)
+MurimFrame.dress(panel, { rollers = false })
 local panelScale = new("UIScale", {}, panel)
 
 local function updateScale()
@@ -223,7 +222,7 @@ local header = frame(panel, {
 	BackgroundColor3 = C.Lacquer,
 	ZIndex = 5,
 })
-gradient(header, C.Lacquer, C.LacquerDeep)
+MurimFrame.plaque(header)
 frame(header, {
 	Position = UDim2.new(0, 0, 1, -2),
 	Size = UDim2.new(1, 0, 0, 2),
@@ -232,7 +231,7 @@ frame(header, {
 })
 local titleLabel = label(header, "召賢殿   SUMMONING HALL", {
 	TextXAlignment = Enum.TextXAlignment.Center,
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 24,
 	TextColor3 = C.GoldPale,
 	ZIndex = 6,
@@ -241,7 +240,7 @@ outline(titleLabel, 2)
 
 local closeButton = new("TextButton", {
 	Text = UITheme.Glyphs.Close,
-	Font = SANS_BOLD,
+	FontFace = SANS_BOLD,
 	TextSize = 18,
 	TextColor3 = C.GoldPale,
 	BackgroundColor3 = C.LacquerDeep,
@@ -250,8 +249,7 @@ local closeButton = new("TextButton", {
 	Position = UDim2.new(1, -48, 0, 9),
 	ZIndex = 7,
 }, header)
-corner(closeButton, 6)
-border(closeButton, C.Gold, 1.5)
+MurimFrame.closeSeal(closeButton)
 
 local body = frame(panel, {
 	Name = "Body",
@@ -306,7 +304,7 @@ border(scrollMargin, C.Lacquer, 1, 0.6)
 label(scroll, verticalText("招賢令"), {
 	Position = UDim2.fromOffset(28, 30),
 	Size = UDim2.fromOffset(70, 210),
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 56,
 	TextColor3 = C.Lacquer,
 	TextXAlignment = Enum.TextXAlignment.Center,
@@ -315,14 +313,14 @@ label(scroll, verticalText("招賢令"), {
 label(scroll, "Edict of Recruitment", {
 	Position = UDim2.fromOffset(112, 36),
 	Size = UDim2.fromOffset(164, 26),
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 17,
 	TextColor3 = C.Ink,
 })
 label(scroll, "Masters of the jianghu answer when the Hall's seal is pressed. Each Edict calls one hero.", {
 	Position = UDim2.fromOffset(112, 64),
 	Size = UDim2.fromOffset(164, 96),
-	Font = SERIF,
+	FontFace = SERIF,
 	TextSize = 15,
 	TextColor3 = C.InkSoft,
 	TextYAlignment = Enum.TextYAlignment.Top,
@@ -337,7 +335,7 @@ corner(seal, 4)
 border(seal, C.Lacquer, 1.5)
 local sealGlyph = label(seal, "令", {
 	TextXAlignment = Enum.TextXAlignment.Center,
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 30,
 	TextColor3 = C.Cream,
 })
@@ -352,8 +350,8 @@ frame(scroll, {
 label(scroll, "SUMMON RATES", {
 	Position = UDim2.fromOffset(28, 262),
 	Size = UDim2.new(1, -56, 0, 22),
-	Font = SANS_BOLD,
-	TextSize = 12,
+	FontFace = SANS_BOLD,
+	TextSize = 14,
 	TextColor3 = C.InkSoft,
 })
 for index = #HeroRoster.RarityOrder, 1, -1 do
@@ -370,14 +368,14 @@ for index = #HeroRoster.RarityOrder, 1, -1 do
 	label(scroll, rarity.label, {
 		Position = UDim2.fromOffset(56, y),
 		Size = UDim2.fromOffset(140, 26),
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 17,
 		TextColor3 = C.Ink,
 	})
 	label(scroll, `{SummoningConfig.Rates[rarityId] or 0}%`, {
 		Position = UDim2.fromOffset(160, y),
 		Size = UDim2.fromOffset(110, 26),
-		Font = SANS_BOLD,
+		FontFace = SANS_BOLD,
 		TextSize = 15,
 		TextColor3 = C.Ink,
 		TextXAlignment = Enum.TextXAlignment.Right,
@@ -389,7 +387,7 @@ label(
 	{
 		Position = UDim2.fromOffset(28, 412),
 		Size = UDim2.new(1, -56, 0, 66),
-		Font = SERIF,
+		FontFace = SERIF,
 		TextSize = 14,
 		TextColor3 = C.InkSoft,
 		TextYAlignment = Enum.TextYAlignment.Top,
@@ -424,8 +422,8 @@ local function section(y: number, height: number, caption: string): Frame
 	border(tab, C.Gold, 1)
 	local tabText = label(tab, caption, {
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = SANS_BOLD,
-		TextSize = 12,
+		FontFace = SANS_BOLD,
+		TextSize = 14,
 		TextColor3 = C.GoldPale,
 		ZIndex = 3,
 	})
@@ -444,7 +442,7 @@ corner(treasurySeal, 6)
 border(treasurySeal, C.Gold, 1.5)
 local treasuryGlyph = label(treasurySeal, "令", {
 	TextXAlignment = Enum.TextXAlignment.Center,
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 36,
 	TextColor3 = C.Cream,
 })
@@ -452,14 +450,14 @@ outline(treasuryGlyph, 1.5)
 local edictCount = label(treasury, "—", {
 	Position = UDim2.fromOffset(96, 20),
 	Size = UDim2.fromOffset(200, 42),
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 36,
 	TextColor3 = C.Ink,
 })
 label(treasury, "Recruitment Edicts", {
 	Position = UDim2.fromOffset(96, 60),
 	Size = UDim2.fromOffset(200, 22),
-	Font = SERIF,
+	FontFace = SERIF,
 	TextSize = 16,
 	TextColor3 = C.InkSoft,
 })
@@ -467,8 +465,8 @@ local edictTimer = label(treasury, "", {
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -18, 0, 26),
 	Size = UDim2.fromOffset(210, 52),
-	Font = SANS,
-	TextSize = 13,
+	FontFace = SANS,
+	TextSize = 14,
 	TextColor3 = C.InkSoft,
 	TextXAlignment = Enum.TextXAlignment.Right,
 })
@@ -477,7 +475,7 @@ local fate = section(140, 120, "THREAD OF FATE")
 local pityHeadline = label(fate, "", {
 	Position = UDim2.fromOffset(18, 18),
 	Size = UDim2.new(1, -36, 0, 26),
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 18,
 	TextColor3 = C.Ink,
 })
@@ -497,16 +495,16 @@ gradient(pityFill, C.GoldPale, C.Gold)
 local pityCount = label(fate, "", {
 	Position = UDim2.fromOffset(18, 76),
 	Size = UDim2.new(0.5, -18, 0, 28),
-	Font = SANS_BOLD,
-	TextSize = 13,
+	FontFace = SANS_BOLD,
+	TextSize = 14,
 	TextColor3 = C.InkSoft,
 })
 local totalLabel = label(fate, "", {
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -18, 0, 76),
 	Size = UDim2.new(0.5, -18, 0, 28),
-	Font = SANS,
-	TextSize = 13,
+	FontFace = SANS,
+	TextSize = 14,
 	TextColor3 = C.InkSoft,
 	TextXAlignment = Enum.TextXAlignment.Right,
 })
@@ -520,7 +518,7 @@ local function summonButton(x: UDim, count: number, title: string, caption: stri
 	local heading = label(b, title, {
 		Position = UDim2.fromOffset(0, 14),
 		Size = UDim2.new(1, 0, 0, 34),
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 26,
 		TextColor3 = C.GoldPale,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -529,8 +527,8 @@ local function summonButton(x: UDim, count: number, title: string, caption: stri
 	local sub = label(b, caption, {
 		Position = UDim2.fromOffset(10, 52),
 		Size = UDim2.new(1, -20, 0, 30),
-		Font = SANS_BOLD,
-		TextSize = 13,
+		FontFace = SANS_BOLD,
+		TextSize = 14,
 		TextColor3 = C.Cream,
 		TextXAlignment = Enum.TextXAlignment.Center,
 	})
@@ -574,7 +572,7 @@ corner(skipCheck, 2)
 label(skipRow, "Skip Animation", {
 	Position = UDim2.fromOffset(34, 0),
 	Size = UDim2.new(1, -34, 1, 0),
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 16,
 	TextColor3 = C.Ink,
 })
@@ -586,7 +584,7 @@ local toast = label(column, "", {
 	BackgroundColor3 = C.Lacquer,
 	BackgroundTransparency = 1,
 	TextTransparency = 1,
-	Font = SANS_BOLD,
+	FontFace = SANS_BOLD,
 	TextSize = 14,
 	TextColor3 = C.GoldPale,
 	TextXAlignment = Enum.TextXAlignment.Center,
@@ -624,7 +622,7 @@ gradient(results, C.Parchment, C.ParchmentDeep)
 local resultsTitle = label(results, "The Edict Is Answered", {
 	Position = UDim2.fromOffset(0, 14),
 	Size = UDim2.new(1, 0, 0, 34),
-	Font = SERIF_BOLD,
+	FontFace = SERIF_BOLD,
 	TextSize = 26,
 	TextColor3 = C.Lacquer,
 	TextXAlignment = Enum.TextXAlignment.Center,
@@ -633,7 +631,7 @@ local resultsTitle = label(results, "The Edict Is Answered", {
 local resultsSubtitle = label(results, "", {
 	Position = UDim2.fromOffset(0, 46),
 	Size = UDim2.new(1, 0, 0, 22),
-	Font = SERIF,
+	FontFace = SERIF,
 	TextSize = 16,
 	TextColor3 = C.InkSoft,
 	TextXAlignment = Enum.TextXAlignment.Center,
@@ -661,7 +659,7 @@ local function resultsButton(text: string, position: UDim2, onClick: () -> ()): 
 	b.ZIndex = 32
 	local caption = label(b, text, {
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 17,
 		TextColor3 = C.GoldPale,
 		ZIndex = 33,
@@ -719,8 +717,8 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 	corner(band, 3)
 	local bandText = label(band, string.upper(rarity.label), {
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Font = SANS_BOLD,
-		TextSize = 12,
+		FontFace = SANS_BOLD,
+		TextSize = 14,
 		TextColor3 = C.Cream,
 		ZIndex = 35,
 	})
@@ -731,7 +729,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.new(1, -2, 0, 22),
 			Size = UDim2.fromOffset(92, 92),
-			Font = SERIF_BOLD,
+			FontFace = SERIF_BOLD,
 			TextSize = 84,
 			TextColor3 = faction.color,
 			TextTransparency = 0.82,
@@ -742,7 +740,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 	label(sheet, verticalText(hero.chineseName), {
 		Position = UDim2.fromOffset(6, 28),
 		Size = UDim2.fromOffset(30, 92),
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 22,
 		TextColor3 = C.Lacquer,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -761,7 +759,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 	label(sheet, hero.name, {
 		Position = UDim2.fromOffset(40, textTop),
 		Size = UDim2.new(1, -46, 0, if sprite then 18 else 40),
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = if sprite then 14 else 15,
 		TextColor3 = C.Ink,
 		TextYAlignment = Enum.TextYAlignment.Top,
@@ -771,7 +769,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 	label(sheet, hero.title, {
 		Position = UDim2.fromOffset(40, if sprite then 103 else 72),
 		Size = UDim2.new(1, -46, 0, if sprite then 13 else 34),
-		Font = SERIF,
+		FontFace = SERIF,
 		TextSize = if sprite then 11 else 13,
 		TextColor3 = C.InkSoft,
 		TextYAlignment = Enum.TextYAlignment.Top,
@@ -782,7 +780,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 		label(sheet, faction.short, {
 			Position = UDim2.fromOffset(40, if sprite then 115 else 106),
 			Size = UDim2.new(1, -46, 0, if sprite then 12 else 16),
-			Font = SANS_BOLD,
+			FontFace = SANS_BOLD,
 			TextSize = if sprite then 10 else 11,
 			TextColor3 = faction.color:Lerp(C.Ink, 0.35),
 			ZIndex = 35,
@@ -809,7 +807,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 		border(stamp, C.LacquerDeep, 1)
 		local stampGlyph = label(stamp, "新", {
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Font = SERIF_BOLD,
+			FontFace = SERIF_BOLD,
 			TextSize = 18,
 			TextColor3 = C.Cream,
 			ZIndex = 36,
@@ -818,7 +816,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 		label(sheet, "New hero", {
 			Position = UDim2.fromOffset(48, 136),
 			Size = UDim2.new(1, -54, 0, 30),
-			Font = SERIF_BOLD,
+			FontFace = SERIF_BOLD,
 			TextSize = 15,
 			TextColor3 = C.Seal,
 			ZIndex = 35,
@@ -828,8 +826,8 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 		label(sheet, `+{pull.shardsGained} shards`, {
 			Position = UDim2.fromOffset(10, 132),
 			Size = UDim2.new(1, -20, 0, 18),
-			Font = SANS_BOLD,
-			TextSize = 12,
+			FontFace = SANS_BOLD,
+			TextSize = 14,
 			TextColor3 = C.Ink,
 			ZIndex = 35,
 		})
@@ -850,8 +848,8 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 		label(sheet, status, {
 			Position = UDim2.fromOffset(10, 160),
 			Size = UDim2.new(1, -20, 0, 16),
-			Font = SANS,
-			TextSize = 11,
+			FontFace = SANS,
+			TextSize = 14,
 			TextColor3 = C.InkSoft,
 			ZIndex = 35,
 		})
@@ -869,8 +867,8 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 		border(fateTag, C.Gold, 1)
 		local fateText = label(fateTag, "FATE", {
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Font = SANS_BOLD,
-			TextSize = 10,
+			FontFace = SANS_BOLD,
+			TextSize = 14,
 			TextColor3 = C.GoldPale,
 			ZIndex = 38,
 		})

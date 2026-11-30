@@ -13,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 
 local BountyConfig = require(ReplicatedStorage.BountyConfig)
 local BountyRemotes = require(ReplicatedStorage.BountyRemotes)
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 type Snapshot = BountyRemotes.Snapshot
@@ -24,7 +25,7 @@ local actionRemote = BountyRemotes.getRemote(BountyRemotes.ACTION)
 local syncRemote = BountyRemotes.getRemote(BountyRemotes.SYNC)
 
 local Colors = UITheme.Colors
-local Fonts = UITheme.Fonts
+local Faces = UITheme.Faces
 local Actions = BountyRemotes.Actions
 
 local PANEL_NAME = "Bounties"
@@ -40,16 +41,6 @@ local ROW_COLOR = Colors.Parchment:Lerp(Colors.ParchmentDim, 0.25)
 local TRACK_COLOR = Colors.ParchmentDim:Lerp(Colors.Lacquer, 0.15)
 local OK_COLOR = Colors.JadeDark
 local FAIL_COLOR = Colors.Cinnabar
-
--- Bottom-right stack (unscaled offsets): Codex/Sect at x -24, Gear|Shop/Alchemy at x -168, each 132 wide.
-local BUTTON_SIZE = 44
-local SLOT_RIGHT = 312
--- MurimArenaUI's centered bottom nav, in its scaled design units.
-local ARENA_REF_HEIGHT = 720
-local ARENA_MIN_WIDTH = 1280
-local NAV_HALF_WIDTH = 165
-local NAV_HEIGHT = 110
-local NAV_GAP = 8
 
 local SCROLL_SIZE = Vector2.new(480, 560)
 
@@ -93,7 +84,7 @@ local function label(parent: Instance, text: string, props: { [string]: any }): 
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
 	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.Font = Fonts.Serif
+	l.FontFace = Faces.Serif
 	l.TextColor3 = INK
 	l.TextSize = UITheme.Sizes.BodyText
 	l.TextTruncate = Enum.TextTruncate.AtEnd
@@ -111,13 +102,15 @@ local function claimButton(parent: Instance, size: UDim2, position: UDim2): (Tex
 	b.Size = size
 	b.Position = position
 	b.BackgroundColor3 = CRIMSON
-	b.Font = Fonts.Button
+	b.FontFace = Faces.Button
 	b.TextSize = 16
 	b.TextColor3 = Colors.Parchment
 	b.Text = "Claim"
 	b.Parent = parent
-	corner(b, 5)
-	return b, stroke(b, Colors.GoldMuted, 0.2)
+	corner(b, 4)
+	local s = stroke(b, Colors.GoldMuted, 0.2)
+	MurimFrame.button(b, { textStroke = true })
+	return b, s
 end
 
 -- Claim button looks: "ready" crimson lacquer, "waiting" muted parchment, "done" quiet gold text.
@@ -161,28 +154,7 @@ screenGui.DisplayOrder = 6
 
 -- Button ----------------------------------------------------------------------------------------------
 
-local toggle = Instance.new("TextButton")
-toggle.Name = "BountyButton"
-toggle.AnchorPoint = Vector2.new(1, 1)
-toggle.Position = UDim2.new(1, -SLOT_RIGHT, 1, -24)
-toggle.Size = UDim2.fromOffset(BUTTON_SIZE, BUTTON_SIZE)
-toggle.BackgroundColor3 = CRIMSON_DEEP
-toggle.AutoButtonColor = false
-toggle.Text = ""
-toggle.Parent = screenGui
-corner(toggle, 6)
-local toggleStroke = stroke(toggle, Colors.GoldMuted, 0.35, 1.5)
-
-local toggleInner = frame(toggle, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), Colors.Parchment)
-corner(toggleInner, 4)
-stroke(toggleInner, Colors.GoldMuted, 0.4)
-label(toggleInner, "賞", {
-	Size = UDim2.fromScale(1, 1),
-	TextXAlignment = Enum.TextXAlignment.Center,
-	TextColor3 = CRIMSON,
-	TextSize = 22,
-	Font = Fonts.Title,
-})
+local toggle = MurimFrame.dockButton(screenGui, playerGui, "Bounty", "賞", "Bounty")
 
 local unreadDot = frame(toggle, UDim2.fromOffset(12, 12), UDim2.new(1, -2, 0, 2), Colors.Gold)
 unreadDot.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -203,32 +175,10 @@ label(tooltip, "Daily Bounties", {
 
 toggle.MouseEnter:Connect(function()
 	tooltip.Visible = not isOpen
-	TweenService:Create(toggleStroke, FADE, { Transparency = 0 }):Play()
 end)
 toggle.MouseLeave:Connect(function()
 	tooltip.Visible = false
-	TweenService:Create(toggleStroke, FADE, { Transparency = 0.35 }):Play()
 end)
-
--- Keeps the button beside the bottom-right stack, clear of the arena's centered bottom nav.
-local function placeButton()
-	local camera = Workspace.CurrentCamera
-	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
-	local arenaScale = math.clamp(viewport.Y / ARENA_REF_HEIGHT, 0.45, 2)
-	if viewport.X / arenaScale < ARENA_MIN_WIDTH then
-		arenaScale = viewport.X / ARENA_MIN_WIDTH
-	end
-	local navRight = viewport.X / 2 + NAV_HALF_WIDTH * arenaScale
-	local navTop = viewport.Y - NAV_HEIGHT * arenaScale
-	local slotLeft = viewport.X - SLOT_RIGHT - BUTTON_SIZE
-	if slotLeft >= navRight + NAV_GAP then
-		toggle.Position = UDim2.new(1, -SLOT_RIGHT, 1, -24)
-	elseif viewport.Y - 80 <= navTop - NAV_GAP then
-		toggle.Position = UDim2.new(1, -SLOT_RIGHT, 1, -80)
-	else
-		toggle.Position = UDim2.new(1, -24, 1, -136)
-	end
-end
 
 -- Scroll ----------------------------------------------------------------------------------------------
 
@@ -259,24 +209,9 @@ local body = frame(scroll, UDim2.new(1, -20, 1, -20), UDim2.fromOffset(10, 10), 
 body.Active = true
 stroke(body, Colors.GoldMuted, 0.2, 1.5)
 
-local function roller(y: UDim)
-	local bar = frame(scroll, UDim2.new(1, 0, 0, 20), UDim2.new(UDim.new(0, 0), y), CRIMSON_DEEP)
-	bar.ZIndex = 3
-	corner(bar, 6)
-	stroke(bar, Colors.GoldMuted, 0.1, 1.5)
-	local inlay = frame(bar, UDim2.new(1, -40, 0, 2), UDim2.new(0, 20, 0.5, -1), Colors.GoldMuted)
-	inlay.BackgroundTransparency = 0.35
-	inlay.ZIndex = 4
-	for _, x in { 0, 1 } do
-		local knob = frame(bar, UDim2.fromOffset(12, 28), UDim2.new(x, 0, 0.5, 0), Colors.GoldMuted)
-		knob.AnchorPoint = Vector2.new(0.5, 0.5)
-		knob.ZIndex = 4
-		corner(knob, 4)
-		stroke(knob, CRIMSON_DEEP, 0.2)
-	end
-end
-roller(UDim.new(0, 0))
-roller(UDim.new(1, -20))
+MurimFrame.roller(scroll, UDim2.new(), nil, 3)
+MurimFrame.roller(scroll, UDim2.fromScale(0, 1), Vector2.new(0, 1), 3)
+MurimFrame.dress(body, { rollers = false })
 
 label(body, "Daily Bounties", {
 	Position = UDim2.fromOffset(0, 16),
@@ -298,13 +233,12 @@ closeButton.AutoButtonColor = false
 closeButton.Size = UDim2.fromOffset(28, 28)
 closeButton.Position = UDim2.new(1, -42, 0, 18)
 closeButton.BackgroundColor3 = CRIMSON
-closeButton.Font = Fonts.Title
+closeButton.FontFace = Faces.Title
 closeButton.TextSize = 14
 closeButton.TextColor3 = Colors.Parchment
 closeButton.Text = UITheme.Glyphs.Close
 closeButton.Parent = body
-corner(closeButton, 6)
-stroke(closeButton, Colors.GoldMuted, 0.2)
+MurimFrame.closeSeal(closeButton)
 
 local rule = frame(body, UDim2.new(1, -32, 0, 1), UDim2.fromOffset(16, 72), Colors.GoldMuted)
 rule.BackgroundTransparency = 0.3
@@ -341,7 +275,7 @@ for index, bounty in BountyConfig.Bounties do
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextColor3 = Colors.Parchment,
 		TextSize = 20,
-		Font = Fonts.Title,
+		FontFace = Faces.Title,
 	})
 
 	label(row, bounty.title, {
@@ -592,7 +526,6 @@ RunService.Heartbeat:Connect(function(dt: number)
 end)
 
 local function onViewportChanged()
-	placeButton()
 	if isOpen then
 		scrollScale.Scale = fitScale()
 	end

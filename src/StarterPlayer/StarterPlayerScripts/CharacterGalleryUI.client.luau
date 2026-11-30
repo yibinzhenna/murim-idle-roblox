@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 
 local CharacterArt = require(ReplicatedStorage.Shared.CharacterArt)
 local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 type CharacterProfile = CharacterArt.CharacterProfile
@@ -27,7 +28,7 @@ local OPEN = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Ou
 local CLOSE = TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
 
 local Colors = UITheme.Colors
-local Fonts = UITheme.Fonts
+local Faces = UITheme.Faces
 local GOLD = Colors.GoldMuted
 local PANE = Colors.Parchment
 local BUTTON = Colors.LacquerLight
@@ -55,7 +56,7 @@ local function newLabel(
 	position: UDim2,
 	size: UDim2,
 	text: string,
-	font: Enum.Font,
+	font: Font,
 	textSize: number,
 	color: Color3
 ): TextLabel
@@ -65,7 +66,7 @@ local function newLabel(
 	label.Position = position
 	label.Size = size
 	label.Text = text
-	label.Font = font
+	label.FontFace = font
 	label.TextSize = textSize
 	label.TextColor3 = color
 	label.TextXAlignment = Enum.TextXAlignment.Left
@@ -88,8 +89,8 @@ local function newButton(
 	button.BorderSizePixel = 0
 	button.AutoButtonColor = false
 	button.Text = text
-	button.Font = Fonts.Button
-	button.TextSize = 13
+	button.FontFace = Faces.Button
+	button.TextSize = 14
 	button.TextColor3 = Colors.Parchment
 	button.Parent = parent
 	addCorner(button, 5)
@@ -131,47 +132,7 @@ screenGui.ResetOnSpawn = false
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 4
 
-local codexButton = Instance.new("TextButton")
-codexButton.Name = "CodexButton"
-codexButton.AnchorPoint = Vector2.new(1, 1)
-codexButton.Position = UDim2.new(1, -24, 1, -24)
-codexButton.Size = UDim2.fromOffset(132, 44)
-codexButton.BackgroundColor3 = Colors.Lacquer
-codexButton.BorderSizePixel = 0
-codexButton.AutoButtonColor = false
-codexButton.Text = ""
-codexButton.ZIndex = 2
-codexButton.Parent = screenGui
-addCorner(codexButton, 6)
-local codexStroke = addStroke(codexButton, GOLD, 0.35, 1.25)
-
-local codexSeal = CharacterArt.BuildSealStamp("典")
-codexSeal.AnchorPoint = Vector2.new(0, 0.5)
-codexSeal.Position = UDim2.new(0, 9, 0.5, 0)
-codexSeal.Size = UDim2.fromOffset(28, 28)
-codexSeal.Rotation = -3
-codexSeal.Parent = codexButton
-
-local codexLabel = newLabel(
-	"Label",
-	codexButton,
-	UDim2.fromOffset(46, 0),
-	UDim2.new(1, -54, 1, 0),
-	"Codex",
-	Fonts.Display,
-	22,
-	Colors.Parchment
-)
-codexLabel.TextXAlignment = Enum.TextXAlignment.Center
-
-codexButton.MouseEnter:Connect(function()
-	TweenService:Create(codexButton, SOFT, { BackgroundColor3 = Colors.LacquerLight }):Play()
-	TweenService:Create(codexStroke, SOFT, { Transparency = 0 }):Play()
-end)
-codexButton.MouseLeave:Connect(function()
-	TweenService:Create(codexButton, SOFT, { BackgroundColor3 = Colors.Lacquer }):Play()
-	TweenService:Create(codexStroke, SOFT, { Transparency = 0.35 }):Play()
-end)
+local codexButton = MurimFrame.dockButton(screenGui, playerGui, "Codex", "典", "Codex")
 
 local backdrop = Instance.new("TextButton")
 backdrop.Name = "Backdrop"
@@ -196,7 +157,9 @@ panel.GroupTransparency = 1
 panel.Visible = false
 panel.ZIndex = 6
 panel.Parent = screenGui
-addCorner(panel, 6)
+addCorner(panel, 4)
+MurimFrame.roller(panel, UDim2.new(), nil, 20)
+MurimFrame.roller(panel, UDim2.fromScale(0, 1), Vector2.new(0, 1), 20)
 
 -- A UIGradient on a CanvasGroup tints the whole composite, so the lacquer wash lives on its own layer.
 local lacquer = Instance.new("Frame")
@@ -232,7 +195,7 @@ newLabel(
 	UDim2.fromOffset(28, 16),
 	UDim2.fromOffset(200, 34),
 	"武林典籍",
-	Fonts.Display,
+	Faces.Display,
 	30,
 	Colors.Parchment
 )
@@ -242,7 +205,7 @@ newLabel(
 	UDim2.fromOffset(160, 24),
 	UDim2.fromOffset(520, 22),
 	"Murim Codex  ·  Six Legends of the Jianghu",
-	Fonts.Display,
+	Faces.Display,
 	17,
 	Colors.ParchmentDim
 )
@@ -250,6 +213,7 @@ addFadedRule(panel, UDim2.fromOffset(24, 60), UDim.new(1, -48))
 
 local closeButton = newButton("Close", panel, UDim2.new(1, -60, 0, 16), UDim2.fromOffset(34, 34), UITheme.Glyphs.Close)
 closeButton.TextSize = 18
+MurimFrame.closeSeal(closeButton)
 
 local grid = Instance.new("ScrollingFrame")
 grid.Name = "Gallery"
@@ -303,28 +267,28 @@ stageGradient.Rotation = 90
 stageGradient.Parent = stage
 
 local nameLabel =
-	newLabel("Name", detail, UDim2.fromOffset(16, 226), UDim2.fromOffset(328, 32), "", Fonts.Display, 28, Colors.Ink)
+	newLabel("Name", detail, UDim2.fromOffset(16, 226), UDim2.fromOffset(328, 32), "", Faces.Display, 28, Colors.Ink)
 local titleLabel =
-	newLabel("Title", detail, UDim2.fromOffset(16, 258), UDim2.fromOffset(328, 20), "", Fonts.Display, 17, Colors.Ink)
+	newLabel("Title", detail, UDim2.fromOffset(16, 258), UDim2.fromOffset(328, 20), "", Faces.Display, 17, Colors.Ink)
 local sectLabel =
-	newLabel("Sect", detail, UDim2.fromOffset(16, 286), UDim2.fromOffset(328, 18), "", Fonts.Body, 13, Colors.InkSoft)
+	newLabel("Sect", detail, UDim2.fromOffset(16, 286), UDim2.fromOffset(328, 18), "", Faces.Body, 13, Colors.InkSoft)
 local elementLabel = newLabel(
 	"Element",
 	detail,
 	UDim2.fromOffset(16, 304),
 	UDim2.fromOffset(328, 18),
 	"",
-	Fonts.Body,
+	Faces.Body,
 	13,
 	Colors.InkSoft
 )
 local weaponLabel =
-	newLabel("Weapon", detail, UDim2.fromOffset(16, 322), UDim2.fromOffset(328, 18), "", Fonts.Body, 13, Colors.InkSoft)
+	newLabel("Weapon", detail, UDim2.fromOffset(16, 322), UDim2.fromOffset(328, 18), "", Faces.Body, 13, Colors.InkSoft)
 local rarityLabel =
-	newLabel("Rarity", detail, UDim2.fromOffset(16, 340), UDim2.fromOffset(328, 18), "", Fonts.Body, 13, GOLD)
+	newLabel("Rarity", detail, UDim2.fromOffset(16, 340), UDim2.fromOffset(328, 18), "", Faces.Body, 13, GOLD)
 
 local bioLabel =
-	newLabel("Bio", detail, UDim2.fromOffset(16, 366), UDim2.fromOffset(328, 66), "", Fonts.Body, 13, Colors.Ink)
+	newLabel("Bio", detail, UDim2.fromOffset(16, 366), UDim2.fromOffset(328, 66), "", Faces.Body, 13, Colors.Ink)
 bioLabel.TextWrapped = true
 bioLabel.TextYAlignment = Enum.TextYAlignment.Top
 bioLabel.TextTransparency = 0.12
@@ -335,7 +299,7 @@ newLabel(
 	UDim2.fromOffset(16, 438),
 	UDim2.fromOffset(70, 22),
 	"Palette",
-	Fonts.Body,
+	Faces.Body,
 	12,
 	Colors.InkSoft
 )

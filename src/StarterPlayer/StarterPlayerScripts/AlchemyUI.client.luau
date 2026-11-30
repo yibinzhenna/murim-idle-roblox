@@ -8,12 +8,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local AlchemyConfig = require(ReplicatedStorage.Shared.AlchemyConfig)
-local CharacterArt = require(ReplicatedStorage.Shared.CharacterArt)
 local HerbConfig = require(ReplicatedStorage.Shared.HerbConfig)
 local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
 local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
 local PillConfig = require(ReplicatedStorage.Shared.PillConfig)
 local Realms = require(ReplicatedStorage.Shared.Realms)
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 type Snapshot = AlchemyConfig.Snapshot
@@ -26,11 +26,10 @@ local actionRemote = folder:WaitForChild(AlchemyConfig.ACTION_REMOTE_NAME) :: Re
 local syncRemote = folder:WaitForChild(AlchemyConfig.SYNC_REMOTE_NAME) :: RemoteEvent
 
 local Colors = UITheme.Colors
-local Fonts = UITheme.Fonts
+local Faces = UITheme.Faces
 local Actions = AlchemyConfig.Actions
 local FADE = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 -- Sits left of the Sect button (Codex is below Sect) so the bottom-right stack stays clear.
-local BUTTON_POSITION = UDim2.new(1, -168, 1, -80)
 local SHOWN_POSITION = UDim2.new(1, -168, 1, -136)
 local HIDDEN_POSITION = UDim2.new(1, -168, 1, -124)
 local INK = Colors.Lacquer
@@ -61,7 +60,7 @@ local function label(parent: Instance, text: string, props: { [string]: any }): 
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
 	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.Font = Fonts.Serif
+	l.FontFace = Faces.Serif
 	l.TextColor3 = INK
 	l.TextSize = UITheme.Sizes.BodyText
 	l.Text = text
@@ -77,7 +76,7 @@ local function button(parent: Instance, text: string, primary: boolean, onActiva
 	local b = Instance.new("TextButton")
 	b.AutoButtonColor = false
 	b.BackgroundColor3 = base
-	b.Font = Fonts.Button
+	b.FontFace = Faces.Button
 	b.TextSize = UITheme.Sizes.SmallText
 	b.TextColor3 = if primary then Colors.Parchment else INK
 	b.Text = text
@@ -106,39 +105,7 @@ screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 4
 screenGui.Parent = playerGui
 
-local toggle = Instance.new("TextButton")
-toggle.Name = "AlchemyButton"
-toggle.AnchorPoint = Vector2.new(1, 1)
-toggle.Position = BUTTON_POSITION
-toggle.Size = UDim2.fromOffset(132, 44)
-toggle.BackgroundColor3 = Colors.Lacquer
-toggle.AutoButtonColor = false
-toggle.Text = ""
-toggle.Parent = screenGui
-corner(toggle, 6)
-local toggleStroke = stroke(toggle, Colors.GoldMuted, 0.35)
-
-local toggleSeal = CharacterArt.BuildSealStamp("丹")
-toggleSeal.AnchorPoint = Vector2.new(0, 0.5)
-toggleSeal.Position = UDim2.new(0, 9, 0.5, 0)
-toggleSeal.Size = UDim2.fromOffset(28, 28)
-toggleSeal.Rotation = 3
-toggleSeal.Parent = toggle
-
-label(toggle, "Alchemy", {
-	Position = UDim2.fromOffset(42, 0),
-	Size = UDim2.new(1, -48, 1, 0),
-	TextXAlignment = Enum.TextXAlignment.Center,
-	TextColor3 = Colors.Parchment,
-	TextSize = 20,
-})
-
-toggle.MouseEnter:Connect(function()
-	TweenService:Create(toggleStroke, FADE, { Transparency = 0 }):Play()
-end)
-toggle.MouseLeave:Connect(function()
-	TweenService:Create(toggleStroke, FADE, { Transparency = 0.35 }):Play()
-end)
+local toggle = MurimFrame.dockButton(screenGui, playerGui, "Alchemy", "丹", "Alchemy")
 
 local panel = Instance.new("CanvasGroup")
 panel.Name = "AlchemyPavilion"

@@ -34,9 +34,9 @@ local C = {
 	Seal = UITheme.Colors.Cinnabar,
 	Cream = UITheme.Colors.Text,
 }
-local SERIF = UITheme.Fonts.Serif
-local SERIF_BOLD = UITheme.Fonts.Title
-local SANS_BOLD = UITheme.Fonts.Button
+local SERIF = UITheme.Faces.Serif
+local SERIF_BOLD = UITheme.Faces.Title
+local SANS_BOLD = UITheme.Faces.Button
 
 local STAGE_SIZE = Vector2.new(960, 600)
 local BOX_SIZE = Vector2.new(780, 160)
@@ -100,7 +100,7 @@ local function text(parent: Instance, props: { [string]: any }): TextLabel
 	local label = new("TextLabel", {
 		BackgroundTransparency = 1,
 		TextWrapped = true,
-		Font = SANS_BOLD,
+		FontFace = SANS_BOLD,
 		TextSize = 16,
 		TextColor3 = C.Ink,
 	}, parent)
@@ -180,7 +180,7 @@ local function fillPortrait(holder: Frame, line: Line, faceLeft: boolean)
 	text(seal, {
 		Size = UDim2.fromScale(1, 1),
 		Text = string.sub(line.speaker, 1, 1),
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 44,
 		TextColor3 = C.GoldPale,
 	})
@@ -250,21 +250,21 @@ local function build(): Refs
 	text(seal, {
 		Size = UDim2.fromScale(1, 1),
 		Text = "VS",
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 34,
 		TextColor3 = C.Cream,
 	})
 	local vsTitle = text(vs, {
 		Size = UDim2.new(1, 0, 0, 36),
 		Position = UDim2.fromOffset(0, 246),
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 30,
 		TextColor3 = C.Cream,
 	})
 	local vsSubtitle = text(vs, {
 		Size = UDim2.new(1, 0, 0, 24),
 		Position = UDim2.fromOffset(0, 286),
-		Font = SERIF,
+		FontFace = SERIF,
 		TextSize = 20,
 		TextColor3 = C.GoldPale,
 	})
@@ -295,7 +295,7 @@ local function build(): Refs
 	local body = text(page, {
 		Size = UDim2.new(1, -56, 1, -54),
 		Position = UDim2.fromOffset(28, 30),
-		Font = SERIF,
+		FontFace = SERIF,
 		TextSize = 24,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Top,
@@ -318,7 +318,7 @@ local function build(): Refs
 	local nameLabel = text(namePlate, {
 		Size = UDim2.new(1, -16, 1, 0),
 		Position = UDim2.fromOffset(8, 0),
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 18,
 		TextColor3 = C.Cream,
 		ZIndex = 2,
@@ -329,7 +329,7 @@ local function build(): Refs
 		Position = UDim2.fromOffset((STAGE_SIZE.X - 560) / 2, boxTop - PORTRAIT + 10),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = C.Lacquer,
-		Font = SERIF_BOLD,
+		FontFace = SERIF_BOLD,
 		TextSize = 20,
 		TextColor3 = C.GoldPale,
 		Visible = false,
@@ -343,7 +343,7 @@ local function build(): Refs
 		Position = UDim2.new(1, -24, 0, 24),
 		BackgroundColor3 = C.Lacquer,
 		Text = "Skip  »",
-		Font = SANS_BOLD,
+		FontFace = SANS_BOLD,
 		TextSize = 15,
 		TextColor3 = C.GoldPale,
 		AutoButtonColor = true,

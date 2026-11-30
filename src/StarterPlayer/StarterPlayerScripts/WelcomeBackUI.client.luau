@@ -45,7 +45,7 @@ local function label(parent: Instance, props: { [string]: any }): TextLabel
 	l.BackgroundTransparency = 1
 	l.TextXAlignment = Enum.TextXAlignment.Left
 	l.TextWrapped = true
-	l.Font = UITheme.Fonts.Serif
+	l.FontFace = UITheme.Faces.Serif
 	l.TextColor3 = Colors.Lacquer
 	l.TextSize = UITheme.Sizes.BodyText
 	for key, value in props do
@@ -114,7 +114,7 @@ local function statRow(parent: Instance, order: number, caption: string, value: 
 		Size = UDim2.new(0.45, 0, 1, 0),
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextColor3 = valueColor,
-		Font = UITheme.Fonts.Title,
+		FontFace = UITheme.Faces.Title,
 		TextSize = UITheme.Sizes.BodyText,
 	})
 end
@@ -168,7 +168,7 @@ local function show(summary: Summary)
 	seal.Text = "閉關"
 	seal.TextColor3 = Colors.Parchment
 	seal.TextScaled = true
-	seal.Font = UITheme.Fonts.Serif
+	seal.FontFace = UITheme.Faces.Serif
 	seal.Parent = panel
 	corner(seal, 4)
 
@@ -189,7 +189,7 @@ local function show(summary: Summary)
 		Text = summary.title,
 		Size = UDim2.new(1, -48, 0, 28),
 		TextSize = UITheme.Sizes.TitleText,
-		Font = UITheme.Fonts.Serif,
+		FontFace = UITheme.Faces.Serif,
 		LayoutOrder = 1,
 	})
 	label(body, {
@@ -221,7 +221,7 @@ local function show(summary: Summary)
 	button.BackgroundColor3 = Colors.JadeDark
 	button.Text = "Continue cultivating"
 	button.TextColor3 = Colors.Parchment
-	button.Font = UITheme.Fonts.Serif
+	button.FontFace = UITheme.Faces.Serif
 	button.TextSize = UITheme.Sizes.BodyText
 	button.Parent = body
 	corner(button, 6)

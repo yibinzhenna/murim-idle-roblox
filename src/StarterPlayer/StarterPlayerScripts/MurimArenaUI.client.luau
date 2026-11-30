@@ -19,6 +19,7 @@ local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
 local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
 local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 
+script.Parent:WaitForChild("CombatVFX") -- sibling modules may be cloned after this script starts
 local CombatVFX = require(script.Parent.CombatVFX)
 
 type UnitSnapshot = BattleRemotes.UnitSnapshot
@@ -74,9 +75,9 @@ local FACTIONS: { [string]: { robe: Color3, trim: Color3 } } = {
 	violet = { robe = hex("#5A3A6E"), trim = hex("#D9B76A") },
 }
 
-local TITLE_FONT = UITheme.Fonts.Title
-local BOLD_FONT = UITheme.Fonts.Button
-local BODY_FONT = UITheme.Fonts.Body
+local TITLE_FONT = UITheme.Faces.Title
+local BOLD_FONT = UITheme.Faces.Button
+local BODY_FONT = UITheme.Faces.Body
 
 local REF_HEIGHT = 720
 local MIN_WIDTH = 1280
@@ -125,7 +126,7 @@ local function label(
 	position: UDim2,
 	textSize: number,
 	color: Color3,
-	font: Enum.Font?,
+	font: Font?,
 	z: number?
 ): TextLabel
 	return make("TextLabel", {
@@ -135,7 +136,7 @@ local function label(
 		BackgroundTransparency = 1,
 		TextSize = textSize,
 		TextColor3 = color,
-		Font = font or BOLD_FONT,
+		FontFace = font or BOLD_FONT,
 		ZIndex = z or 1,
 		TextScaled = false,
 	}, parent)
@@ -813,7 +814,7 @@ local challengeButton: TextButton = make("TextButton", {
 	Text = "Challenge Boss",
 	TextColor3 = C.Cream,
 	TextSize = 14,
-	Font = BOLD_FONT,
+	FontFace = BOLD_FONT,
 	AutoButtonColor = true,
 	ZIndex = 33,
 }, stagePanel)
@@ -1161,7 +1162,7 @@ local function controlButton(text: string): TextButton
 		Text = text,
 		TextColor3 = C.Parchment,
 		TextSize = 15,
-		Font = BOLD_FONT,
+		FontFace = BOLD_FONT,
 		ZIndex = 46,
 	}, controls)
 	round(button, 4)
@@ -1287,7 +1288,7 @@ local closeModal: TextButton = make("TextButton", {
 	Text = UITheme.Glyphs.Close,
 	TextColor3 = C.Cream,
 	TextSize = 16,
-	Font = BOLD_FONT,
+	FontFace = BOLD_FONT,
 	ZIndex = 67,
 }, modal)
 round(closeModal)
@@ -1345,7 +1346,7 @@ local function ensureStageRow(index: number): StageRow
 		Text = "Challenge",
 		TextColor3 = C.Cream,
 		TextSize = 14,
-		Font = BOLD_FONT,
+		FontFace = BOLD_FONT,
 		ZIndex = 66,
 	}, row)
 	round(button)
@@ -1640,7 +1641,7 @@ local storylineButton: TextButton = make("TextButton", {
 	Text = "山門  Act I · Mountain Gate",
 	TextColor3 = C.Cream,
 	TextSize = 15,
-	Font = BOLD_FONT,
+	FontFace = BOLD_FONT,
 	ZIndex = 67,
 }, modal)
 round(storylineButton)

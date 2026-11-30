@@ -74,12 +74,12 @@ local function addStroke(parent: GuiObject, color: Color3, transparency: number,
 	return stroke
 end
 
-local function createLabel(name: string, parent: Instance, text: string, font: Enum.Font, size: number, color: Color3)
+local function createLabel(name: string, parent: Instance, text: string, font: Font, size: number, color: Color3)
 	local label = Instance.new("TextLabel")
 	label.Name = name
 	label.BackgroundTransparency = 1
 	label.Text = text
-	label.Font = font
+	label.FontFace = font
 	label.TextSize = size
 	label.TextColor3 = color
 	label.TextWrapped = true
@@ -129,7 +129,7 @@ local function createSummonPanel(): ScreenGui
 	titleLabel.BackgroundTransparency = 1
 	titleLabel.Text = "Martial Summon"
 	titleLabel.TextColor3 = UITheme.Colors.Gold
-	titleLabel.Font = UITheme.Fonts.Title
+	titleLabel.FontFace = UITheme.Faces.Title
 	titleLabel.TextSize = UITheme.Sizes.TitleText
 	titleLabel.Parent = panelFrame
 
@@ -141,7 +141,7 @@ local function createSummonPanel(): ScreenGui
 	infoLabel.Text =
 		"Summon ancient martial manuals to boost your Qi cultivation.\n\n10x Summon guarantees at least one Rare+ manual!"
 	infoLabel.TextColor3 = UITheme.Colors.Text
-	infoLabel.Font = UITheme.Fonts.Body
+	infoLabel.FontFace = UITheme.Faces.Body
 	infoLabel.TextSize = UITheme.Sizes.SmallText
 	infoLabel.TextWrapped = true
 	infoLabel.TextYAlignment = Enum.TextYAlignment.Top
@@ -154,7 +154,7 @@ local function createSummonPanel(): ScreenGui
 	singleButton.BackgroundColor3 = UITheme.Colors.Jade
 	singleButton.Text = string.format("Summon 1x\n%d Spirit Stones", Summons.SINGLE_COST)
 	singleButton.TextColor3 = UITheme.Colors.Ink
-	singleButton.Font = UITheme.Fonts.Body
+	singleButton.FontFace = UITheme.Faces.Body
 	singleButton.TextSize = UITheme.Sizes.BodyText
 	singleButton.BorderSizePixel = 0
 	singleButton.Parent = panelFrame
@@ -170,7 +170,7 @@ local function createSummonPanel(): ScreenGui
 	multiButton.BackgroundColor3 = UITheme.Colors.Gold
 	multiButton.Text = string.format("Summon 10x\n%d Spirit Stones", Summons.MULTI_COST)
 	multiButton.TextColor3 = UITheme.Colors.Ink
-	multiButton.Font = UITheme.Fonts.Body
+	multiButton.FontFace = UITheme.Faces.Body
 	multiButton.TextSize = UITheme.Sizes.BodyText
 	multiButton.BorderSizePixel = 0
 	multiButton.Parent = panelFrame
@@ -186,7 +186,7 @@ local function createSummonPanel(): ScreenGui
 	closeButton.BackgroundColor3 = UITheme.Colors.InkLight
 	closeButton.Text = UITheme.Glyphs.Close
 	closeButton.TextColor3 = UITheme.Colors.Text
-	closeButton.Font = UITheme.Fonts.Button
+	closeButton.FontFace = UITheme.Faces.Button
 	closeButton.TextSize = 22
 	closeButton.BorderSizePixel = 0
 	closeButton.Parent = panelFrame
@@ -305,7 +305,7 @@ local function buildCharacterContent(cell: CanvasGroup, entry: DisplayEntry, isS
 		"BonusLabel",
 		cell,
 		if isSingle then entry.bonusText else entry.shortBonusText,
-		if isSingle then UITheme.Fonts.Serif else UITheme.Fonts.Body,
+		if isSingle then UITheme.Faces.Serif else UITheme.Faces.Body,
 		if isSingle then 20 else 12,
 		Colors.Jade:Lerp(Colors.Parchment, 0.35)
 	)
@@ -357,7 +357,7 @@ local function buildManualContent(cell: CanvasGroup, entry: DisplayEntry, isSing
 	local top = inset + sealSize + (if isSingle then 14 else 6)
 	local nameHeight = if isSingle then 52 else 34
 	local nameLabel =
-		createLabel("NameLabel", body, entry.name, UITheme.Fonts.Serif, if isSingle then 26 else 15, Colors.Parchment)
+		createLabel("NameLabel", body, entry.name, UITheme.Faces.Serif, if isSingle then 26 else 15, Colors.Parchment)
 	nameLabel.Position = UDim2.fromOffset(inset, top)
 	nameLabel.Size = UDim2.new(1, -inset * 2, 0, nameHeight)
 	nameLabel.TextYAlignment = Enum.TextYAlignment.Top
@@ -366,7 +366,7 @@ local function buildManualContent(cell: CanvasGroup, entry: DisplayEntry, isSing
 		"RarityLabel",
 		body,
 		string.upper(tier.name),
-		UITheme.Fonts.Body,
+		UITheme.Faces.Body,
 		if isSingle then 13 else 10,
 		style.glow
 	)
@@ -391,7 +391,7 @@ local function buildManualContent(cell: CanvasGroup, entry: DisplayEntry, isSing
 		})
 		dividerFade.Parent = divider
 
-		local loreLabel = createLabel("LoreLabel", body, entry.lore, UITheme.Fonts.Body, 14, Colors.ParchmentDim)
+		local loreLabel = createLabel("LoreLabel", body, entry.lore, UITheme.Faces.Body, 14, Colors.ParchmentDim)
 		loreLabel.Position = UDim2.fromOffset(inset, top + nameHeight + 44)
 		loreLabel.Size = UDim2.new(1, -inset * 2, 0, 110)
 		loreLabel.TextYAlignment = Enum.TextYAlignment.Top
@@ -402,7 +402,7 @@ local function buildManualContent(cell: CanvasGroup, entry: DisplayEntry, isSing
 		"BonusLabel",
 		body,
 		if isSingle then entry.bonusText else entry.shortBonusText,
-		if isSingle then UITheme.Fonts.Serif else UITheme.Fonts.Body,
+		if isSingle then UITheme.Faces.Serif else UITheme.Faces.Body,
 		if isSingle then 20 else 12,
 		Colors.Jade:Lerp(Colors.Parchment, 0.35)
 	)
@@ -476,7 +476,7 @@ local function createRevealButton(name: string, parent: Instance, text: string, 
 	button.BackgroundTransparency = if isPrimary then 0 else 0.2
 	button.Text = text
 	button.TextColor3 = if isPrimary then Colors.Lacquer else Colors.ParchmentDim
-	button.Font = UITheme.Fonts.Serif
+	button.FontFace = UITheme.Faces.Serif
 	button.TextSize = 20
 	button.AutoButtonColor = false
 	button.BorderSizePixel = 0

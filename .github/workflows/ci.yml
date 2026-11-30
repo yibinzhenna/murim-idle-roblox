@@ -32,3 +32,9 @@ jobs:
 
       - name: Lint with Selene
         run: selene src/
+
+      - name: Fetch Roblox type definitions for luau-lsp
+        run: curl -fsSL https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.70.1/scripts/globalTypes.d.luau -o globalTypes.d.luau
+
+      - name: Verify UITheme keys, requires, types and headless boot
+        run: lune run tools/verify/verify.luau --strict

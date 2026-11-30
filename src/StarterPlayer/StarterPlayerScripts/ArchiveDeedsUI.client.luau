@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 
 local ArchiveConfig = require(ReplicatedStorage.Shared.ArchiveConfig)
 local ArchiveRemotes = require(ReplicatedStorage.Shared.ArchiveRemotes)
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 type Snapshot = ArchiveRemotes.Snapshot
@@ -23,7 +24,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 local actionRemote = ArchiveRemotes.getRemote(ArchiveRemotes.ACTION)
 local syncRemote = ArchiveRemotes.getRemote(ArchiveRemotes.SYNC)
 
-local Fonts = UITheme.Fonts
+local Faces = UITheme.Faces
 local Actions = ArchiveRemotes.Actions
 local rgb = Color3.fromRGB
 
@@ -43,8 +44,6 @@ local FADE = TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 local NOTICE_SECONDS = 3
 
 -- Left of RebirthUI's "道" button at (1,-76,1,-136), above the Gear|Shop / Alchemy column.
-local BUTTON_SIZE = 44
-local BUTTON_POSITION = UDim2.new(1, -128, 1, -136)
 local SCROLL_SIZE = Vector2.new(540, 620)
 local ROW_HEIGHT = 72
 local ROW_GAP = 8
@@ -90,7 +89,7 @@ local function label(parent: Instance, text: string, props: { [string]: any }): 
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
 	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.Font = Fonts.Serif
+	l.FontFace = Faces.Serif
 	l.TextColor3 = INK
 	l.TextSize = UITheme.Sizes.BodyText
 	l.TextTruncate = Enum.TextTruncate.AtEnd
@@ -128,28 +127,7 @@ screenGui.DisplayOrder = 6
 
 -- Button ----------------------------------------------------------------------------------------------
 
-local toggle = Instance.new("TextButton")
-toggle.Name = "ArchiveDeedsButton"
-toggle.AnchorPoint = Vector2.new(1, 1)
-toggle.Position = BUTTON_POSITION
-toggle.Size = UDim2.fromOffset(BUTTON_SIZE, BUTTON_SIZE)
-toggle.BackgroundColor3 = LACQUER
-toggle.AutoButtonColor = false
-toggle.Text = ""
-toggle.Parent = screenGui
-corner(toggle, 6)
-local toggleStroke = stroke(toggle, GOLD, 0.35, 1.5)
-
-local toggleInner = frame(toggle, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), PARCHMENT)
-corner(toggleInner, 4)
-stroke(toggleInner, GOLD, 0.4)
-label(toggleInner, "錄", {
-	Size = UDim2.fromScale(1, 1),
-	TextXAlignment = Enum.TextXAlignment.Center,
-	TextColor3 = LACQUER,
-	TextSize = 22,
-	Font = Fonts.Title,
-})
+local toggle = MurimFrame.dockButton(screenGui, playerGui, "Deeds", "錄", "Deeds")
 
 local readyDot = frame(toggle, UDim2.fromOffset(12, 12), UDim2.new(1, -2, 0, 2), GOLD)
 readyDot.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -170,11 +148,9 @@ label(tooltip, "Archive of Deeds", {
 
 toggle.MouseEnter:Connect(function()
 	tooltip.Visible = not isOpen
-	TweenService:Create(toggleStroke, FADE, { Transparency = 0 }):Play()
 end)
 toggle.MouseLeave:Connect(function()
 	tooltip.Visible = false
-	TweenService:Create(toggleStroke, FADE, { Transparency = 0.35 }):Play()
 end)
 
 -- Scroll ----------------------------------------------------------------------------------------------
@@ -206,24 +182,9 @@ local body = frame(scroll, UDim2.new(1, -20, 1, -20), UDim2.fromOffset(10, 10), 
 body.Active = true
 stroke(body, GOLD, 0.2, 1.5)
 
-local function roller(y: UDim)
-	local bar = frame(scroll, UDim2.new(1, 0, 0, 20), UDim2.new(UDim.new(0, 0), y), LACQUER)
-	bar.ZIndex = 3
-	corner(bar, 6)
-	stroke(bar, GOLD, 0.1, 1.5)
-	local inlay = frame(bar, UDim2.new(1, -40, 0, 2), UDim2.new(0, 20, 0.5, -1), GOLD)
-	inlay.BackgroundTransparency = 0.35
-	inlay.ZIndex = 4
-	for _, x in { 0, 1 } do
-		local knob = frame(bar, UDim2.fromOffset(12, 28), UDim2.new(x, 0, 0.5, 0), GOLD)
-		knob.AnchorPoint = Vector2.new(0.5, 0.5)
-		knob.ZIndex = 4
-		corner(knob, 4)
-		stroke(knob, LACQUER_DEEP, 0.2)
-	end
-end
-roller(UDim.new(0, 0))
-roller(UDim.new(1, -20))
+MurimFrame.roller(scroll, UDim2.new(), nil, 3)
+MurimFrame.roller(scroll, UDim2.fromScale(0, 1), Vector2.new(0, 1), 3)
+MurimFrame.dress(body, { rollers = false })
 
 local title = label(body, "Archive of Deeds", {
 	Position = UDim2.fromOffset(0, 16),
@@ -231,7 +192,7 @@ local title = label(body, "Archive of Deeds", {
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = GOLD,
 	TextSize = 30,
-	Font = Fonts.Display,
+	FontFace = Faces.Display,
 })
 outline(title, 0)
 local subtitle = label(body, "", {
@@ -248,14 +209,13 @@ closeButton.AutoButtonColor = false
 closeButton.Size = UDim2.fromOffset(28, 28)
 closeButton.Position = UDim2.new(1, -42, 0, 18)
 closeButton.BackgroundColor3 = LACQUER
-closeButton.Font = Fonts.Button
+closeButton.FontFace = Faces.Button
 closeButton.TextSize = 14
 closeButton.TextColor3 = PARCHMENT
 closeButton.Text = UITheme.Glyphs.Close
 closeButton.Parent = body
 outline(closeButton)
-corner(closeButton, 6)
-stroke(closeButton, GOLD, 0.2)
+MurimFrame.closeSeal(closeButton)
 
 local rule = frame(body, UDim2.new(1, -32, 0, 1), UDim2.fromOffset(16, 76), GOLD)
 rule.BackgroundTransparency = 0.3
@@ -271,13 +231,14 @@ for index, section in ArchiveConfig.Sections do
 	button.AutoButtonColor = false
 	button.Size = UDim2.new(0.5, -22, 0, 34)
 	button.Position = UDim2.new((index - 1) * 0.5, if index == 1 then 16 else 6, 0, 88)
-	button.Font = Fonts.Title
+	button.FontFace = Faces.Title
 	button.TextSize = 17
 	button.Text = `{section.hanzi}  {section.title}`
 	button.Parent = body
 	outline(button)
-	corner(button, 6)
+	corner(button, 4)
 	local tabStroke = stroke(button, GOLD, 0.3, 1.5)
+	MurimFrame.button(button)
 	local dot = frame(button, UDim2.fromOffset(10, 10), UDim2.new(1, -4, 0, 4), GOLD)
 	dot.AnchorPoint = Vector2.new(0.5, 0.5)
 	dot.Visible = false
@@ -333,7 +294,7 @@ local function buildRow(milestone: Milestone): Row
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextColor3 = GOLD,
 			TextSize = 26,
-			Font = Fonts.Title,
+			FontFace = Faces.Title,
 		}),
 		0.1
 	)
@@ -343,7 +304,7 @@ local function buildRow(milestone: Milestone): Row
 		Size = UDim2.new(1, -190, 0, 20),
 		TextColor3 = LACQUER,
 		TextSize = 18,
-		Font = Fonts.Title,
+		FontFace = Faces.Title,
 	})
 	label(root, ArchiveConfig.describe(milestone), {
 		Position = UDim2.fromOffset(72, 26),
@@ -356,7 +317,7 @@ local function buildRow(milestone: Milestone): Row
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextColor3 = INK_SOFT,
 		TextSize = 14,
-		Font = Fonts.Numbers,
+		FontFace = Faces.Numbers,
 	})
 	local track = frame(root, UDim2.new(1, -190, 0, 6), UDim2.fromOffset(72, 45), TRACK_COLOR)
 	corner(track, 3)
@@ -375,11 +336,12 @@ local function buildRow(milestone: Milestone): Row
 	claim.AnchorPoint = Vector2.new(1, 0.5)
 	claim.Size = UDim2.fromOffset(96, 34)
 	claim.Position = UDim2.new(1, -10, 0.5, 0)
-	claim.Font = Fonts.Button
+	claim.FontFace = Faces.Button
 	claim.TextSize = 16
 	claim.Parent = root
-	corner(claim, 6)
+	corner(claim, 4)
 	local claimStroke = stroke(claim, GOLD, 0.2, 1.5)
+	MurimFrame.button(claim, { textStroke = true })
 	claim.Activated:Connect(function()
 		local s = snapshot
 		if s and not s.claimed[milestone.id] then
@@ -406,7 +368,7 @@ local footnote = label(body, "Hero collection chests are claimed in Heroes > Arc
 	Size = UDim2.new(1, -32, 0, 16),
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = INK_SOFT,
-	TextSize = 13,
+	TextSize = 14,
 })
 footnote.TextWrapped = true
 

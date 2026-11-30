@@ -7,10 +7,10 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
-local CharacterArt = require(ReplicatedStorage.Shared.CharacterArt)
 local Characters = require(ReplicatedStorage.Shared.Characters)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local SectConfig = require(ReplicatedStorage.Shared.SectConfig)
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 type Snapshot = SectConfig.Snapshot
@@ -23,7 +23,7 @@ local actionRemote = folder:WaitForChild(SectConfig.ACTION_REMOTE_NAME) :: Remot
 local syncRemote = folder:WaitForChild(SectConfig.SYNC_REMOTE_NAME) :: RemoteEvent
 
 local Colors = UITheme.Colors
-local Fonts = UITheme.Fonts
+local Faces = UITheme.Faces
 local Actions = SectConfig.Actions
 local FADE = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 local SHOWN_POSITION = UDim2.new(1, -24, 1, -136)
@@ -55,7 +55,7 @@ local function label(parent: Instance, text: string, props: { [string]: any }): 
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
 	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.Font = Fonts.Serif
+	l.FontFace = Faces.Serif
 	l.TextColor3 = INK
 	l.TextSize = UITheme.Sizes.BodyText
 	l.Text = text
@@ -71,7 +71,7 @@ local function button(parent: Instance, text: string, primary: boolean, onActiva
 	local b = Instance.new("TextButton")
 	b.AutoButtonColor = false
 	b.BackgroundColor3 = base
-	b.Font = Fonts.Button
+	b.FontFace = Faces.Button
 	b.TextSize = UITheme.Sizes.SmallText
 	b.TextColor3 = if primary then Colors.Parchment else INK
 	b.Text = text
@@ -99,39 +99,7 @@ screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 4
 screenGui.Parent = playerGui
 
-local toggle = Instance.new("TextButton")
-toggle.Name = "SectButton"
-toggle.AnchorPoint = Vector2.new(1, 1)
-toggle.Position = UDim2.new(1, -24, 1, -80)
-toggle.Size = UDim2.fromOffset(132, 44)
-toggle.BackgroundColor3 = Colors.Lacquer
-toggle.AutoButtonColor = false
-toggle.Text = ""
-toggle.Parent = screenGui
-corner(toggle, 6)
-local toggleStroke = stroke(toggle, Colors.GoldMuted, 0.35)
-
-local toggleSeal = CharacterArt.BuildSealStamp("宗")
-toggleSeal.AnchorPoint = Vector2.new(0, 0.5)
-toggleSeal.Position = UDim2.new(0, 9, 0.5, 0)
-toggleSeal.Size = UDim2.fromOffset(28, 28)
-toggleSeal.Rotation = -3
-toggleSeal.Parent = toggle
-
-label(toggle, "Sect", {
-	Position = UDim2.fromOffset(46, 0),
-	Size = UDim2.new(1, -54, 1, 0),
-	TextXAlignment = Enum.TextXAlignment.Center,
-	TextColor3 = Colors.Parchment,
-	TextSize = 22,
-})
-
-toggle.MouseEnter:Connect(function()
-	TweenService:Create(toggleStroke, FADE, { Transparency = 0 }):Play()
-end)
-toggle.MouseLeave:Connect(function()
-	TweenService:Create(toggleStroke, FADE, { Transparency = 0.35 }):Play()
-end)
+local toggle = MurimFrame.dockButton(screenGui, playerGui, "Sect", "宗", "Sect")
 
 local panel = Instance.new("CanvasGroup")
 panel.Name = "SectHall"

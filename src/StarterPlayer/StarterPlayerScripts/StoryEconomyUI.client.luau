@@ -7,6 +7,7 @@ local TweenService = game:GetService("TweenService")
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Gear = require(ReplicatedStorage.Shared.Gear)
 local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 type Snapshot = StoryEconomyNet.Snapshot
@@ -30,11 +31,14 @@ local Palette = {
 	Cinnabar = UITheme.Colors.CinnabarBright,
 }
 
-local Fonts = {
-	Title = UITheme.Fonts.Title,
-	Body = UITheme.Fonts.Body,
-	Button = UITheme.Fonts.Button,
+local Faces = {
+	Title = UITheme.Faces.Title,
+	Body = UITheme.Faces.Body,
+	Button = UITheme.Faces.Button,
 }
+
+-- Hanzi seals for the 2x2 armory plaques: sword, robe, talisman, manual.
+local ARMORY_SEALS = { "劍", "袍", "符", "典" }
 
 local EASE = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local PANEL_SIZE = Vector2.new(640, 480)
@@ -107,7 +111,7 @@ end
 
 type LabelOptions = {
 	color: Color3?,
-	font: Enum.Font?,
+	font: Font?,
 	textSize: number?,
 	xAlign: Enum.TextXAlignment?,
 	yAlign: Enum.TextYAlignment?,
@@ -124,7 +128,7 @@ local function label(parent: Instance, text: string, size: UDim2, options: Label
 	l.Position = opts.position or UDim2.fromOffset(0, 0)
 	l.Text = text
 	l.TextColor3 = opts.color or Palette.Paper
-	l.Font = opts.font or Fonts.Body
+	l.FontFace = opts.font or Faces.Body
 	l.TextSize = opts.textSize or UITheme.Sizes.SmallText
 	l.TextXAlignment = opts.xAlign or Enum.TextXAlignment.Left
 	l.TextYAlignment = opts.yAlign or Enum.TextYAlignment.Center
@@ -162,12 +166,13 @@ local function button(parent: Instance, text: string, size: UDim2, style: Button
 	b.Size = size
 	b.BorderSizePixel = 0
 	b.Text = text
-	b.Font = Fonts.Button
+	b.FontFace = Faces.Button
 	b.TextSize = UITheme.Sizes.SmallText
 	b.Parent = parent
-	corner(b, 5)
+	corner(b, 4)
 	local s = stroke(b, Palette.GoldDim, 0.2)
 	styleButton(b, s, style)
+	MurimFrame.button(b)
 
 	local function restingColor(): Color3
 		return if b:GetAttribute("Style") == "primary" then Palette.Jade else Palette.LacquerRaised
@@ -222,22 +227,15 @@ screenGui.Parent = playerGui
 
 -- Gear / Shop toggles (bottom-right, beside Codex) --------------------------------
 
-local bar = frame(screenGui, UDim2.fromOffset(132, 44), UDim2.new(1, -168, 1, -24), UITheme.Colors.Lacquer)
-bar.Name = "ToggleBar"
-bar.AnchorPoint = Vector2.new(1, 1)
-corner(bar, 6)
-stroke(bar, UITheme.Colors.GoldMuted, 0.35)
-pad(bar, 6)
-listLayout(bar, Enum.FillDirection.Horizontal, 8)
-
 local tabButtons: { [PageName]: TextButton } = {}
 local setPage: (page: PageName?) -> ()
 
-for index, page in { "Gear", "Shop" } do
-	local tab = button(bar, page, UDim2.fromOffset(56, 32), "ghost", function()
+for _, entry in { { "Gear", "劍" }, { "Shop", "市" } } do
+	local page = entry[1]
+	local tab = MurimFrame.dockButton(screenGui, playerGui, page, entry[2], page)
+	tab.Activated:Connect(function()
 		setPage(if activePage == page then nil else page)
 	end)
-	tab.LayoutOrder = index
 	tabButtons[page] = tab
 end
 
@@ -259,14 +257,14 @@ panelStroke.Thickness = 3
 pad(panel, 16)
 
 local headerTitle = label(panel, "", UDim2.new(1, -40, 0, 26), {
-	font = Fonts.Title,
+	font = Faces.Title,
 	textSize = 20,
 	color = Palette.Gold,
 })
 local headerSubtitle = label(panel, "", UDim2.new(1, -40, 0, 18), {
-	position = UDim2.fromOffset(0, 26),
+	position = UDim2.fromOffset(0, 32),
 	color = Palette.PaperDim,
-	textSize = 13,
+	textSize = 14,
 })
 local headerRule = frame(panel, UDim2.new(1, 0, 0, 1), UDim2.fromOffset(0, 52), Palette.GoldDim)
 headerRule.BackgroundTransparency = 0.6
@@ -275,7 +273,10 @@ local closeButton = button(panel, UITheme.Glyphs.Close, UDim2.fromOffset(30, 30)
 	setPage(nil)
 end)
 closeButton.Position = UDim2.new(1, -30, 0, 0)
-closeButton.TextSize = 20
+MurimFrame.closeSeal(closeButton)
+MurimFrame.dress(panel, { bleed = 16 })
+MurimFrame.shelf(headerTitle)
+headerTitle.Size = UDim2.new(0, 320, 0, 28)
 
 local body = frame(panel, UDim2.new(1, 0, 1, -64), UDim2.fromOffset(0, 64))
 
@@ -301,13 +302,13 @@ stroke(toast, Palette.GoldDim, 0.35)
 local toastAccent = frame(toast, UDim2.new(0, 3, 1, -16), UDim2.fromOffset(10, 8), Palette.Gold)
 local toastTitle = label(toast, "", UDim2.new(1, -34, 0, 22), {
 	position = UDim2.fromOffset(22, 8),
-	font = Fonts.Title,
+	font = Faces.Title,
 	textSize = 15,
 	color = Palette.Gold,
 })
 local toastText = label(toast, "", UDim2.new(1, -34, 0, 26), {
 	position = UDim2.fromOffset(22, 30),
-	textSize = 13,
+	textSize = 14,
 	color = Palette.Paper,
 	yAlign = Enum.TextYAlignment.Top,
 })
@@ -348,7 +349,7 @@ local characterTabs = frame(gearPage, UDim2.new(1, 0, 0, 40))
 listLayout(characterTabs, Enum.FillDirection.Horizontal, 8)
 local gearInfo = label(gearPage, "", UDim2.new(1, -176, 0, 28), {
 	position = UDim2.fromOffset(0, 48),
-	textSize = 13,
+	textSize = 14,
 	color = Palette.PaperDim,
 })
 local scrollToggle: TextButton
@@ -358,7 +359,7 @@ scrollToggle = button(gearPage, "", UDim2.fromOffset(168, 28), "ghost", function
 	renderGear()
 end)
 scrollToggle.Position = UDim2.new(1, -168, 0, 48)
-scrollToggle.TextSize = 12
+scrollToggle.TextSize = 14
 
 local gearGrid = frame(gearPage, UDim2.new(1, 0, 1, -86), UDim2.fromOffset(0, 86))
 
@@ -381,7 +382,7 @@ renderGear = function()
 			end
 		)
 		tab.LayoutOrder = index
-		tab.TextSize = 12
+		tab.TextSize = 14
 	end
 
 	local slotLevels = state.gearLevels[selectedCharacterId] or {}
@@ -422,32 +423,34 @@ renderGear = function()
 
 		local card = frame(gearGrid, UDim2.fromScale(1, 1), nil, Palette.LacquerRaised)
 		card.LayoutOrder = index
-		corner(card, 6)
+		corner(card, 4)
 		stroke(card, Palette.GoldDim, 0.6)
 		pad(card, 12)
+		MurimFrame.carve(card)
+		MurimFrame.waxSeal(card, ARMORY_SEALS[index] or "器", 32, UDim2.new(1, -32, 0, 22))
 
-		label(card, slot.name, UDim2.new(0.6, 0, 0, 20), { font = Fonts.Title, textSize = 16, color = Palette.Gold })
+		label(card, slot.name, UDim2.new(0.6, 0, 0, 20), { font = Faces.Title, textSize = 16, color = Palette.Gold })
 		label(card, slot.stat, UDim2.new(0.4, 0, 0, 20), {
 			position = UDim2.fromScale(0.6, 0),
-			textSize = 12,
+			textSize = 14,
 			color = Palette.PaperDim,
 			xAlign = Enum.TextXAlignment.Right,
 		})
 		label(card, if level == 0 then "Unforged" else `Lv {level} / {Gear.MAX_LEVEL}`, UDim2.new(1, 0, 0, 18), {
 			position = UDim2.fromOffset(0, 24),
-			font = Fonts.Title,
+			font = Faces.Title,
 			textSize = 14,
 			color = Palette.Paper,
 		})
 		local gainText = if cost then `  ·  next +{nextGain}` else ""
 		label(card, `Power +{bonus}{gainText}`, UDim2.new(1, 0, 0, 16), {
 			position = UDim2.fromOffset(0, 44),
-			textSize = 12,
+			textSize = 14,
 			color = Palette.Jade,
 		})
 		label(card, slot.description, UDim2.new(1, 0, 0, 16), {
 			position = UDim2.fromOffset(0, 62),
-			textSize = 11,
+			textSize = 14,
 			color = Palette.PaperDim,
 		})
 
@@ -476,7 +479,7 @@ label(
 	shopPage,
 	"Gems are earned from story clears and act milestones. Exchange them for Coins, summon stones, or scrolls.",
 	UDim2.new(1, 0, 0, 20),
-	{ textSize = 12, color = Palette.PaperDim }
+	{ textSize = 14, color = Palette.PaperDim }
 )
 local shopColumns = frame(shopPage, UDim2.new(1, 0, 1, -30), UDim2.fromOffset(0, 30))
 
@@ -498,7 +501,7 @@ local function renderShop()
 		column.LayoutOrder = columnIndex
 		local columnLayout = listLayout(column, Enum.FillDirection.Vertical, 8)
 		columnLayout.VerticalAlignment = Enum.VerticalAlignment.Top
-		label(column, category, UDim2.new(1, 0, 0, 20), { font = Fonts.Title, textSize = 14, color = Palette.Gold })
+		MurimFrame.shelf(label(column, category, UDim2.new(1, 0, 0, 24), { font = Faces.Title, textSize = 16 }))
 
 		local order = 1
 		for _, item in Economy.ShopItems do
@@ -508,20 +511,21 @@ local function renderShop()
 			order += 1
 			local card = frame(column, UDim2.new(1, 0, 0, 144), nil, Palette.LacquerRaised)
 			card.LayoutOrder = order
-			corner(card, 6)
+			corner(card, 4)
 			stroke(card, Palette.GoldDim, 0.6)
 			pad(card, 10)
+			MurimFrame.carve(card)
 
-			label(card, item.name, UDim2.new(1, 0, 0, 18), { font = Fonts.Title, textSize = 13 })
+			label(card, item.name, UDim2.new(1, 0, 0, 18), { font = Faces.Title, textSize = 14 })
 			label(card, item.description, UDim2.new(1, 0, 0, 32), {
 				position = UDim2.fromOffset(0, 20),
-				textSize = 11,
+				textSize = 14,
 				color = Palette.PaperDim,
 				yAlign = Enum.TextYAlignment.Top,
 			})
 			label(card, Economy.describeGrant(item.grant), UDim2.new(1, 0, 0, 16), {
 				position = UDim2.fromOffset(0, 56),
-				textSize = 12,
+				textSize = 14,
 				color = Palette.Jade,
 			})
 			local affordable = state.gems >= item.gemCost
@@ -548,13 +552,8 @@ local PAGE_HEADERS: { [PageName]: { string } } = {
 }
 
 local function renderActive()
-	local tabStrokes: { [PageName]: UIStroke? } = {}
 	for page, tab in tabButtons do
-		tabStrokes[page] = tab:FindFirstChildOfClass("UIStroke")
-		local s = tabStrokes[page]
-		if s then
-			styleButton(tab, s, if page == activePage then "primary" else "ghost")
-		end
+		MurimFrame.setDockActive(tab, page == activePage)
 	end
 
 	if activePage == "Gear" then

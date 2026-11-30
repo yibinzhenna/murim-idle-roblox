@@ -13,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 local RebirthRemotes = require(ReplicatedStorage.RebirthRemotes)
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 type Snapshot = RebirthRemotes.Snapshot
@@ -23,7 +24,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 local actionRemote = RebirthRemotes.getRemote(RebirthRemotes.ACTION)
 local syncRemote = RebirthRemotes.getRemote(RebirthRemotes.SYNC)
 
-local Fonts = UITheme.Fonts
+local Faces = UITheme.Faces
 local Actions = RebirthRemotes.Actions
 local rgb = Color3.fromRGB
 
@@ -44,8 +45,6 @@ local NOTICE_SECONDS = 3
 local CONFIRM_SECONDS = 5
 
 -- Above Sect/Codex, left of BountyUI's narrow-screen fallback slot at (1,-24,1,-136).
-local BUTTON_SIZE = 44
-local BUTTON_POSITION = UDim2.new(1, -76, 1, -136)
 local SCROLL_SIZE = Vector2.new(460, 520)
 
 local snapshot: Snapshot? = nil
@@ -89,7 +88,7 @@ local function label(parent: Instance, text: string, props: { [string]: any }): 
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
 	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.Font = Fonts.Serif
+	l.FontFace = Faces.Serif
 	l.TextColor3 = INK
 	l.TextSize = UITheme.Sizes.BodyText
 	l.TextTruncate = Enum.TextTruncate.AtEnd
@@ -120,28 +119,7 @@ screenGui.DisplayOrder = 6
 
 -- Button ----------------------------------------------------------------------------------------------
 
-local toggle = Instance.new("TextButton")
-toggle.Name = "RebirthButton"
-toggle.AnchorPoint = Vector2.new(1, 1)
-toggle.Position = BUTTON_POSITION
-toggle.Size = UDim2.fromOffset(BUTTON_SIZE, BUTTON_SIZE)
-toggle.BackgroundColor3 = LACQUER
-toggle.AutoButtonColor = false
-toggle.Text = ""
-toggle.Parent = screenGui
-corner(toggle, 6)
-local toggleStroke = stroke(toggle, GOLD, 0.35, 1.5)
-
-local toggleInner = frame(toggle, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), PARCHMENT)
-corner(toggleInner, 4)
-stroke(toggleInner, GOLD, 0.4)
-label(toggleInner, "道", {
-	Size = UDim2.fromScale(1, 1),
-	TextXAlignment = Enum.TextXAlignment.Center,
-	TextColor3 = LACQUER,
-	TextSize = 22,
-	Font = Fonts.Title,
-})
+local toggle = MurimFrame.dockButton(screenGui, playerGui, "Rebirth", "道", "Rebirth")
 
 local readyDot = frame(toggle, UDim2.fromOffset(12, 12), UDim2.new(1, -2, 0, 2), GOLD)
 readyDot.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -162,11 +140,9 @@ label(tooltip, "Sect Rebirth", {
 
 toggle.MouseEnter:Connect(function()
 	tooltip.Visible = not isOpen
-	TweenService:Create(toggleStroke, FADE, { Transparency = 0 }):Play()
 end)
 toggle.MouseLeave:Connect(function()
 	tooltip.Visible = false
-	TweenService:Create(toggleStroke, FADE, { Transparency = 0.35 }):Play()
 end)
 
 -- Scroll ----------------------------------------------------------------------------------------------
@@ -198,24 +174,9 @@ local body = frame(scroll, UDim2.new(1, -20, 1, -20), UDim2.fromOffset(10, 10), 
 body.Active = true
 stroke(body, GOLD, 0.2, 1.5)
 
-local function roller(y: UDim)
-	local bar = frame(scroll, UDim2.new(1, 0, 0, 20), UDim2.new(UDim.new(0, 0), y), LACQUER)
-	bar.ZIndex = 3
-	corner(bar, 6)
-	stroke(bar, GOLD, 0.1, 1.5)
-	local inlay = frame(bar, UDim2.new(1, -40, 0, 2), UDim2.new(0, 20, 0.5, -1), GOLD)
-	inlay.BackgroundTransparency = 0.35
-	inlay.ZIndex = 4
-	for _, x in { 0, 1 } do
-		local knob = frame(bar, UDim2.fromOffset(12, 28), UDim2.new(x, 0, 0.5, 0), GOLD)
-		knob.AnchorPoint = Vector2.new(0.5, 0.5)
-		knob.ZIndex = 4
-		corner(knob, 4)
-		stroke(knob, LACQUER, 0.2)
-	end
-end
-roller(UDim.new(0, 0))
-roller(UDim.new(1, -20))
+MurimFrame.roller(scroll, UDim2.new(), nil, 3)
+MurimFrame.roller(scroll, UDim2.fromScale(0, 1), Vector2.new(0, 1), 3)
+MurimFrame.dress(body, { rollers = false })
 
 label(body, "Sect Rebirth", {
 	Position = UDim2.fromOffset(0, 16),
@@ -223,7 +184,7 @@ label(body, "Sect Rebirth", {
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = LACQUER,
 	TextSize = 30,
-	Font = Fonts.Display,
+	FontFace = Faces.Display,
 })
 local subtitle = label(body, "", {
 	Position = UDim2.fromOffset(40, 48),
@@ -239,13 +200,12 @@ closeButton.AutoButtonColor = false
 closeButton.Size = UDim2.fromOffset(28, 28)
 closeButton.Position = UDim2.new(1, -42, 0, 18)
 closeButton.BackgroundColor3 = LACQUER
-closeButton.Font = Fonts.Button
+closeButton.FontFace = Faces.Button
 closeButton.TextSize = 14
 closeButton.TextColor3 = PARCHMENT
 closeButton.Text = UITheme.Glyphs.Close
 closeButton.Parent = body
-corner(closeButton, 6)
-stroke(closeButton, GOLD, 0.2)
+MurimFrame.closeSeal(closeButton)
 
 local rule = frame(body, UDim2.new(1, -32, 0, 1), UDim2.fromOffset(16, 74), GOLD)
 rule.BackgroundTransparency = 0.3
@@ -263,7 +223,7 @@ label(stamp, "道印", {
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = GOLD,
 	TextSize = 26,
-	Font = Fonts.Title,
+	FontFace = Faces.Title,
 })
 
 local sealsLabel = label(ledger, "", {
@@ -271,14 +231,14 @@ local sealsLabel = label(ledger, "", {
 	Size = UDim2.new(1, -106, 0, 24),
 	TextColor3 = LACQUER,
 	TextSize = 22,
-	Font = Fonts.Title,
+	FontFace = Faces.Title,
 })
 local bonusLabel = label(ledger, "", {
 	Position = UDim2.fromOffset(94, 38),
 	Size = UDim2.new(1, -106, 0, 18),
 	TextColor3 = INK,
 	TextSize = 16,
-	Font = Fonts.Body,
+	FontFace = Faces.Body,
 })
 local countLabel = label(ledger, "", {
 	Position = UDim2.fromOffset(94, 62),
@@ -292,7 +252,7 @@ local stageLabel = label(body, "", {
 	Position = UDim2.fromOffset(16, 190),
 	Size = UDim2.new(1, -32, 0, 18),
 	TextSize = 16,
-	Font = Fonts.Body,
+	FontFace = Faces.Body,
 })
 local track = frame(body, UDim2.new(1, -32, 0, 8), UDim2.fromOffset(16, 214), TRACK_COLOR)
 corner(track, 4)
@@ -315,7 +275,7 @@ local function listCard(x: UDim, title: string, lines: { string }, accent: Color
 		Size = UDim2.new(1, -24, 0, 22),
 		TextColor3 = accent,
 		TextSize = 18,
-		Font = Fonts.Title,
+		FontFace = Faces.Title,
 	})
 	for index, text in lines do
 		label(card, `·  {text}`, {
@@ -344,18 +304,19 @@ rebirthButton.AutoButtonColor = false
 rebirthButton.AnchorPoint = Vector2.new(0.5, 0)
 rebirthButton.Size = UDim2.fromOffset(220, 40)
 rebirthButton.Position = UDim2.new(0.5, 0, 0, 424)
-rebirthButton.Font = Fonts.Button
+rebirthButton.FontFace = Faces.Button
 rebirthButton.TextSize = 18
 rebirthButton.Parent = body
-corner(rebirthButton, 6)
+corner(rebirthButton, 4)
 local rebirthStroke = stroke(rebirthButton, GOLD, 0.2, 1.5)
+MurimFrame.button(rebirthButton, { textStroke = true })
 
 local footnote = label(body, "Collect your idle spoils first; they are forfeited on rebirth.", {
 	Position = UDim2.fromOffset(16, 470),
 	Size = UDim2.new(1, -32, 0, 16),
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = INK_SOFT,
-	TextSize = 13,
+	TextSize = 14,
 })
 footnote.TextWrapped = true
 
