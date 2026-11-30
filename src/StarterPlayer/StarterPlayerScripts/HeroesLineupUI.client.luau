@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local BondConfig = require(ReplicatedStorage.BondConfig)
 local HeroLineupRemotes = require(ReplicatedStorage.HeroLineupRemotes)
@@ -167,9 +168,7 @@ local function button(
 		Size = size,
 		Position = position,
 	}, parent)
-	corner(b, 6)
-	stroke(b, color:Lerp(C.Lacquer, 0.45), 1.5, 0.1)
-	gradient(b, Color3.new(1, 1, 1), Color3.new(0.86, 0.86, 0.86))
+	MurimFrame.button(b, { textStroke = true })
 	b.Activated:Connect(onClick)
 	return b
 end
@@ -568,8 +567,9 @@ local panel = new("CanvasGroup", {
 	GroupTransparency = 1,
 	Visible = false,
 }, screenGui)
-corner(panel, 6)
-stroke(panel, C.Gold, 3, 0)
+corner(panel, 4)
+stroke(panel, C.Lacquer, 3, 0)
+MurimFrame.dress(panel, { rollers = false })
 local panelScale = new("UIScale", {}, panel)
 
 local function updateScale()
@@ -683,6 +683,8 @@ backButton.TextColor3 = C.GoldPale
 local closeButton = button(header, "X", C.Crimson, UDim2.fromOffset(36, 36), UDim2.new(1, -48, 0, 8), function()
 	setOpen(false)
 end)
+MurimFrame.closeSeal(closeButton)
+MurimFrame.plaque(header)
 closeButton.ZIndex = 7
 closeButton.TextSize = 18
 
@@ -888,7 +890,7 @@ local ownedLabel = label(ownedPill, "Owned 0 / 16", {
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = C.GoldPale,
 	FontFace = SANS_BOLD,
-	TextSize = 13,
+	TextSize = 14,
 })
 
 button(rightPanel, "Archive", C.LacquerSoft, UDim2.fromOffset(86, 32), UDim2.fromOffset(300, 10), function()
@@ -1022,7 +1024,7 @@ local function renderSlots()
 				TextWrapped = false,
 				ZIndex = 5,
 			})
-			new("UITextSizeConstraint", { MaxTextSize = 12 }, tagText)
+			new("UITextSizeConstraint", { MaxTextSize = 14 }, tagText)
 			local open = new("TextButton", {
 				BackgroundTransparency = 1,
 				Text = "",
@@ -1036,7 +1038,7 @@ local function renderSlots()
 				send(Actions.RemoveSlot, slot)
 			end)
 			remove.ZIndex = 7
-			remove.TextSize = 13
+			remove.TextSize = 14
 		else
 			label(holder, "+", {
 				AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1066,7 +1068,7 @@ local function renderActiveBonds()
 		label(bondPills, "No bonds yet. Field 2 heroes of one faction or style.", {
 			TextColor3 = C.InkSoft,
 			FontFace = SANS,
-			TextSize = 13,
+			TextSize = 14,
 		})
 		return
 	end
@@ -1091,13 +1093,13 @@ local function renderActiveBonds()
 			Position = UDim2.fromOffset(46, 3),
 			Size = UDim2.new(1, -52, 0, 20),
 			FontFace = SANS_BOLD,
-			TextSize = 13,
+			TextSize = 14,
 		})
 		label(p, BondConfig.describeBonus(bond.bonus), {
 			Position = UDim2.fromOffset(46, 21),
 			Size = UDim2.new(1, -52, 0, 18),
 			FontFace = SANS,
-			TextSize = 12,
+			TextSize = 14,
 			TextColor3 = C.JadeDeep,
 		})
 	end
@@ -1154,7 +1156,7 @@ local function buildHeroCard(parent: Instance, hero: Hero, order: number)
 		Position = UDim2.fromOffset(8, 137),
 		Size = UDim2.new(1, -16, 0, 16),
 		FontFace = SANS,
-		TextSize = 11,
+		TextSize = 14,
 		TextColor3 = C.InkSoft,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		TextWrapped = false,
@@ -1213,7 +1215,7 @@ local function buildHeroCard(parent: Instance, hero: Hero, order: number)
 			Size = UDim2.new(1, 0, 0, 18),
 			TextXAlignment = Enum.TextXAlignment.Center,
 			FontFace = SANS,
-			TextSize = 12,
+			TextSize = 14,
 			TextColor3 = C.Parchment,
 			ZIndex = 8,
 		})
@@ -1280,7 +1282,7 @@ local function renderFactionPills()
 			end
 		)
 		b.LayoutOrder = order
-		b.TextSize = 13
+		b.TextSize = 14
 		b.TextColor3 = if active then C.White else C.Ink
 		round(b)
 	end
@@ -1398,7 +1400,7 @@ local function renderBondsPopup()
 			Position = UDim2.fromOffset(56, 26),
 			Size = UDim2.fromOffset(250, 20),
 			FontFace = SANS,
-			TextSize = 12,
+			TextSize = 14,
 			TextColor3 = C.InkSoft,
 			ZIndex = 34,
 		})
@@ -1408,7 +1410,7 @@ local function renderBondsPopup()
 				Position = UDim2.fromOffset(300, 4 + (index - 1) * 22),
 				Size = UDim2.fromOffset(330, 22),
 				FontFace = if reached then SANS_BOLD else SANS,
-				TextSize = 13,
+				TextSize = 14,
 				TextColor3 = if reached then C.JadeDeep else C.InkSoft,
 				ZIndex = 34,
 			})
@@ -1527,7 +1529,7 @@ local function statBox(parent: Instance, stat: string, value: number, x: number)
 		Position = UDim2.fromOffset(10, 4),
 		Size = UDim2.new(1, -20, 0, 18),
 		FontFace = SANS_BOLD,
-		TextSize = 13,
+		TextSize = 14,
 		TextColor3 = C.White,
 		TextTransparency = 0.15,
 	})
@@ -1588,7 +1590,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 			label(lock, `LOCKED\n{skill.tag}`, {
 				TextXAlignment = Enum.TextXAlignment.Center,
 				FontFace = SANS_BOLD,
-				TextSize = 11,
+				TextSize = 14,
 				TextColor3 = C.GoldPale,
 				ZIndex = 4,
 			})
@@ -1598,7 +1600,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 			Size = UDim2.fromOffset(142, 18),
 			TextXAlignment = Enum.TextXAlignment.Center,
 			FontFace = SANS_BOLD,
-			TextSize = 12,
+			TextSize = 14,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			TextWrapped = false,
 		})
@@ -1607,7 +1609,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 			Size = UDim2.fromOffset(142, 14),
 			TextXAlignment = Enum.TextXAlignment.Center,
 			FontFace = SANS,
-			TextSize = 11,
+			TextSize = 14,
 			TextColor3 = C.InkSoft,
 		})
 		medallion.Activated:Connect(function()
@@ -1626,7 +1628,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 		Position = UDim2.fromOffset(12, 0),
 		Size = UDim2.new(1, -24, 1, 0),
 		FontFace = SANS,
-		TextSize = 13,
+		TextSize = 14,
 	})
 end
 
@@ -1646,7 +1648,7 @@ local function renderUpgradeTab(content: Frame, hero: Hero, state: HeroLineupRem
 		{
 			Position = UDim2.fromOffset(14, 10),
 			Size = UDim2.new(1, -28, 0, 40),
-			TextSize = 13,
+			TextSize = 14,
 		}
 	)
 	button(
@@ -1685,7 +1687,7 @@ local function renderUpgradeTab(content: Frame, hero: Hero, state: HeroLineupRem
 	label(content, "Level Max buys as many levels as your Coins allow. Passives unlock at Lv 25, 100 and 200.", {
 		Position = UDim2.fromOffset(14, 120),
 		Size = UDim2.new(1, -28, 0, 40),
-		TextSize = 12,
+		TextSize = 14,
 		TextColor3 = C.InkSoft,
 	})
 end
@@ -1717,13 +1719,13 @@ local function renderGearTab(content: Frame, hero: Hero, state: HeroLineupRemote
 		label(content, `{BondConfig.describeBonus(slot.bonus)} per level`, {
 			Position = UDim2.fromOffset(62, y + 18),
 			Size = UDim2.fromOffset(140, 16),
-			TextSize = 11,
+			TextSize = 14,
 			TextColor3 = C.InkSoft,
 		})
 		label(content, GearPanel.getEquippedName(hero.id, slot.id), {
 			Position = UDim2.fromOffset(62, y + 34),
 			Size = UDim2.fromOffset(140, 16),
-			TextSize = 11,
+			TextSize = 14,
 			TextColor3 = C.Maroon,
 			TextWrapped = false,
 			TextTruncate = Enum.TextTruncate.AtEnd,
@@ -1777,7 +1779,7 @@ local function renderStarTab(content: Frame, hero: Hero, state: HeroLineupRemote
 			Position = UDim2.fromOffset(14 + ((index - 1) % 2) * 200, 40 + math.floor((index - 1) / 2) * 24),
 			Size = UDim2.fromOffset(196, 22),
 			FontFace = SANS_BOLD,
-			TextSize = 13,
+			TextSize = 14,
 			TextColor3 = STAT_COLORS[stat],
 		})
 	end
@@ -1787,7 +1789,7 @@ local function renderStarTab(content: Frame, hero: Hero, state: HeroLineupRemote
 		{
 			Position = UDim2.fromOffset(14, 96),
 			Size = UDim2.new(1, -28, 0, 36),
-			TextSize = 12,
+			TextSize = 14,
 			TextColor3 = C.InkSoft,
 		}
 	)
@@ -1821,7 +1823,7 @@ local function renderAscendTab(content: Frame, hero: Hero, state: HeroLineupRemo
 		label(content, `{hero.name} has walked every gate. Level cap {HeroRoster.getLevelCap(state.stars, tier)}.`, {
 			Position = UDim2.fromOffset(14, 44),
 			Size = UDim2.new(1, -28, 0, 40),
-			TextSize = 13,
+			TextSize = 14,
 		})
 		return
 	end
@@ -1833,14 +1835,14 @@ local function renderAscendTab(content: Frame, hero: Hero, state: HeroLineupRemo
 		Position = UDim2.fromOffset(14, 38),
 		Size = UDim2.fromOffset(200, 20),
 		FontFace = SANS_BOLD,
-		TextSize = 13,
+		TextSize = 14,
 	})
 	for index, stat in { "ATK", "HP", "DEF" } do
 		label(content, `{stat}  {formatNumber(current[stat])} → {formatNumber(nextStats[stat])}`, {
 			Position = UDim2.fromOffset(14 + ((index - 1) % 2) * 200, 60 + math.floor((index - 1) / 2) * 20),
 			Size = UDim2.fromOffset(196, 20),
 			FontFace = SANS_BOLD,
-			TextSize = 13,
+			TextSize = 14,
 			TextColor3 = STAT_COLORS[stat],
 		})
 	end
@@ -1855,7 +1857,7 @@ local function renderAscendTab(content: Frame, hero: Hero, state: HeroLineupRemo
 	label(content, requirement, {
 		Position = UDim2.fromOffset(14, 104),
 		Size = UDim2.fromOffset(250, 36),
-		TextSize = 12,
+		TextSize = 14,
 		TextColor3 = if atCap and hasStars then C.JadeDeep else C.InkSoft,
 	})
 	button(
@@ -1916,7 +1918,7 @@ local function renderAscendPanel(parent: Instance, hero: Hero, state: HeroLineup
 		Size = UDim2.new(1, 0, 0, 20),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		FontFace = SANS_BOLD,
-		TextSize = 13,
+		TextSize = 14,
 		TextColor3 = C.Parchment,
 	})
 	label(
@@ -1927,7 +1929,7 @@ local function renderAscendPanel(parent: Instance, hero: Hero, state: HeroLineup
 			Size = UDim2.new(1, 0, 0, 20),
 			TextXAlignment = Enum.TextXAlignment.Center,
 			FontFace = SANS,
-			TextSize = 13,
+			TextSize = 14,
 			TextColor3 = C.GoldPale,
 		}
 	)
@@ -2270,7 +2272,7 @@ local function renderArchive()
 				Size = UDim2.new(1, -8, 0, 20),
 				TextXAlignment = Enum.TextXAlignment.Center,
 				FontFace = SERIF_BOLD,
-				TextSize = 13,
+				TextSize = 14,
 				TextTruncate = Enum.TextTruncate.AtEnd,
 				TextWrapped = false,
 				TextColor3 = if state then C.Ink else C.TanDeep,
@@ -2308,7 +2310,7 @@ local function renderArchive()
 			Position = UDim2.fromOffset(42, 0),
 			Size = UDim2.new(1, -46, 1, 0),
 			FontFace = SANS_BOLD,
-			TextSize = 13,
+			TextSize = 14,
 			TextColor3 = C.GoldPale,
 		})
 	end
@@ -2319,7 +2321,7 @@ local function renderArchive()
 		Position = UDim2.fromOffset(650, 4),
 		Size = UDim2.new(1, -650, 1, -8),
 		TextColor3 = C.Parchment,
-		TextSize = 13,
+		TextSize = 14,
 	})
 end
 

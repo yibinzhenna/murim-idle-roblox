@@ -107,8 +107,10 @@ local function claimButton(parent: Instance, size: UDim2, position: UDim2): (Tex
 	b.TextColor3 = Colors.Parchment
 	b.Text = "Claim"
 	b.Parent = parent
-	corner(b, 5)
-	return b, stroke(b, Colors.GoldMuted, 0.2)
+	corner(b, 4)
+	local s = stroke(b, Colors.GoldMuted, 0.2)
+	MurimFrame.button(b, { textStroke = true })
+	return b, s
 end
 
 -- Claim button looks: "ready" crimson lacquer, "waiting" muted parchment, "done" quiet gold text.
@@ -207,24 +209,9 @@ local body = frame(scroll, UDim2.new(1, -20, 1, -20), UDim2.fromOffset(10, 10), 
 body.Active = true
 stroke(body, Colors.GoldMuted, 0.2, 1.5)
 
-local function roller(y: UDim)
-	local bar = frame(scroll, UDim2.new(1, 0, 0, 20), UDim2.new(UDim.new(0, 0), y), CRIMSON_DEEP)
-	bar.ZIndex = 3
-	corner(bar, 6)
-	stroke(bar, Colors.GoldMuted, 0.1, 1.5)
-	local inlay = frame(bar, UDim2.new(1, -40, 0, 2), UDim2.new(0, 20, 0.5, -1), Colors.GoldMuted)
-	inlay.BackgroundTransparency = 0.35
-	inlay.ZIndex = 4
-	for _, x in { 0, 1 } do
-		local knob = frame(bar, UDim2.fromOffset(12, 28), UDim2.new(x, 0, 0.5, 0), Colors.GoldMuted)
-		knob.AnchorPoint = Vector2.new(0.5, 0.5)
-		knob.ZIndex = 4
-		corner(knob, 4)
-		stroke(knob, CRIMSON_DEEP, 0.2)
-	end
-end
-roller(UDim.new(0, 0))
-roller(UDim.new(1, -20))
+MurimFrame.roller(scroll, UDim2.new(), nil, 3)
+MurimFrame.roller(scroll, UDim2.fromScale(0, 1), Vector2.new(0, 1), 3)
+MurimFrame.dress(body, { rollers = false })
 
 label(body, "Daily Bounties", {
 	Position = UDim2.fromOffset(0, 16),
@@ -251,8 +238,7 @@ closeButton.TextSize = 14
 closeButton.TextColor3 = Colors.Parchment
 closeButton.Text = UITheme.Glyphs.Close
 closeButton.Parent = body
-corner(closeButton, 6)
-stroke(closeButton, Colors.GoldMuted, 0.2)
+MurimFrame.closeSeal(closeButton)
 
 local rule = frame(body, UDim2.new(1, -32, 0, 1), UDim2.fromOffset(16, 72), Colors.GoldMuted)
 rule.BackgroundTransparency = 0.3

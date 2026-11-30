@@ -174,24 +174,9 @@ local body = frame(scroll, UDim2.new(1, -20, 1, -20), UDim2.fromOffset(10, 10), 
 body.Active = true
 stroke(body, GOLD, 0.2, 1.5)
 
-local function roller(y: UDim)
-	local bar = frame(scroll, UDim2.new(1, 0, 0, 20), UDim2.new(UDim.new(0, 0), y), LACQUER)
-	bar.ZIndex = 3
-	corner(bar, 6)
-	stroke(bar, GOLD, 0.1, 1.5)
-	local inlay = frame(bar, UDim2.new(1, -40, 0, 2), UDim2.new(0, 20, 0.5, -1), GOLD)
-	inlay.BackgroundTransparency = 0.35
-	inlay.ZIndex = 4
-	for _, x in { 0, 1 } do
-		local knob = frame(bar, UDim2.fromOffset(12, 28), UDim2.new(x, 0, 0.5, 0), GOLD)
-		knob.AnchorPoint = Vector2.new(0.5, 0.5)
-		knob.ZIndex = 4
-		corner(knob, 4)
-		stroke(knob, LACQUER, 0.2)
-	end
-end
-roller(UDim.new(0, 0))
-roller(UDim.new(1, -20))
+MurimFrame.roller(scroll, UDim2.new(), nil, 3)
+MurimFrame.roller(scroll, UDim2.fromScale(0, 1), Vector2.new(0, 1), 3)
+MurimFrame.dress(body, { rollers = false })
 
 label(body, "Sect Rebirth", {
 	Position = UDim2.fromOffset(0, 16),
@@ -220,8 +205,7 @@ closeButton.TextSize = 14
 closeButton.TextColor3 = PARCHMENT
 closeButton.Text = UITheme.Glyphs.Close
 closeButton.Parent = body
-corner(closeButton, 6)
-stroke(closeButton, GOLD, 0.2)
+MurimFrame.closeSeal(closeButton)
 
 local rule = frame(body, UDim2.new(1, -32, 0, 1), UDim2.fromOffset(16, 74), GOLD)
 rule.BackgroundTransparency = 0.3
@@ -323,15 +307,16 @@ rebirthButton.Position = UDim2.new(0.5, 0, 0, 424)
 rebirthButton.FontFace = Faces.Button
 rebirthButton.TextSize = 18
 rebirthButton.Parent = body
-corner(rebirthButton, 6)
+corner(rebirthButton, 4)
 local rebirthStroke = stroke(rebirthButton, GOLD, 0.2, 1.5)
+MurimFrame.button(rebirthButton, { textStroke = true })
 
 local footnote = label(body, "Collect your idle spoils first; they are forfeited on rebirth.", {
 	Position = UDim2.fromOffset(16, 470),
 	Size = UDim2.new(1, -32, 0, 16),
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = INK_SOFT,
-	TextSize = 13,
+	TextSize = 14,
 })
 footnote.TextWrapped = true
 

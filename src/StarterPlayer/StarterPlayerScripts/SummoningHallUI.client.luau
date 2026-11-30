@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
@@ -153,9 +154,7 @@ local function lacquerButton(parent: Instance, size: UDim2, position: UDim2, onC
 		Size = size,
 		Position = position,
 	}, parent)
-	corner(b, 6)
-	border(b, C.Gold, 2)
-	gradient(b, Color3.new(1, 1, 1), rgb(170, 150, 146))
+	MurimFrame.button(b)
 	local inner = frame(b, {
 		Position = UDim2.fromOffset(4, 4),
 		Size = UDim2.new(1, -8, 1, -8),
@@ -203,9 +202,9 @@ local panel = new("CanvasGroup", {
 	GroupTransparency = 1,
 	Visible = false,
 }, screenGui)
-corner(panel, 6)
-border(panel, C.Gold, 3)
-gradient(panel, C.Parchment, C.ParchmentDeep)
+corner(panel, 4)
+border(panel, C.Lacquer, 3)
+MurimFrame.dress(panel, { rollers = false })
 local panelScale = new("UIScale", {}, panel)
 
 local function updateScale()
@@ -223,7 +222,7 @@ local header = frame(panel, {
 	BackgroundColor3 = C.Lacquer,
 	ZIndex = 5,
 })
-gradient(header, C.Lacquer, C.LacquerDeep)
+MurimFrame.plaque(header)
 frame(header, {
 	Position = UDim2.new(0, 0, 1, -2),
 	Size = UDim2.new(1, 0, 0, 2),
@@ -250,8 +249,7 @@ local closeButton = new("TextButton", {
 	Position = UDim2.new(1, -48, 0, 9),
 	ZIndex = 7,
 }, header)
-corner(closeButton, 6)
-border(closeButton, C.Gold, 1.5)
+MurimFrame.closeSeal(closeButton)
 
 local body = frame(panel, {
 	Name = "Body",
@@ -353,7 +351,7 @@ label(scroll, "SUMMON RATES", {
 	Position = UDim2.fromOffset(28, 262),
 	Size = UDim2.new(1, -56, 0, 22),
 	FontFace = SANS_BOLD,
-	TextSize = 12,
+	TextSize = 14,
 	TextColor3 = C.InkSoft,
 })
 for index = #HeroRoster.RarityOrder, 1, -1 do
@@ -425,7 +423,7 @@ local function section(y: number, height: number, caption: string): Frame
 	local tabText = label(tab, caption, {
 		TextXAlignment = Enum.TextXAlignment.Center,
 		FontFace = SANS_BOLD,
-		TextSize = 12,
+		TextSize = 14,
 		TextColor3 = C.GoldPale,
 		ZIndex = 3,
 	})
@@ -468,7 +466,7 @@ local edictTimer = label(treasury, "", {
 	Position = UDim2.new(1, -18, 0, 26),
 	Size = UDim2.fromOffset(210, 52),
 	FontFace = SANS,
-	TextSize = 13,
+	TextSize = 14,
 	TextColor3 = C.InkSoft,
 	TextXAlignment = Enum.TextXAlignment.Right,
 })
@@ -498,7 +496,7 @@ local pityCount = label(fate, "", {
 	Position = UDim2.fromOffset(18, 76),
 	Size = UDim2.new(0.5, -18, 0, 28),
 	FontFace = SANS_BOLD,
-	TextSize = 13,
+	TextSize = 14,
 	TextColor3 = C.InkSoft,
 })
 local totalLabel = label(fate, "", {
@@ -506,7 +504,7 @@ local totalLabel = label(fate, "", {
 	Position = UDim2.new(1, -18, 0, 76),
 	Size = UDim2.new(0.5, -18, 0, 28),
 	FontFace = SANS,
-	TextSize = 13,
+	TextSize = 14,
 	TextColor3 = C.InkSoft,
 	TextXAlignment = Enum.TextXAlignment.Right,
 })
@@ -530,7 +528,7 @@ local function summonButton(x: UDim, count: number, title: string, caption: stri
 		Position = UDim2.fromOffset(10, 52),
 		Size = UDim2.new(1, -20, 0, 30),
 		FontFace = SANS_BOLD,
-		TextSize = 13,
+		TextSize = 14,
 		TextColor3 = C.Cream,
 		TextXAlignment = Enum.TextXAlignment.Center,
 	})
@@ -720,7 +718,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 	local bandText = label(band, string.upper(rarity.label), {
 		TextXAlignment = Enum.TextXAlignment.Center,
 		FontFace = SANS_BOLD,
-		TextSize = 12,
+		TextSize = 14,
 		TextColor3 = C.Cream,
 		ZIndex = 35,
 	})
@@ -829,7 +827,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 			Position = UDim2.fromOffset(10, 132),
 			Size = UDim2.new(1, -20, 0, 18),
 			FontFace = SANS_BOLD,
-			TextSize = 12,
+			TextSize = 14,
 			TextColor3 = C.Ink,
 			ZIndex = 35,
 		})
@@ -851,7 +849,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 			Position = UDim2.fromOffset(10, 160),
 			Size = UDim2.new(1, -20, 0, 16),
 			FontFace = SANS,
-			TextSize = 11,
+			TextSize = 14,
 			TextColor3 = C.InkSoft,
 			ZIndex = 35,
 		})
@@ -870,7 +868,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 		local fateText = label(fateTag, "FATE", {
 			TextXAlignment = Enum.TextXAlignment.Center,
 			FontFace = SANS_BOLD,
-			TextSize = 10,
+			TextSize = 14,
 			TextColor3 = C.GoldPale,
 			ZIndex = 38,
 		})

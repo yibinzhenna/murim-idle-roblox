@@ -74,7 +74,7 @@ local function label(parent: Instance, text: string, props: { [string]: any }): 
 		BackgroundTransparency = 1,
 		Text = text,
 		FontFace = SANS,
-		TextSize = 13,
+		TextSize = 14,
 		TextColor3 = C.Ink,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextWrapped = true,
@@ -268,7 +268,7 @@ local function render()
 	label(card, GearPanel.describeSlot(heroId, slotId), {
 		Position = UDim2.fromOffset(12, 30),
 		Size = UDim2.fromOffset(250, 26),
-		TextSize = 12,
+		TextSize = 14,
 		TextColor3 = C.Tan,
 	})
 	if equipped then
@@ -314,7 +314,7 @@ local function render()
 		label(row, `{formatStats(GearConfig.getItemStats(item.id, 0))}   ·   Owned {owned}`, {
 			Position = UDim2.fromOffset(22, 24),
 			Size = UDim2.fromOffset(240, 20),
-			TextSize = 12,
+			TextSize = 14,
 			TextColor3 = C.InkSoft,
 		})
 		button(row, `Forge {item.forgeCost}`, C.LacquerSoft, 268, 8, function()
@@ -330,7 +330,7 @@ local function render()
 	label(body, noticeText, {
 		Position = UDim2.new(0, 14, 1, -34),
 		Size = UDim2.new(1, -28, 0, 28),
-		TextSize = 12,
+		TextSize = 14,
 		TextColor3 = C.InkSoft,
 	})
 end

@@ -264,7 +264,7 @@ local headerTitle = label(panel, "", UDim2.new(1, -40, 0, 26), {
 local headerSubtitle = label(panel, "", UDim2.new(1, -40, 0, 18), {
 	position = UDim2.fromOffset(0, 32),
 	color = Palette.PaperDim,
-	textSize = 13,
+	textSize = 14,
 })
 local headerRule = frame(panel, UDim2.new(1, 0, 0, 1), UDim2.fromOffset(0, 52), Palette.GoldDim)
 headerRule.BackgroundTransparency = 0.6
@@ -308,7 +308,7 @@ local toastTitle = label(toast, "", UDim2.new(1, -34, 0, 22), {
 })
 local toastText = label(toast, "", UDim2.new(1, -34, 0, 26), {
 	position = UDim2.fromOffset(22, 30),
-	textSize = 13,
+	textSize = 14,
 	color = Palette.Paper,
 	yAlign = Enum.TextYAlignment.Top,
 })
@@ -349,7 +349,7 @@ local characterTabs = frame(gearPage, UDim2.new(1, 0, 0, 40))
 listLayout(characterTabs, Enum.FillDirection.Horizontal, 8)
 local gearInfo = label(gearPage, "", UDim2.new(1, -176, 0, 28), {
 	position = UDim2.fromOffset(0, 48),
-	textSize = 13,
+	textSize = 14,
 	color = Palette.PaperDim,
 })
 local scrollToggle: TextButton
@@ -359,7 +359,7 @@ scrollToggle = button(gearPage, "", UDim2.fromOffset(168, 28), "ghost", function
 	renderGear()
 end)
 scrollToggle.Position = UDim2.new(1, -168, 0, 48)
-scrollToggle.TextSize = 12
+scrollToggle.TextSize = 14
 
 local gearGrid = frame(gearPage, UDim2.new(1, 0, 1, -86), UDim2.fromOffset(0, 86))
 
@@ -382,7 +382,7 @@ renderGear = function()
 			end
 		)
 		tab.LayoutOrder = index
-		tab.TextSize = 12
+		tab.TextSize = 14
 	end
 
 	local slotLevels = state.gearLevels[selectedCharacterId] or {}
@@ -432,7 +432,7 @@ renderGear = function()
 		label(card, slot.name, UDim2.new(0.6, 0, 0, 20), { font = Faces.Title, textSize = 16, color = Palette.Gold })
 		label(card, slot.stat, UDim2.new(0.4, 0, 0, 20), {
 			position = UDim2.fromScale(0.6, 0),
-			textSize = 12,
+			textSize = 14,
 			color = Palette.PaperDim,
 			xAlign = Enum.TextXAlignment.Right,
 		})
@@ -445,12 +445,12 @@ renderGear = function()
 		local gainText = if cost then `  ·  next +{nextGain}` else ""
 		label(card, `Power +{bonus}{gainText}`, UDim2.new(1, 0, 0, 16), {
 			position = UDim2.fromOffset(0, 44),
-			textSize = 12,
+			textSize = 14,
 			color = Palette.Jade,
 		})
 		label(card, slot.description, UDim2.new(1, 0, 0, 16), {
 			position = UDim2.fromOffset(0, 62),
-			textSize = 11,
+			textSize = 14,
 			color = Palette.PaperDim,
 		})
 
@@ -479,7 +479,7 @@ label(
 	shopPage,
 	"Gems are earned from story clears and act milestones. Exchange them for Coins, summon stones, or scrolls.",
 	UDim2.new(1, 0, 0, 20),
-	{ textSize = 12, color = Palette.PaperDim }
+	{ textSize = 14, color = Palette.PaperDim }
 )
 local shopColumns = frame(shopPage, UDim2.new(1, 0, 1, -30), UDim2.fromOffset(0, 30))
 
@@ -516,16 +516,16 @@ local function renderShop()
 			pad(card, 10)
 			MurimFrame.carve(card)
 
-			label(card, item.name, UDim2.new(1, 0, 0, 18), { font = Faces.Title, textSize = 13 })
+			label(card, item.name, UDim2.new(1, 0, 0, 18), { font = Faces.Title, textSize = 14 })
 			label(card, item.description, UDim2.new(1, 0, 0, 32), {
 				position = UDim2.fromOffset(0, 20),
-				textSize = 11,
+				textSize = 14,
 				color = Palette.PaperDim,
 				yAlign = Enum.TextYAlignment.Top,
 			})
 			label(card, Economy.describeGrant(item.grant), UDim2.new(1, 0, 0, 16), {
 				position = UDim2.fromOffset(0, 56),
-				textSize = 12,
+				textSize = 14,
 				color = Palette.Jade,
 			})
 			local affordable = state.gems >= item.gemCost

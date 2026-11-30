@@ -90,7 +90,7 @@ local function newButton(
 	button.AutoButtonColor = false
 	button.Text = text
 	button.FontFace = Faces.Button
-	button.TextSize = 13
+	button.TextSize = 14
 	button.TextColor3 = Colors.Parchment
 	button.Parent = parent
 	addCorner(button, 5)
@@ -157,7 +157,9 @@ panel.GroupTransparency = 1
 panel.Visible = false
 panel.ZIndex = 6
 panel.Parent = screenGui
-addCorner(panel, 6)
+addCorner(panel, 4)
+MurimFrame.roller(panel, UDim2.new(), nil, 20)
+MurimFrame.roller(panel, UDim2.fromScale(0, 1), Vector2.new(0, 1), 20)
 
 -- A UIGradient on a CanvasGroup tints the whole composite, so the lacquer wash lives on its own layer.
 local lacquer = Instance.new("Frame")
@@ -211,6 +213,7 @@ addFadedRule(panel, UDim2.fromOffset(24, 60), UDim.new(1, -48))
 
 local closeButton = newButton("Close", panel, UDim2.new(1, -60, 0, 16), UDim2.fromOffset(34, 34), UITheme.Glyphs.Close)
 closeButton.TextSize = 18
+MurimFrame.closeSeal(closeButton)
 
 local grid = Instance.new("ScrollingFrame")
 grid.Name = "Gallery"

@@ -321,13 +321,13 @@ for _, episode in StorylineConfig.Episodes do
 			Size = UDim2.new(1, -200, 0, 18),
 			Position = UDim2.fromOffset(68, 30),
 			Text = `{stage.boss.name} · Rec. power {formatNumber(StorylineConfig.recommendedPower(index))}`,
-			TextSize = 13,
+			TextSize = 14,
 			TextColor3 = C.InkSoft,
 		})
 		local status = text(row, {
 			Size = UDim2.new(1, -200, 0, 16),
 			Position = UDim2.fromOffset(68, 49),
-			TextSize = 12,
+			TextSize = 14,
 			FontFace = SANS_BOLD,
 		})
 		local button: TextButton = new("TextButton", {
