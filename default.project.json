@@ -52,6 +52,12 @@
       },
       "StageRemotes": {
         "$path": "src/ReplicatedStorage/StageRemotes.luau"
+      },
+      "BountyConfig": {
+        "$path": "src/ReplicatedStorage/BountyConfig.luau"
+      },
+      "BountyRemotes": {
+        "$path": "src/ReplicatedStorage/BountyRemotes.luau"
       }
     },
 

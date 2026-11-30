@@ -9,6 +9,7 @@ local Gear = require(ReplicatedStorage.Shared.Gear)
 local StoryActs = require(ReplicatedStorage.Shared.StoryActs)
 local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
 
+local BountyProgress = require(script.Parent.Bounties.BountyProgress)
 local PlayerData = require(script.Parent.Persistence.PlayerData)
 
 type Snapshot = StoryEconomyNet.Snapshot
@@ -296,6 +297,7 @@ local function onUpgradeGear(player: Player, characterId: unknown, slotId: unkno
 	end
 	slotLevels[slot.id] = currentLevel + 1
 	state.powerRating = Gear.computePowerRating(state.gearLevels)
+	BountyProgress.record(player, "forge")
 
 	local verb = if currentLevel == 0 then "Forged" else "Refined"
 	notify(

@@ -23,6 +23,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
 
+local BountyProgress = require(ServerScriptService.Bounties.BountyProgress)
 local GearService = require(ServerScriptService.Gear.GearService)
 local StageService = require(ServerScriptService.Stages.StageService)
 
@@ -411,6 +412,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 		end
 		levelUp = grantXp(state, (rewards :: BattleConfig.Rewards).xp)
 		GearService.grantArenaRewards(player, mode, stage, firstClear)
+		BountyProgress.record(player, if story then "boss" else "idleWave")
 	end
 
 	local line = if story and result == "victory"

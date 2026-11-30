@@ -17,6 +17,7 @@ local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
 local StorylineRemotes = require(ReplicatedStorage.Shared.StorylineRemotes)
 
+local BountyProgress = require(script.Parent.Parent.Bounties.BountyProgress)
 local GearService = require(script.Parent.Parent.Gear.GearService)
 local PlayerData = require(script.Parent.Parent.Persistence.PlayerData)
 
@@ -275,6 +276,9 @@ local function onChallenge(player: Player, state: Progress, stageIndex: unknown)
 	local stage = StorylineConfig.getStage(stageIndex) :: StorylineConfig.Stage
 	local outcome: StorylineRemotes.Outcome, rounds: number = simulate(buildAllies(player), buildEnemies(stageIndex))
 	local firstClear = outcome == "victory" and stageIndex > state.highestStage
+	if outcome == "victory" then
+		BountyProgress.record(player, "boss")
+	end
 	if firstClear then
 		state.highestStage = stageIndex
 		grantRewards(player, stageIndex, stage.rewards)
