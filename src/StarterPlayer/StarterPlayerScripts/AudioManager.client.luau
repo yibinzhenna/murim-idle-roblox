@@ -1,0 +1,391 @@
+--!strict
+
+--[[
+	Murim audio: one calm looping BGM track and a small pooled SFX player. Client-only and display-only;
+	nothing is sent to the server and mute choices last for the session (no saved data).
+
+	Cues arrive through ReplicatedStorage.MurimAudioCue (see AudioConfig.cue), from any GuiButton click
+	in PlayerGui, and when Player.ActivePanel opens a panel. Each cue has its own minimum interval and
+	voice cap, plus a global per-second ceiling, so 3x battles stay soft. Ids that fail to preload are
+	disabled quietly. A small SFX / BGM toggle sits beside the arena's Skip / Speed controls.
+]]
+
+local ContentProvider = game:GetService("ContentProvider")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local AudioConfig = require(ReplicatedStorage.AudioConfig)
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
+
+local SFX_MUTED = AudioConfig.SFX_MUTED_ATTRIBUTE
+local BGM_MUTED = AudioConfig.BGM_MUTED_ATTRIBUTE
+local BGM_FADE_OUT = 0.6
+
+local rng = Random.new()
+
+local runtime = Instance.new("Folder")
+runtime.Name = "MurimAudioRuntime"
+runtime.Parent = SoundService
+
+-- Asset availability --------------------------------------------------------------------------------
+
+type Status = "pending" | "ok" | "failed"
+local status: { [string]: Status } = {}
+
+local function preload(id: string, onDone: (() -> ())?)
+	if status[id] then
+		return
+	end
+	status[id] = "pending"
+	task.spawn(function()
+		local probe = Instance.new("Sound")
+		probe.SoundId = id
+		local loaded = false
+		local ok = pcall(function()
+			ContentProvider:PreloadAsync({ probe }, function(_: string, fetch: Enum.AssetFetchStatus)
+				if fetch == Enum.AssetFetchStatus.Success then
+					loaded = true
+				end
+			end)
+		end)
+		probe:Destroy()
+		status[id] = if ok and loaded then "ok" else "failed"
+		if onDone then
+			onDone()
+		end
+	end)
+end
+
+local function overrideSound(name: string): Sound?
+	local folder = SoundService:FindFirstChild(AudioConfig.OVERRIDE_FOLDER)
+	local sound = if folder then folder:FindFirstChild(name) else nil
+	if sound and sound:IsA("Sound") then
+		return sound
+	end
+	return nil
+end
+
+local function overrideId(name: string): string?
+	local sound = overrideSound(name)
+	return if sound then AudioConfig.normalizeId(sound.SoundId) else nil
+end
+
+-- SFX pool ------------------------------------------------------------------------------------------
+
+type Voice = { sound: Sound, cue: string, startedAt: number }
+
+local voices: { Voice } = {}
+for index = 1, AudioConfig.POOL_SIZE do
+	local sound = Instance.new("Sound")
+	sound.Name = `SFX{index}`
+	sound.Parent = runtime
+	table.insert(voices, { sound = sound, cue = "", startedAt = -math.huge })
+end
+
+local lastPlayed: { [string]: number } = {}
+local recent: { number } = {}
+
+local function playCue(name: string)
+	if player:GetAttribute(SFX_MUTED) == true then
+		return
+	end
+	local settings, id = AudioConfig.resolve(name, overrideId)
+	if not settings or not id then
+		return
+	end
+	local state = status[id]
+	if state == nil then
+		preload(id)
+		return
+	elseif state ~= "ok" then
+		return
+	end
+
+	local now = os.clock()
+	if now - (lastPlayed[name] or -math.huge) < settings.minInterval then
+		return
+	end
+	while recent[1] and now - recent[1] > 1 do
+		table.remove(recent, 1)
+	end
+	if #recent >= AudioConfig.MAX_SFX_PER_SECOND then
+		return
+	end
+
+	local sameCue = 0
+	local free: Voice? = nil
+	local oldest: Voice? = nil
+	for _, voice in voices do
+		if voice.sound.IsPlaying then
+			if voice.cue == name then
+				sameCue += 1
+			end
+			if not oldest or voice.startedAt < oldest.startedAt then
+				oldest = voice
+			end
+		elseif not free then
+			free = voice
+		end
+	end
+	if sameCue >= settings.maxVoices then
+		return
+	end
+	local voice = free or oldest
+	if not voice then
+		return
+	end
+
+	lastPlayed[name] = now
+	table.insert(recent, now)
+	local sound = voice.sound
+	sound:Stop()
+	if sound.SoundId ~= id then
+		sound.SoundId = id
+	end
+	local override = overrideSound(name)
+	sound.Volume = AudioConfig.clampVolume(if override then override.Volume else settings.volume)
+	local pitch = settings.pitch
+	if settings.jitter then
+		pitch *= rng:NextNumber(AudioConfig.PITCH_JITTER_MIN, AudioConfig.PITCH_JITTER_MAX)
+	end
+	sound.PlaybackSpeed = pitch
+	sound.TimePosition = 0
+	voice.cue = name
+	voice.startedAt = now
+	sound:Play()
+end
+
+-- BGM -----------------------------------------------------------------------------------------------
+
+local bgm = Instance.new("Sound")
+bgm.Name = "BGM"
+bgm.Looped = true
+bgm.Volume = 0
+bgm.Parent = runtime
+
+local bgmTween: Tween? = nil
+
+local function fadeBgm(volume: number, seconds: number, onDone: (() -> ())?)
+	local previous = bgmTween
+	if previous then
+		previous:Cancel()
+	end
+	local tween = TweenService:Create(bgm, TweenInfo.new(seconds, Enum.EasingStyle.Sine), { Volume = volume })
+	bgmTween = tween
+	tween.Completed:Once(function(state: Enum.PlaybackState)
+		if state == Enum.PlaybackState.Completed and onDone then
+			onDone()
+		end
+	end)
+	tween:Play()
+end
+
+local function bgmId(): string?
+	return overrideId("bgm") or AudioConfig.normalizeId(AudioConfig.BGM.id)
+end
+
+local function bgmVolume(): number
+	local override = overrideSound("bgm")
+	return AudioConfig.clampVolume(if override then override.Volume else AudioConfig.BGM.volume)
+end
+
+local function refreshBgm()
+	local id = bgmId()
+	if id and status[id] == nil then
+		preload(id, refreshBgm)
+	end
+	local playable = id ~= nil and status[id] == "ok" and player:GetAttribute(BGM_MUTED) ~= true
+	if not playable or not id then
+		if bgm.IsPlaying then
+			fadeBgm(0, BGM_FADE_OUT, function()
+				bgm:Pause()
+			end)
+		end
+		return
+	end
+	if bgm.SoundId ~= id then
+		bgm:Stop()
+		bgm.SoundId = id
+		bgm.Volume = 0
+	end
+	if not bgm.IsPlaying then
+		if bgm.TimePosition > 0 then
+			bgm:Resume()
+		else
+			bgm:Play()
+		end
+	end
+	fadeBgm(bgmVolume(), AudioConfig.BGM.fadeSeconds)
+end
+
+-- Cue sources ---------------------------------------------------------------------------------------
+
+local cueEvent = AudioConfig.getCueEvent()
+if cueEvent then
+	cueEvent.Event:Connect(function(name: unknown)
+		if type(name) == "string" then
+			playCue(name)
+		end
+	end)
+end
+
+local hooked: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
+local function hookButton(instance: Instance)
+	if hooked[instance] or not instance:IsA("GuiButton") then
+		return
+	end
+	hooked[instance] = true
+	local button = instance :: GuiButton
+	button.Activated:Connect(function()
+		local custom = button:GetAttribute(AudioConfig.BUTTON_CUE_ATTRIBUTE)
+		if custom == "none" then
+			return
+		end
+		playCue(if type(custom) == "string" and AudioConfig.Cues[custom] then custom else "ui_click")
+	end)
+end
+
+for _, descendant in playerGui:GetDescendants() do
+	hookButton(descendant)
+end
+playerGui.DescendantAdded:Connect(hookButton)
+
+local lastPanel = player:GetAttribute("ActivePanel")
+player:GetAttributeChangedSignal("ActivePanel"):Connect(function()
+	local panel = player:GetAttribute("ActivePanel")
+	if panel ~= lastPanel and type(panel) == "string" and panel ~= "" and panel ~= "Battle" then
+		playCue("scroll_open")
+	end
+	lastPanel = panel
+end)
+
+player:GetAttributeChangedSignal(BGM_MUTED):Connect(refreshBgm)
+
+-- SFX / BGM toggle ----------------------------------------------------------------------------------
+
+local Palette = {
+	Parchment = Color3.fromHex("#F7E7C4"),
+	Espresso = Color3.fromHex("#3A1E14"),
+	Trim = Color3.fromHex("#C99E52"),
+	Crimson = Color3.fromHex("#B93728"),
+}
+local BOLD_FONT = Enum.Font.GothamBold
+local REF_HEIGHT = 720
+local MIN_WIDTH = 1280
+
+local function toggleButton(parent: Instance, text: string, attribute: string, z: number)
+	local button = Instance.new("TextButton")
+	button.Name = `{text}Toggle`
+	button.Size = UDim2.fromOffset(48, 30)
+	button.AutoButtonColor = true
+	button.Text = text
+	button.TextSize = 14
+	button.Font = BOLD_FONT
+	button.ZIndex = z
+	button:SetAttribute(AudioConfig.BUTTON_CUE_ATTRIBUTE, "none")
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = button
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 2
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = button
+	local slash = Instance.new("Frame")
+	slash.Name = "MutedSlash"
+	slash.AnchorPoint = Vector2.new(0.5, 0.5)
+	slash.Position = UDim2.fromScale(0.5, 0.5)
+	slash.Size = UDim2.fromOffset(34, 2)
+	slash.Rotation = -24
+	slash.BorderSizePixel = 0
+	slash.BackgroundColor3 = Palette.Crimson
+	slash.ZIndex = z + 1
+	slash.Parent = button
+
+	local function render()
+		local muted = player:GetAttribute(attribute) == true
+		button.BackgroundColor3 = if muted then Palette.Espresso else Palette.Parchment
+		button.TextColor3 = if muted then Palette.Parchment else Palette.Espresso
+		button.TextTransparency = if muted then 0.4 else 0
+		stroke.Color = if muted then Palette.Trim else Palette.Espresso
+		slash.Visible = muted
+	end
+	render()
+	player:GetAttributeChangedSignal(attribute):Connect(render)
+
+	button.Activated:Connect(function()
+		player:SetAttribute(attribute, player:GetAttribute(attribute) ~= true)
+		playCue("ui_click")
+	end)
+	button.Parent = parent
+end
+
+local function fallbackRoot(): Frame
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "MurimAudioToggle"
+	gui.IgnoreGuiInset = true
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 1
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	local root = Instance.new("Frame")
+	root.BackgroundTransparency = 1
+	root.Parent = gui
+	local scale = Instance.new("UIScale")
+	scale.Parent = root
+	local function rescale()
+		local camera = Workspace.CurrentCamera
+		local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+		local value = math.clamp(viewport.Y / REF_HEIGHT, 0.45, 2)
+		if viewport.X / value < MIN_WIDTH then
+			value = viewport.X / MIN_WIDTH
+		end
+		scale.Scale = value
+		root.Size = UDim2.fromOffset(viewport.X / value, viewport.Y / value)
+	end
+	rescale()
+	local camera = Workspace.CurrentCamera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
+	end
+	gui.Parent = playerGui
+	return root
+end
+
+local function buildToggle()
+	local arena = playerGui:WaitForChild("MurimArena", 15)
+	local arenaRoot = if arena then arena:FindFirstChild("Root") else nil
+	local parent: Instance = if arenaRoot and arenaRoot:IsA("Frame") then arenaRoot else fallbackRoot()
+
+	-- Same row as the arena's Skip / Speed controls (x 104..240), left of the bottom nav.
+	local holder = Instance.new("Frame")
+	holder.Name = "AudioToggle"
+	holder.AnchorPoint = Vector2.new(0, 1)
+	holder.Position = UDim2.new(0, 254, 1, -58)
+	holder.Size = UDim2.fromOffset(104, 30)
+	holder.BackgroundTransparency = 1
+	holder.ZIndex = 45
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.Padding = UDim.new(0, 8)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = holder
+	toggleButton(holder, "SFX", SFX_MUTED, 46)
+	toggleButton(holder, "BGM", BGM_MUTED, 46)
+	holder.Parent = parent
+end
+
+-- Startup -------------------------------------------------------------------------------------------
+
+for name in AudioConfig.Cues do
+	local _, id = AudioConfig.resolve(name, overrideId)
+	if id then
+		preload(id)
+	end
+end
+refreshBgm()
+task.spawn(buildToggle)

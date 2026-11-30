@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local EconomyConfig = require(ReplicatedStorage.EconomyConfig)
 local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
 local StageConfig = require(ReplicatedStorage.StageConfig)
@@ -348,6 +349,7 @@ syncRemote.OnClientEvent:Connect(
 		receivedAt = os.clock()
 		if summary then
 			showSummary(summary)
+			AudioConfig.cue("loot_collect")
 			local pop = TweenService:Create(chestFrame, TweenInfo.new(0.25), { BackgroundColor3 = C.Gold })
 			pop.Completed:Once(function()
 				TweenService:Create(chestFrame, TweenInfo.new(0.4), { BackgroundColor3 = C.Lacquer }):Play()
