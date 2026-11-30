@@ -6,7 +6,8 @@
 	Nothing is ever sent back to the server.
 
 	Optional sound hook: place Sounds named "BreakthroughRise" and "BreakthroughSettle" in a Folder
-	SoundService.MurimSFX (volume authored there). Missing sounds are skipped silently.
+	SoundService.MurimSFX (volume authored there). Without a "BreakthroughRise" sound, the AudioManager
+	"breakthrough" cue plays instead; other missing sounds are skipped silently.
 ]]
 
 local Players = game:GetService("Players")
@@ -14,6 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
+local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
@@ -58,12 +60,14 @@ local function tween(instance: Instance, duration: number, goals: { [string]: an
 	t:Play()
 end
 
-local function playSoundHook(soundName: string)
+local function playSoundHook(soundName: string): boolean
 	local folder = SoundService:FindFirstChild("MurimSFX")
 	local sound = if folder then folder:FindFirstChild(soundName) else nil
 	if sound and sound:IsA("Sound") then
 		SoundService:PlayLocalSound(sound)
+		return true
 	end
+	return false
 end
 
 local function familyOf(realmId: string): string
@@ -244,7 +248,9 @@ local function playBreakthrough(fromIndex: number, toIndex: number, realmName: s
 	local bannerRest = UDim2.new(0.5, 0, CENTRE_Y, 128)
 	banner.Position = bannerRest + UDim2.fromOffset(0, 10)
 
-	playSoundHook("BreakthroughRise")
+	if not playSoundHook("BreakthroughRise") then
+		AudioConfig.cue("breakthrough")
+	end
 	tween(wash, WASH_IN, { BackgroundTransparency = WASH_TRANSPARENCY })
 	MurimVFX.PlayInkRipple(stage, accent, 1.6)
 	MurimVFX.PlayJadeMistDrift(stage, MurimVFX.Colors.Jade, if major then 10 else 6)

@@ -29,6 +29,9 @@
       "BattleRemotes": {
         "$path": "src/ReplicatedStorage/BattleRemotes.luau"
       },
+      "AudioConfig": {
+        "$path": "src/ReplicatedStorage/AudioConfig.luau"
+      },
       "CombatVFXConfig": {
         "$path": "src/ReplicatedStorage/CombatVFXConfig.luau"
       },

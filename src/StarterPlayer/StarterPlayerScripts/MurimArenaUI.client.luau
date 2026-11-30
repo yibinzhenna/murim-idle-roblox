@@ -12,6 +12,7 @@ local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
 local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
@@ -1562,6 +1563,7 @@ local function onEnd(payload: BattleRemotes.EndPayload)
 	local rewards = payload.rewards
 	if payload.mode == "story" then
 		if payload.result == "victory" and rewards then
+			AudioConfig.cue("boss_clear")
 			local parts = { `+{formatNumber(rewards.gold)} gold` }
 			if rewards.gems > 0 then
 				table.insert(parts, `+{rewards.gems} jade`)

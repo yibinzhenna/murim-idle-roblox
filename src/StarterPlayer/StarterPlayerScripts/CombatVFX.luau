@@ -9,6 +9,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
 
 type Style = CombatVFXConfig.Style
@@ -372,6 +373,9 @@ end
 -- Called when an attack lands: one styled arc per target (capped), a flash ring and a damage number.
 function CombatVFX.strike(info: StrikeInfo)
 	local style = info.style
+	if #info.hits > 0 then
+		AudioConfig.cue(if info.crit or info.ultimate then "crit_hit" else "sword_hit")
+	end
 	for index, hit in info.hits do
 		local center = body(hit.at)
 		if index <= CombatVFXConfig.MAX_ARCS_PER_ACTION and hasRoom() then

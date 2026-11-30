@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
 local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 local SummoningConfig = require(ReplicatedStorage.Shared.SummoningConfig)
@@ -942,6 +943,7 @@ local function showResult(result: Result)
 	resultsSubtitle.Text =
 		`{#result.pulls} answered · {newCount} new · {fine} {SummoningConfig.PITY_MIN_RARITY} or finer`
 	results.Visible = true
+	AudioConfig.cue("summon_reveal")
 	if skipAnimation then
 		finishReveal()
 	else
