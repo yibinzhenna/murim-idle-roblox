@@ -71,9 +71,10 @@ function StageConfig.emptyPot(): Pot
 end
 
 -- `pot` plus `seconds` more farming at `stage`, stopping once the pot holds IDLE_CAP_SECONDS.
-function StageConfig.extendPot(pot: Pot, stage: number, seconds: number): Pot
+-- `multiplier` (Dao Seals, default 1) scales what the new seconds earn.
+function StageConfig.extendPot(pot: Pot, stage: number, seconds: number, multiplier: number?): Pot
 	local live = math.clamp(seconds, 0, math.max(0, StageConfig.IDLE_CAP_SECONDS - pot.seconds))
-	local cycles = live / StageConfig.CYCLE_SECONDS
+	local cycles = live / StageConfig.CYCLE_SECONDS * math.max(1, multiplier or 1)
 	return {
 		seconds = pot.seconds + live,
 		coins = pot.coins + cycles * StageConfig.coinsPerCycle(stage),
@@ -83,9 +84,9 @@ function StageConfig.extendPot(pot: Pot, stage: number, seconds: number): Pot
 end
 
 -- The full uncollected pot at `now` (os.time()).
-function StageConfig.computePot(save: SaveData, now: number): Pot
+function StageConfig.computePot(save: SaveData, now: number, multiplier: number?): Pot
 	local elapsed = if save.idleMark > 0 then now - save.idleMark else 0
-	return StageConfig.extendPot(save.bank, StageConfig.farmStage(save.highestCleared), elapsed)
+	return StageConfig.extendPot(save.bank, StageConfig.farmStage(save.highestCleared), elapsed, multiplier)
 end
 
 -- Whole-unit rewards for a pot; Spirit Iron caches pay out at `stage`'s idle-wave rate.

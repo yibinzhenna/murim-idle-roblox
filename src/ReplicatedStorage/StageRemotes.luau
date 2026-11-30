@@ -13,6 +13,7 @@ export type Snapshot = {
 	pot: StageConfig.Pot, -- uncollected spoils at the moment of this sync
 	capSeconds: number,
 	minCollectSeconds: number,
+	multiplier: number, -- Dao Seal idle spoils multiplier for the client's live preview
 }
 
 export type Notice = {

@@ -278,7 +278,7 @@ local receivedAt = 0
 local lastResync = 0
 
 local function currentPot(s: Snapshot): StageConfig.Pot
-	return StageConfig.extendPot(s.pot, s.stage, os.clock() - receivedAt)
+	return StageConfig.extendPot(s.pot, s.stage, os.clock() - receivedAt, s.multiplier)
 end
 
 local function perHour(perCycle: number): string

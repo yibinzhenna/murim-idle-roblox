@@ -12,6 +12,7 @@ local Economy = require(ReplicatedStorage.Shared.Economy)
 local Gear = require(ReplicatedStorage.Shared.Gear)
 local GearConfig = require(ReplicatedStorage.GearConfig)
 local Realms = require(ReplicatedStorage.Shared.Realms)
+local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 local SectConfig = require(ReplicatedStorage.Shared.SectConfig)
 local StageConfig = require(ReplicatedStorage.StageConfig)
 local StoryActs = require(ReplicatedStorage.Shared.StoryActs)
@@ -50,6 +51,7 @@ export type Profile = {
 	stages: StageConfig.SaveData,
 	storyline: StorylineConfig.Progress,
 	bounties: BountyConfig.SaveData,
+	rebirth: RebirthConfig.SaveData,
 }
 
 local ProfileSchema = {
@@ -86,6 +88,7 @@ function ProfileSchema.createDefault(): Profile
 		stages = StageConfig.createDefault(),
 		storyline = StorylineConfig.createDefault(),
 		bounties = BountyConfig.createDefault(),
+		rebirth = RebirthConfig.createDefault(),
 	}
 end
 
@@ -217,6 +220,8 @@ function ProfileSchema.migrate(raw: unknown): (Profile, boolean)
 		storyline = StorylineConfig.sanitize(data.storyline),
 		-- Optional Daily Bounties key added without a version bump; missing data starts a fresh board.
 		bounties = BountyConfig.sanitize(data.bounties),
+		-- Optional Sect Rebirth key added without a version bump; missing data starts at 0 rebirths / 0 Dao Seals.
+		rebirth = RebirthConfig.sanitize(data.rebirth),
 	}
 	-- Optional key added without a version bump; missing or invalid data falls back to an empty sect.
 	profile.sect = SectConfig.sanitize(data.sect, profile.characters, profile.realm)

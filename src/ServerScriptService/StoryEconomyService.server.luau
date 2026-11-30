@@ -44,6 +44,7 @@ local spiritStonesGranted: BindableEvent
 local spendCoins: BindableFunction
 local grantCoins: BindableFunction
 local grantGems: BindableFunction
+local resetCoins: BindableFunction
 
 local function createRemotes()
 	local folder = ReplicatedStorage:FindFirstChild(StoryEconomyNet.FOLDER_NAME)
@@ -115,6 +116,16 @@ local function createBridge()
 		gemGrant = created
 	end
 	grantGems = gemGrant :: BindableFunction
+
+	-- ServerStorage.StoryEconomyBridge.ResetCoins:Invoke(player) -> boolean (server-only, Sect Rebirth).
+	local reset = bridge:FindFirstChild("ResetCoins") :: BindableFunction?
+	if not reset then
+		local created = Instance.new("BindableFunction")
+		created.Name = "ResetCoins"
+		created.Parent = bridge
+		reset = created
+	end
+	resetCoins = reset :: BindableFunction
 end
 
 local function createDefaultState(): StoryEconomyState
@@ -383,6 +394,17 @@ local function onGrantGems(player: Player, amount: unknown): boolean
 	return true
 end
 
+-- Back to a fresh purse; never grants Coins.
+local function onResetCoins(player: Player): boolean
+	local state = playerStates[player]
+	if not state then
+		return false
+	end
+	state.coins = math.min(state.coins, Economy.STARTING_COINS)
+	sync(player)
+	return true
+end
+
 local function onPlayerAdded(player: Player)
 	local profile = PlayerData.waitForProfile(player)
 	if not profile then
@@ -413,6 +435,7 @@ local function initialize()
 	spendCoins.OnInvoke = onSpendCoins
 	grantCoins.OnInvoke = onGrantCoins
 	grantGems.OnInvoke = onGrantGems
+	resetCoins.OnInvoke = onResetCoins
 
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
