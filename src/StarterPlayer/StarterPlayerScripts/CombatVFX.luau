@@ -9,6 +9,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
 
@@ -31,8 +32,8 @@ export type StrikeInfo = {
 
 local P = CombatVFXConfig.Palette
 local T = CombatVFXConfig.Timing
-local TITLE_FONT = Enum.Font.Merriweather
-local BOLD_FONT = Enum.Font.GothamBold
+local TITLE_FONT = UITheme.Fonts.Title
+local BOLD_FONT = UITheme.Fonts.Button
 
 local CombatVFX = {}
 
@@ -408,7 +409,7 @@ function CombatVFX.ultimate(style: Style, skill: string)
 		GroupTransparency = 1,
 		ZIndex = 10,
 	})
-	make("UICorner", { CornerRadius = UDim.new(0, 8) }, plate)
+	make("UICorner", { CornerRadius = UDim.new(0, 6) }, plate)
 	make("UIStroke", { Color = P.Gold, Thickness = 1.5 }, plate)
 	make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 18) }, plate)
 	make("UIListLayout", {

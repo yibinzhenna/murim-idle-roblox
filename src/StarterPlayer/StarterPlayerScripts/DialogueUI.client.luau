@@ -380,7 +380,7 @@ local function buildGui(): Refs
 	tag.BackgroundTransparency = 0.3
 	tag.LayoutOrder = 2
 	tag.Parent = header
-	addCorner(tag, 11)
+	addCorner(tag, 6)
 	local tagStroke = addStroke(tag, Colors.GoldMuted, 0.4, 1)
 	addPadding(tag, 0, 10)
 
@@ -456,7 +456,7 @@ local function buildGui(): Refs
 	skipButton.Visible = false
 	skipButton.ZIndex = 4
 	skipButton.Parent = screenGui
-	addCorner(skipButton, 16)
+	addCorner(skipButton, 6)
 	addStroke(skipButton, Colors.ParchmentDim, 0.65, 1)
 
 	skipButton.MouseEnter:Connect(function()

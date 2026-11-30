@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
 local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
 local StorylineDialogue = require(script.Parent:WaitForChild("StorylineDialogue"))
@@ -29,24 +30,23 @@ local Actions = StorylineRemotes.Actions
 local PANEL_NAME = StorylineRemotes.PANEL_NAME
 local ACTIVE_PANEL = StorylineRemotes.ACTIVE_PANEL_ATTRIBUTE
 
-local rgb = Color3.fromRGB
 local C = {
-	Parchment = rgb(246, 231, 200),
-	ParchmentDeep = rgb(234, 213, 174),
-	ParchmentShade = rgb(214, 190, 146),
-	Lacquer = rgb(74, 24, 18),
-	Gold = rgb(217, 169, 78),
-	GoldPale = rgb(242, 220, 160),
-	Ink = rgb(46, 20, 16),
-	InkSoft = rgb(110, 80, 58),
-	Seal = rgb(156, 42, 30),
-	Jade = rgb(62, 120, 92),
-	Cream = rgb(252, 245, 230),
+	Parchment = UITheme.Colors.Parchment,
+	ParchmentDeep = UITheme.Colors.ParchmentDeep,
+	ParchmentShade = UITheme.Colors.ParchmentShade,
+	Lacquer = UITheme.Colors.LacquerLight,
+	Gold = UITheme.Colors.Gold,
+	GoldPale = UITheme.Colors.GoldPale,
+	Ink = UITheme.Colors.Ink,
+	InkSoft = UITheme.Colors.InkSoft,
+	Seal = UITheme.Colors.Cinnabar,
+	Jade = UITheme.Colors.Jade,
+	Cream = UITheme.Colors.Text,
 }
-local SERIF = Enum.Font.Garamond
-local SERIF_BOLD = Enum.Font.Merriweather
-local SANS = Enum.Font.GothamMedium
-local SANS_BOLD = Enum.Font.GothamBold
+local SERIF = UITheme.Fonts.Serif
+local SERIF_BOLD = UITheme.Fonts.Title
+local SANS = UITheme.Fonts.Body
+local SANS_BOLD = UITheme.Fonts.Button
 
 local PANEL_SIZE = Vector2.new(600, 640)
 local RESULT_TIMEOUT = 8
@@ -176,7 +176,7 @@ for _, y in { 0, PANEL_SIZE.Y - 26 } do
 		BackgroundColor3 = C.Lacquer,
 		ZIndex = 2,
 	}, panel)
-	corner(rod, 8)
+	corner(rod, 6)
 	stroke(rod, C.Gold, 1.5)
 	for _, x in { 0, PANEL_SIZE.X - 26 } do
 		local finial = new("Frame", {
@@ -195,7 +195,7 @@ local seal = new("Frame", {
 	Position = UDim2.fromOffset(22, 26),
 	BackgroundColor3 = C.Seal,
 }, body)
-corner(seal, 8)
+corner(seal, 6)
 stroke(seal, C.Gold, 1.5)
 local sealGlyph = text(seal, {
 	Size = UDim2.fromScale(1, 1),
@@ -219,7 +219,7 @@ local closeButton: TextButton = new("TextButton", {
 	Size = UDim2.fromOffset(34, 34),
 	Position = UDim2.new(1, -52, 0, 26),
 	BackgroundColor3 = C.Lacquer,
-	Text = "✕",
+	Text = UITheme.Glyphs.Close,
 	Font = SANS_BOLD,
 	TextSize = 16,
 	TextColor3 = C.GoldPale,
@@ -256,7 +256,7 @@ for _, act in StorylineConfig.Acts do
 		Text = `Act {act.numeral} · {act.title}`,
 		AutoButtonColor = false,
 	}, tabBar)
-	corner(tab, 8)
+	corner(tab, 6)
 	stroke(tab, C.Gold, 1)
 	tab.Activated:Connect(function()
 		selectedAct = act.number
@@ -324,7 +324,7 @@ for _, episode in StorylineConfig.Episodes do
 			BackgroundColor3 = C.ParchmentDeep,
 			LayoutOrder = order,
 		}, list)
-		corner(row, 8)
+		corner(row, 6)
 		stroke(row, C.Gold, 1)
 		local badge = new("Frame", {
 			Size = UDim2.fromOffset(44, 44),
@@ -367,7 +367,7 @@ for _, episode in StorylineConfig.Episodes do
 			Font = SANS_BOLD,
 			TextSize = 14,
 		}, row)
-		corner(button, 8)
+		corner(button, 6)
 		stroke(button, C.Gold, 1.5)
 		button.Activated:Connect(function()
 			onChallenge(index)

@@ -184,10 +184,10 @@ local function createSummonPanel(): ScreenGui
 	closeButton.Size = UDim2.new(0, 40, 0, 40)
 	closeButton.Position = UDim2.new(1, -40, 0, 0)
 	closeButton.BackgroundColor3 = UITheme.Colors.InkLight
-	closeButton.Text = "×"
+	closeButton.Text = UITheme.Glyphs.Close
 	closeButton.TextColor3 = UITheme.Colors.Text
-	closeButton.Font = UITheme.Fonts.Title
-	closeButton.TextSize = 28
+	closeButton.Font = UITheme.Fonts.Button
+	closeButton.TextSize = 22
 	closeButton.BorderSizePixel = 0
 	closeButton.Parent = panelFrame
 

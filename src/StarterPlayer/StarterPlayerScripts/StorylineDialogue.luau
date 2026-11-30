@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
 
@@ -22,21 +23,20 @@ export type Scene = {
 	lines: { Line },
 }
 
-local rgb = Color3.fromRGB
 local C = {
-	Parchment = rgb(246, 231, 200),
-	ParchmentDeep = rgb(234, 213, 174),
-	Lacquer = rgb(74, 24, 18),
-	Gold = rgb(217, 169, 78),
-	GoldPale = rgb(242, 220, 160),
-	Ink = rgb(46, 20, 16),
-	InkSoft = rgb(110, 80, 58),
-	Seal = rgb(156, 42, 30),
-	Cream = rgb(252, 245, 230),
+	Parchment = UITheme.Colors.Parchment,
+	ParchmentDeep = UITheme.Colors.ParchmentDeep,
+	Lacquer = UITheme.Colors.LacquerLight,
+	Gold = UITheme.Colors.Gold,
+	GoldPale = UITheme.Colors.GoldPale,
+	Ink = UITheme.Colors.Ink,
+	InkSoft = UITheme.Colors.InkSoft,
+	Seal = UITheme.Colors.Cinnabar,
+	Cream = UITheme.Colors.Text,
 }
-local SERIF = Enum.Font.Garamond
-local SERIF_BOLD = Enum.Font.Merriweather
-local SANS_BOLD = Enum.Font.GothamBold
+local SERIF = UITheme.Fonts.Serif
+local SERIF_BOLD = UITheme.Fonts.Title
+local SANS_BOLD = UITheme.Fonts.Button
 
 local STAGE_SIZE = Vector2.new(960, 600)
 local BOX_SIZE = Vector2.new(780, 160)
@@ -228,7 +228,7 @@ local function build(): Refs
 		Position = UDim2.fromOffset(4, 80),
 		BackgroundColor3 = C.Lacquer,
 	}, vs)
-	corner(band, 12)
+	corner(band, 6)
 	stroke(band, C.Gold, 2)
 	local vsAlly = new("Frame", {
 		Size = UDim2.fromOffset(230, 230),
@@ -283,14 +283,14 @@ local function build(): Refs
 		BackgroundColor3 = C.Lacquer,
 		Visible = false,
 	}, stage)
-	corner(box, 12)
+	corner(box, 6)
 	stroke(box, C.Gold, 2)
 	local page = new("Frame", {
 		Size = UDim2.new(1, -12, 1, -12),
 		Position = UDim2.fromOffset(6, 6),
 		BackgroundColor3 = C.Parchment,
 	}, box)
-	corner(page, 9)
+	corner(page, 6)
 	stroke(page, C.Gold, 1)
 	local body = text(page, {
 		Size = UDim2.new(1, -56, 1, -54),
@@ -313,7 +313,7 @@ local function build(): Refs
 		BackgroundColor3 = C.Seal,
 		ZIndex = 2,
 	}, box)
-	corner(namePlate, 8)
+	corner(namePlate, 6)
 	stroke(namePlate, C.Gold, 1.5)
 	local nameLabel = text(namePlate, {
 		Size = UDim2.new(1, -16, 1, 0),
@@ -334,7 +334,7 @@ local function build(): Refs
 		TextColor3 = C.GoldPale,
 		Visible = false,
 	})
-	corner(banner, 8)
+	corner(banner, 6)
 	stroke(banner, C.Gold, 1.5)
 
 	local skip: TextButton = new("TextButton", {
@@ -348,7 +348,7 @@ local function build(): Refs
 		TextColor3 = C.GoldPale,
 		AutoButtonColor = true,
 	}, gui)
-	corner(skip, 8)
+	corner(skip, 6)
 	stroke(skip, C.Gold, 1.5)
 
 	local ui: Refs = {

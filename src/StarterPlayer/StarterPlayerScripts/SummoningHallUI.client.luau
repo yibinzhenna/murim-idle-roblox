@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
 local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
@@ -32,23 +33,23 @@ local ACTIVE_PANEL = SummoningRemotes.ACTIVE_PANEL_ATTRIBUTE
 
 local rgb = Color3.fromRGB
 local C = {
-	Parchment = rgb(246, 231, 200),
-	ParchmentDeep = rgb(234, 213, 174),
-	ParchmentShade = rgb(214, 190, 146),
-	Lacquer = rgb(74, 24, 18),
-	LacquerDeep = rgb(46, 20, 16),
-	Gold = rgb(217, 169, 78),
-	GoldPale = rgb(242, 220, 160),
-	Ink = rgb(46, 20, 16),
-	InkSoft = rgb(110, 80, 58),
-	Seal = rgb(156, 42, 30),
-	Cream = rgb(252, 245, 230),
+	Parchment = UITheme.Colors.Parchment,
+	ParchmentDeep = UITheme.Colors.ParchmentDeep,
+	ParchmentShade = UITheme.Colors.ParchmentShade,
+	Lacquer = UITheme.Colors.LacquerLight,
+	LacquerDeep = UITheme.Colors.Lacquer,
+	Gold = UITheme.Colors.Gold,
+	GoldPale = UITheme.Colors.GoldPale,
+	Ink = UITheme.Colors.Ink,
+	InkSoft = UITheme.Colors.InkSoft,
+	Seal = UITheme.Colors.Cinnabar,
+	Cream = UITheme.Colors.Text,
 	Error = rgb(255, 196, 176),
 }
-local SERIF = Enum.Font.Garamond
-local SERIF_BOLD = Enum.Font.Merriweather
-local SANS = Enum.Font.GothamMedium
-local SANS_BOLD = Enum.Font.GothamBold
+local SERIF = UITheme.Fonts.Serif
+local SERIF_BOLD = UITheme.Fonts.Title
+local SANS = UITheme.Fonts.Body
+local SANS_BOLD = UITheme.Fonts.Button
 
 local PANEL_SIZE = Vector2.new(920, 600)
 local HEADER_HEIGHT = 54
@@ -202,7 +203,7 @@ local panel = new("CanvasGroup", {
 	GroupTransparency = 1,
 	Visible = false,
 }, screenGui)
-corner(panel, 10)
+corner(panel, 6)
 border(panel, C.Gold, 3)
 gradient(panel, C.Parchment, C.ParchmentDeep)
 local panelScale = new("UIScale", {}, panel)
@@ -239,7 +240,7 @@ local titleLabel = label(header, "召賢殿   SUMMONING HALL", {
 outline(titleLabel, 2)
 
 local closeButton = new("TextButton", {
-	Text = "✕",
+	Text = UITheme.Glyphs.Close,
 	Font = SANS_BOLD,
 	TextSize = 18,
 	TextColor3 = C.GoldPale,

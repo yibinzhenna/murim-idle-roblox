@@ -77,7 +77,7 @@ local function button(parent: Instance, text: string, primary: boolean, onActiva
 	local b = Instance.new("TextButton")
 	b.AutoButtonColor = false
 	b.BackgroundColor3 = base
-	b.Font = Fonts.Serif
+	b.Font = Fonts.Button
 	b.TextSize = UITheme.Sizes.SmallText
 	b.TextColor3 = if primary then Colors.Parchment else INK
 	b.Text = text
