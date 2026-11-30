@@ -3,9 +3,10 @@
 -- Server-authoritative Archive of Deeds (see Shared/ArchiveConfig and Shared/ArchiveRemotes).
 --
 -- The client only asks; every claim is re-checked here against server records: the best stage ever cleared
--- (raised from StageService progress, never lowered, so Sect Rebirth keeps it) and owned hero levels read from
--- ServerStorage.HeroLineupBridge.GetHeroLevels. Each milestone pays out once: Coins and Jade Gems through
--- ServerStorage.StoryEconomyBridge, Spirit Iron through GearService.grantSpiritIron.
+-- (raised from StageService.onCleared and progress reads, never lowered, so Sect Rebirth keeps it; a past rebirth
+-- proves RebirthConfig.REQUIRED_STAGE) and owned hero levels read from ServerStorage.HeroLineupBridge.GetHeroLevels.
+-- Each milestone pays out once: Coins and Jade Gems through ServerStorage.StoryEconomyBridge, Spirit Iron through
+-- GearService.grantSpiritIron.
 -- Saved as the optional profile key `archive` = { bestStage, claimed }.
 
 local Players = game:GetService("Players")
@@ -14,6 +15,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local ArchiveConfig = require(ReplicatedStorage.Shared.ArchiveConfig)
 local ArchiveRemotes = require(ReplicatedStorage.Shared.ArchiveRemotes)
+local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 
 local GearService = require(script.Parent.Parent.Gear.GearService)
 local PlayerData = require(script.Parent.Parent.Persistence.PlayerData)
@@ -69,10 +71,16 @@ local function getHeroLevels(player: Player): { number }?
 	return levels
 end
 
+local function raiseBestStage(save: SaveData, cleared: number)
+	if cleared == cleared and cleared > save.bestStage then
+		save.bestStage = math.floor(math.min(cleared, ArchiveConfig.MAX_STAGE))
+	end
+end
+
 local function refreshBestStage(player: Player, save: SaveData)
 	local progress = StageService.getProgress(player)
-	if progress and progress.highestCleared > save.bestStage then
-		save.bestStage = math.floor(math.min(progress.highestCleared, ArchiveConfig.MAX_STAGE))
+	if progress then
+		raiseBestStage(save, progress.highestCleared)
 	end
 end
 
@@ -205,7 +213,12 @@ local function onPlayerAdded(player: Player)
 	if not profile or player.Parent ~= Players or states[player] then
 		return
 	end
-	states[player] = ArchiveConfig.sanitize(profile.archive)
+	local save = ArchiveConfig.sanitize(profile.archive)
+	-- A past rebirth proves its required stage was cleared, even if the current run is below it.
+	if RebirthConfig.sanitize(profile.rebirth).count > 0 then
+		raiseBestStage(save, RebirthConfig.REQUIRED_STAGE)
+	end
+	states[player] = save
 	sync(player, nil, true)
 end
 
@@ -259,6 +272,12 @@ function ArchiveService.start()
 	started = true
 	syncRemote = createRemotes()
 	PlayerData.registerSection(SECTION_NAME, writeProfile)
+	StageService.onCleared(function(player: Player, highestCleared: number)
+		local save = states[player]
+		if save then
+			raiseBestStage(save, highestCleared)
+		end
+	end)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	for _, player in Players:GetPlayers() do
