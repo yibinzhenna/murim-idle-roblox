@@ -6,6 +6,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local AlchemyConfig = require(ReplicatedStorage.Shared.AlchemyConfig)
+local ArchiveConfig = require(ReplicatedStorage.Shared.ArchiveConfig)
 local BountyConfig = require(ReplicatedStorage.BountyConfig)
 local Characters = require(ReplicatedStorage.Shared.Characters)
 local Economy = require(ReplicatedStorage.Shared.Economy)
@@ -52,6 +53,7 @@ export type Profile = {
 	storyline: StorylineConfig.Progress,
 	bounties: BountyConfig.SaveData,
 	rebirth: RebirthConfig.SaveData,
+	archive: ArchiveConfig.SaveData,
 }
 
 local ProfileSchema = {
@@ -89,6 +91,7 @@ function ProfileSchema.createDefault(): Profile
 		storyline = StorylineConfig.createDefault(),
 		bounties = BountyConfig.createDefault(),
 		rebirth = RebirthConfig.createDefault(),
+		archive = ArchiveConfig.createDefault(),
 	}
 end
 
@@ -222,6 +225,8 @@ function ProfileSchema.migrate(raw: unknown): (Profile, boolean)
 		bounties = BountyConfig.sanitize(data.bounties),
 		-- Optional Sect Rebirth key added without a version bump; missing data starts at 0 rebirths / 0 Dao Seals.
 		rebirth = RebirthConfig.sanitize(data.rebirth),
+		-- Optional Archive of Deeds key added without a version bump; missing data starts with no deeds sealed.
+		archive = ArchiveConfig.sanitize(data.archive),
 	}
 	-- Optional key added without a version bump; missing or invalid data falls back to an empty sect.
 	profile.sect = SectConfig.sanitize(data.sect, profile.characters, profile.realm)

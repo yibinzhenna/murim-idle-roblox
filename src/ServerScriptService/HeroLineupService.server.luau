@@ -128,6 +128,19 @@ local function onGrantSummons(player: Player, requests: unknown): { SummonGrant 
 	return grants
 end
 
+-- Server-only, read-only: GetHeroLevels:Invoke(player) -> { [heroId]: level }? (nil until the roster loads).
+local function onGetHeroLevels(player: Player): { [string]: number }?
+	local state = states[player]
+	if not state then
+		return nil
+	end
+	local levels: { [string]: number } = {}
+	for heroId, hero in state.heroes do
+		levels[heroId] = hero.level
+	end
+	return levels
+end
+
 local function createBridge()
 	local bridge = ServerStorage:FindFirstChild("HeroLineupBridge")
 	if not bridge then
@@ -144,6 +157,15 @@ local function createBridge()
 		grant = created
 	end
 	(grant :: BindableFunction).OnInvoke = onGrantSummons
+	local getLevels = bridge:FindFirstChild("GetHeroLevels") :: BindableFunction?
+	if not getLevels then
+		local created = Instance.new("BindableFunction")
+		created.Name = "GetHeroLevels"
+		created.Parent = bridge
+		getLevels = created
+	end
+	local levelsFunction = getLevels :: BindableFunction
+	levelsFunction.OnInvoke = onGetHeroLevels
 end
 
 local function getSpendCoins(): BindableFunction?
