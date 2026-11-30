@@ -594,6 +594,21 @@ StageService.bindBattle({
 		sync(player, state)
 		return true, leveled
 	end,
+	resetProgress = function(player: Player): boolean
+		local state = states[player]
+		if not state or not state.loaded or state.inStory or state.pendingStage then
+			return false
+		end
+		state.highestCleared = 0
+		state.level = 1
+		state.xp = 0
+		state.unsavedXp = 0
+		state.wave = 1
+		state.wavesCleared = 0
+		state.restage = true
+		sync(player, state)
+		return true
+	end,
 })
 
 Players.PlayerAdded:Connect(onPlayerAdded)

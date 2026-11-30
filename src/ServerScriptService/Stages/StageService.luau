@@ -6,6 +6,7 @@
 --   AutoBattleService seeds its squad from `StageService.waitForProgress(player)` on join, reports every change
 --   with `StageService.recordProgress(player, highestCleared, level, xp)`, and registers
 --   `StageService.bindBattle({ grantXp = ... })` so collected Hero XP levels the live squad.
+--   Sect Rebirth calls `StageService.resetForRebirth(player)`; idle spoils accrue at the RebirthBonus multiplier.
 --   Collected Coins go through ServerStorage.StoryEconomyBridge.GrantCoins; Spirit Iron caches pay out as
 --   idle-wave drops through `GearService.grantArenaRewards`.
 -- Saved as the profile key `stages`.
@@ -23,6 +24,7 @@ local StageRemotes = require(ReplicatedStorage.StageRemotes)
 local BountyProgress = require(script.Parent.Parent.Bounties.BountyProgress)
 local GearService = require(script.Parent.Parent.Gear.GearService)
 local PlayerData = require(script.Parent.Parent.Persistence.PlayerData)
+local RebirthBonus = require(script.Parent.Parent.Rebirth.RebirthBonus)
 
 type SaveData = StageConfig.SaveData
 
@@ -35,6 +37,8 @@ export type Progress = {
 export type BattleHooks = {
 	-- Adds squad XP to the live battle state; returns false when the squad is not loaded yet.
 	grantXp: (player: Player, amount: number) -> (boolean, number?),
+	-- Resets the live squad to stage 1 / level 1; returns false while a story battle runs or before load.
+	resetProgress: (player: Player) -> boolean,
 }
 
 local SECTION_NAME = "stages"
@@ -57,20 +61,22 @@ function StageService.bindBattle(hooks: BattleHooks)
 	battleHooks = hooks
 end
 
-local function buildSnapshot(save: SaveData): StageRemotes.Snapshot
+local function buildSnapshot(player: Player, save: SaveData): StageRemotes.Snapshot
+	local multiplier = RebirthBonus.get(player)
 	return {
 		stage = StageConfig.farmStage(save.highestCleared),
 		highestCleared = save.highestCleared,
-		pot = StageConfig.computePot(save, os.time()),
+		pot = StageConfig.computePot(save, os.time(), multiplier),
 		capSeconds = StageConfig.IDLE_CAP_SECONDS,
 		minCollectSeconds = StageConfig.MIN_COLLECT_SECONDS,
+		multiplier = multiplier,
 	}
 end
 
 local function sync(player: Player, notice: StageRemotes.Notice?, summary: StageRemotes.Summary?)
 	local save = states[player]
 	if save then
-		syncRemote:FireClient(player, buildSnapshot(save), notice, summary)
+		syncRemote:FireClient(player, buildSnapshot(player, save), notice, summary)
 	end
 end
 
@@ -91,8 +97,17 @@ function StageService.waitForProgress(player: Player): Progress?
 	return nil
 end
 
-local function settleBank(save: SaveData, now: number)
-	save.bank = StageConfig.computePot(save, now)
+-- Non-yielding read of the saved progress; nil until loaded.
+function StageService.getProgress(player: Player): Progress?
+	local save = states[player]
+	if not save then
+		return nil
+	end
+	return { highestCleared = save.highestCleared, level = save.squadLevel, xp = save.squadXp }
+end
+
+local function settleBank(player: Player, save: SaveData, now: number)
+	save.bank = StageConfig.computePot(save, now, RebirthBonus.get(player))
 	save.idleMark = now
 end
 
@@ -105,7 +120,7 @@ function StageService.recordProgress(player: Player, highestCleared: number, lev
 	local cleared = math.clamp(math.floor(highestCleared), 0, StageConfig.MAX_STAGE)
 	local stageChanged = cleared ~= save.highestCleared
 	if stageChanged then
-		settleBank(save, os.time())
+		settleBank(player, save, os.time())
 		save.highestCleared = cleared
 	end
 	save.squadLevel = math.clamp(math.floor(level), 1, StageConfig.MAX_LEVEL)
@@ -113,6 +128,33 @@ function StageService.recordProgress(player: Player, highestCleared: number, lev
 	if stageChanged then
 		sync(player)
 	end
+end
+
+-- Server-only (RebirthService). Resets stage progress, squad level/XP and the idle bank (uncollected spoils are
+-- forfeited). Refuses without changing anything while spoils are collecting or a story battle runs.
+function StageService.resetForRebirth(player: Player): (boolean, string?)
+	local save = states[player]
+	if not save then
+		return false, "Your stage record is still loading."
+	end
+	if collecting[player] then
+		return false, "Your spoils are being collected. Try again shortly."
+	end
+	local hooks = battleHooks
+	if not hooks then
+		return false, "The battle squad is still assembling. Try again shortly."
+	end
+	if not hooks.resetProgress(player) then
+		return false, "Finish the current story battle first."
+	end
+	local fresh = StageConfig.createDefault()
+	save.highestCleared = fresh.highestCleared
+	save.squadLevel = fresh.squadLevel
+	save.squadXp = fresh.squadXp
+	save.bank = fresh.bank
+	save.idleMark = os.time()
+	sync(player)
+	return true
 end
 
 local function grantCoins(player: Player, amount: number): boolean
@@ -132,7 +174,7 @@ local function collect(player: Player, save: SaveData)
 		return
 	end
 	local now = os.time()
-	local pot = StageConfig.computePot(save, now)
+	local pot = StageConfig.computePot(save, now, RebirthBonus.get(player))
 	if pot.seconds < StageConfig.MIN_COLLECT_SECONDS then
 		reply(player, false, "Your squad is still gathering spoils.")
 		return
@@ -290,6 +332,9 @@ function StageService.start()
 	started = true
 	syncRemote = createRemotes()
 	PlayerData.registerSection(SECTION_NAME, writeProfile)
+	RebirthBonus.onChanged(function(player: Player)
+		sync(player)
+	end)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	for _, player in Players:GetPlayers() do

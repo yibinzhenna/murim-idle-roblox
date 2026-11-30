@@ -21,6 +21,7 @@ local HeroRoster = require(ReplicatedStorage.HeroRoster)
 local HeroUpgradeConfig = require(ReplicatedStorage.HeroUpgradeConfig)
 
 local GearService = require(ServerScriptService.Gear.GearService)
+local RebirthBonus = require(ServerScriptService.Rebirth.RebirthBonus)
 local LineupBattleSquad = require(ServerScriptService.Lineup.LineupBattleSquad)
 local LineupSaveData = require(ServerScriptService.Lineup.LineupSaveData)
 local PlayerData = require(ServerScriptService.Persistence.PlayerData)
@@ -306,6 +307,7 @@ local function publishTeam(player: Player, state: PlayerState)
 	end
 	local result = BondConfig.computeTeam(entries)
 	GearService.applyToTeam(player, result)
+	RebirthBonus.applyToTeam(player, result)
 
 	local lineup = {}
 	for slot, heroId in team do
@@ -740,6 +742,9 @@ GearService.bindHeroes(function(player: Player, heroId: string): boolean
 	local state = states[player]
 	return state ~= nil and state.heroes[heroId] ~= nil
 end, function(player: Player)
+	sync(player)
+end)
+RebirthBonus.onChanged(function(player: Player)
 	sync(player)
 end)
 actionRemote.OnServerEvent:Connect(onAction)

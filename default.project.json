@@ -58,6 +58,12 @@
       },
       "BountyRemotes": {
         "$path": "src/ReplicatedStorage/BountyRemotes.luau"
+      },
+      "RebirthConfig": {
+        "$path": "src/ReplicatedStorage/RebirthConfig.luau"
+      },
+      "RebirthRemotes": {
+        "$path": "src/ReplicatedStorage/RebirthRemotes.luau"
       }
     },
 
