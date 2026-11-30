@@ -13,6 +13,11 @@
 	{ id, name, faction, weapon, role, hp, atk, def, spd }.
 
 	Stage progress and squad level/XP persist through Stages/StageService; the battle wallet is session-only.
+
+	Join flow: the first idle wave never waits on the DataStore. Saved progress loads in parallel; if it
+	lands within PROGRESS_GRACE_SECONDS the first wave already uses it, otherwise the player starts at
+	Stage 1 and the running idle wave is swapped for their saved stage the moment it loads. Nothing is
+	written back (and story challenges stay locked) until the saved progress has been applied.
 ]]
 
 local HttpService = game:GetService("HttpService")
@@ -47,6 +52,8 @@ type PlayerState = {
 	loaded: boolean,
 	inStory: boolean,
 	pendingStage: number?,
+	restage: boolean,
+	unsavedXp: number,
 	lastChallenge: number,
 	ack: string?,
 	resend: (() -> ())?,
@@ -56,6 +63,11 @@ local remotes: { [string]: RemoteEvent } = {}
 for _, name in BattleRemotes.RemoteNames do
 	remotes[name] = BattleRemotes.get(name)
 end
+
+-- Short head start for a fast profile load / client UI build; neither can delay the first wave longer.
+local PROGRESS_GRACE_SECONDS = 1
+local CLIENT_READY_GRACE_SECONDS = 3
+local RESTAGE_GAP_SECONDS = 0.3
 
 local states: { [Player]: PlayerState } = {}
 local rng = Random.new()
@@ -267,6 +279,9 @@ local function waitForAck(player: Player, state: PlayerState, key: string, timeo
 end
 
 local function grantXp(state: PlayerState, amount: number): number?
+	if not state.loaded then
+		state.unsavedXp += amount
+	end
 	state.xp += amount
 	local leveled: number? = nil
 	while state.xp >= BattleConfig.xpToNext(state.level) do
@@ -311,7 +326,7 @@ local function applyStoryRewards(state: PlayerState, stage: number): (BattleConf
 	return rewards, firstClear
 end
 
-local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: number)
+local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: number): Result?
 	local story = if mode == "story" then BattleConfig.getStoryStage(stage) else nil
 	local allies = BattleConfig.buildSquad(readLineup(player), state.level)
 	local enemies = if mode == "story"
@@ -360,7 +375,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 	remotes[BattleRemotes.BattleStart]:FireClient(player, startPayload(true))
 
 	if story and not waitForAck(player, state, `{id}:intro`, BattleConfig.INTRO_TIMEOUT_SECONDS) then
-		return
+		return nil
 	end
 
 	local result: Result = "timeout"
@@ -369,7 +384,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 		battle.round = round
 		remotes[BattleRemotes.BattleRound]:FireClient(player, { id = id, round = round } :: BattleRemotes.RoundPayload)
 		for _, actor in BattleConfig.turnOrder(battle) do
-			if mode == "idle" and state.pendingStage then
+			if mode == "idle" and (state.pendingStage or state.restage) then
 				result = "interrupted"
 				finished = true
 				break
@@ -380,7 +395,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 					{ id = id, round = round, action = action, fx = actionFx(actor, action) }
 				remotes[BattleRemotes.BattleAction]:FireClient(player, payload)
 				if not pause(player, state, BattleConfig.ACTION_SECONDS) then
-					return
+					return nil
 				end
 			end
 			local outcome = BattleConfig.outcome(battle)
@@ -394,7 +409,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 			break
 		end
 		if not pause(player, state, BattleConfig.ROUND_GAP_SECONDS) then
-			return
+			return nil
 		end
 	end
 
@@ -434,6 +449,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 	if line then
 		waitForAck(player, state, `{id}:outro`, BattleConfig.OUTRO_TIMEOUT_SECONDS)
 	end
+	return result
 end
 
 local function loadProgress(player: Player, state: PlayerState)
@@ -441,30 +457,51 @@ local function loadProgress(player: Player, state: PlayerState)
 	if not saved or not isActive(player, state) then
 		return
 	end
+	local previousStage = currentStage(state)
+	local previousLevel = state.level
+	local earnedXp = state.unsavedXp
 	state.highestCleared = saved.highestCleared
 	state.level = saved.level
 	state.xp = saved.xp
+	state.unsavedXp = 0
 	state.loaded = true
+	-- XP won by the warm-up waves fought before the profile arrived is kept on top of the saved squad.
+	if earnedXp > 0 then
+		grantXp(state, earnedXp)
+	end
+	if currentStage(state) ~= previousStage then
+		state.wave = 1
+		state.wavesCleared = 0
+	end
+	if currentStage(state) ~= previousStage or state.level ~= previousLevel then
+		state.restage = true
+	end
 	if state.ready then
 		sync(player, state)
 	end
 end
 
 local function battleLoop(player: Player, state: PlayerState)
-	loadProgress(player, state)
-	local deadline = os.clock() + 15
-	while not state.ready and os.clock() < deadline and isActive(player, state) do
-		task.wait(0.2)
+	task.spawn(loadProgress, player, state)
+	local started = os.clock()
+	while isActive(player, state) do
+		local elapsed = os.clock() - started
+		local progressSettled = state.loaded or elapsed >= PROGRESS_GRACE_SECONDS
+		local clientSettled = state.ready or elapsed >= CLIENT_READY_GRACE_SECONDS
+		if progressSettled and clientSettled then
+			break
+		end
+		task.wait()
 	end
 	while isActive(player, state) do
 		local pending = state.pendingStage
 		state.pendingStage = nil
-		if pending then
-			runBattle(player, state, "story", pending)
-		else
-			runBattle(player, state, "idle", currentStage(state))
-		end
-		if not pause(player, state, BattleConfig.BETWEEN_BATTLES_SECONDS) then
+		state.restage = false
+		local result = if pending
+			then runBattle(player, state, "story", pending)
+			else runBattle(player, state, "idle", currentStage(state))
+		local gap = if result == "interrupted" then RESTAGE_GAP_SECONDS else BattleConfig.BETWEEN_BATTLES_SECONDS
+		if not pause(player, state, gap) then
 			break
 		end
 	end
@@ -485,6 +522,8 @@ local function onPlayerAdded(player: Player)
 		loaded = false,
 		inStory = false,
 		pendingStage = nil,
+		restage = false,
+		unsavedXp = 0,
 		lastChallenge = 0,
 		ack = nil,
 		resend = nil,
@@ -526,7 +565,7 @@ remotes[BattleRemotes.ChallengeStage].OnServerEvent:Connect(function(player: Pla
 	if not state or type(stage) ~= "number" or stage ~= math.floor(stage) then
 		return
 	end
-	if stage < 1 or stage > currentStage(state) or state.inStory or state.pendingStage then
+	if not state.loaded or stage < 1 or stage > currentStage(state) or state.inStory or state.pendingStage then
 		return
 	end
 	local now = os.clock()

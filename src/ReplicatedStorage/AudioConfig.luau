@@ -9,6 +9,12 @@
 	malformed id falls back along `fallback` (or stays silent). To swap in uploaded sounds without code,
 	put a Sound named after a cue (or "bgm") in SoundService.MurimAudio; its SoundId and Volume win.
 	AudioManager preloads every id once and silently disables any that fail to load.
+
+	Background music: when no BGM track is set (or it fails to load) AudioManager plays the AMBIENT
+	fallback, a slow generative D-major-pentatonic guzheng / bamboo-chime phrase played on a built-in
+	`rbxasset://sounds/` tone through soft EQ and temple reverb. Setting `BGM.id` (or authoring
+	SoundService.MurimAudio.bgm) crossfades to that track instead; a Sound named "bgm_pluck" there
+	swaps the fallback's pluck sample (e.g. one uploaded guzheng note, recorded at D).
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -30,6 +36,36 @@ export type Bgm = {
 	fadeSeconds: number,
 }
 
+export type Ambient = {
+	enabled: boolean,
+	-- Pluck candidates; the first one that preloads is used.
+	samples: { string },
+	-- PlaybackSpeed that sounds the scale root (D); notes are equal-tempered ratios above it.
+	rootPlaybackSpeed: number,
+	-- Semitones above the root: D4 E4 F#4 A4 B4 D5 E5 F#5.
+	scale: { number },
+	volume: number,
+	noteVolume: number,
+	fadeSeconds: number,
+	startDelay: number,
+	phraseMinNotes: number,
+	phraseMaxNotes: number,
+	noteGapMin: number,
+	noteGapMax: number,
+	restMin: number,
+	restMax: number,
+	graceChance: number,
+	harmonyChance: number,
+	droneChance: number,
+	-- Soft high cut + long, quiet reverb tail so the tone reads as a plucked string, not a beep.
+	eqLowGain: number,
+	eqMidGain: number,
+	eqHighGain: number,
+	reverbDecay: number,
+	reverbWet: number,
+	reverbDry: number,
+}
+
 local AudioConfig = {}
 
 AudioConfig.CUE_EVENT = "MurimAudioCue"
@@ -47,12 +83,42 @@ AudioConfig.POOL_SIZE = 8
 AudioConfig.MAX_SFX_PER_SECOND = 12
 AudioConfig.MAX_FALLBACK_DEPTH = 3
 
--- Leave empty until a calm guqin / ambient loop is uploaded (or authored in SoundService.MurimAudio.bgm).
+-- Paste a calm guzheng / guqin loop here (an id you uploaded or one licensed to your experience, e.g.
+-- "rbxassetid://123") or author SoundService.MurimAudio.bgm. While empty, or if it fails to load, the
+-- AMBIENT pentatonic fallback below plays instead.
 AudioConfig.BGM = {
 	id = "",
 	volume = 0.18,
 	fadeSeconds = 2.5,
 } :: Bgm
+
+AudioConfig.AMBIENT_OVERRIDE = "bgm_pluck"
+
+AudioConfig.AMBIENT = {
+	enabled = true,
+	samples = { "rbxasset://sounds/electronicpingshort.wav" },
+	rootPlaybackSpeed = 0.5,
+	scale = { 0, 2, 4, 7, 9, 12, 14, 16 },
+	volume = 0.32,
+	noteVolume = 0.55,
+	fadeSeconds = 4,
+	startDelay = 1.2,
+	phraseMinNotes = 3,
+	phraseMaxNotes = 6,
+	noteGapMin = 0.9,
+	noteGapMax = 1.7,
+	restMin = 3.5,
+	restMax = 7,
+	graceChance = 0.18,
+	harmonyChance = 0.22,
+	droneChance = 0.45,
+	eqLowGain = 2,
+	eqMidGain = -2,
+	eqHighGain = -18,
+	reverbDecay = 5,
+	reverbWet = -3,
+	reverbDry = -6,
+} :: Ambient
 
 local function cue(id: string, volume: number, minInterval: number, maxVoices: number, extra: { [string]: any }?): Cue
 	local options: { [string]: any } = extra or {}
