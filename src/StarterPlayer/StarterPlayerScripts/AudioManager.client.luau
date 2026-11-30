@@ -1,13 +1,17 @@
 --!strict
 
 --[[
-	Murim audio: one calm looping BGM track and a small pooled SFX player. Client-only and display-only;
+	Murim audio: calm background music and a small pooled SFX player. Client-only and display-only;
 	nothing is sent to the server and mute choices last for the session (no saved data).
 
 	Cues arrive through ReplicatedStorage.MurimAudioCue (see AudioConfig.cue), from any GuiButton click
 	in PlayerGui, and when Player.ActivePanel opens a panel. Each cue has its own minimum interval and
 	voice cap, plus a global per-second ceiling, so 3x battles stay soft. Ids that fail to preload are
 	disabled quietly. A small SFX / BGM toggle sits beside the arena's Skip / Speed controls.
+
+	BGM: a configured / overridden track loops when it loads; otherwise a generative pentatonic
+	guzheng-style phrase (AudioConfig.AMBIENT) plays through a soft EQ + reverb SoundGroup. Both fade
+	in and out with the BGM toggle, and an override added to SoundService.MurimAudio takes over live.
 ]]
 
 local ContentProvider = game:GetService("ContentProvider")
@@ -194,13 +198,184 @@ local function bgmVolume(): number
 	return AudioConfig.clampVolume(if override then override.Volume else AudioConfig.BGM.volume)
 end
 
+-- Ambient pentatonic fallback -----------------------------------------------------------------------
+
+local AMBIENT = AudioConfig.AMBIENT
+local AMBIENT_VOICES = 6
+local GRACE_LEAD = 0.14
+
+local ambientGroup = Instance.new("SoundGroup")
+ambientGroup.Name = "MurimAmbient"
+ambientGroup.Volume = 0
+ambientGroup.Parent = runtime
+
+local ambientEq = Instance.new("EqualizerSoundEffect")
+ambientEq.LowGain = AMBIENT.eqLowGain
+ambientEq.MidGain = AMBIENT.eqMidGain
+ambientEq.HighGain = AMBIENT.eqHighGain
+ambientEq.Priority = 2
+ambientEq.Parent = ambientGroup
+
+local ambientReverb = Instance.new("ReverbSoundEffect")
+ambientReverb.DecayTime = AMBIENT.reverbDecay
+ambientReverb.Density = 0.85
+ambientReverb.Diffusion = 0.9
+ambientReverb.WetLevel = AMBIENT.reverbWet
+ambientReverb.DryLevel = AMBIENT.reverbDry
+ambientReverb.Priority = 1
+ambientReverb.Parent = ambientGroup
+
+local ambientVoices: { Sound } = {}
+for index = 1, AMBIENT_VOICES do
+	local sound = Instance.new("Sound")
+	sound.Name = `Pluck{index}`
+	sound.SoundGroup = ambientGroup
+	sound.Parent = runtime
+	table.insert(ambientVoices, sound)
+end
+
+local nextVoice = 1
+local ambientActive = false
+local ambientToken = 0
+local ambientTween: Tween? = nil
+
+local function ambientSample(): string?
+	local candidates: { string } = {}
+	local override = overrideId(AudioConfig.AMBIENT_OVERRIDE)
+	if override then
+		table.insert(candidates, override)
+	end
+	for _, value in AMBIENT.samples do
+		local id = AudioConfig.normalizeId(value)
+		if id then
+			table.insert(candidates, id)
+		end
+	end
+	for _, id in candidates do
+		local state = status[id]
+		if state == nil then
+			preload(id)
+			return nil
+		elseif state == "pending" then
+			return nil
+		elseif state == "ok" then
+			return id
+		end
+	end
+	return nil
+end
+
+local function pluck(sample: string, semitones: number, volume: number)
+	local sound = ambientVoices[nextVoice]
+	nextVoice = nextVoice % #ambientVoices + 1
+	sound:Stop()
+	if sound.SoundId ~= sample then
+		sound.SoundId = sample
+	end
+	local override = overrideSound(AudioConfig.AMBIENT_OVERRIDE)
+	local base = if override then override.Volume else AMBIENT.noteVolume
+	sound.Volume = AudioConfig.clampVolume(base * volume)
+	sound.PlaybackSpeed = AMBIENT.rootPlaybackSpeed * 2 ^ (semitones / 12)
+	sound.TimePosition = 0
+	sound:Play()
+end
+
+-- Gentle stepwise walk; phrases settle on the root, fifth or upper root.
+local STEPS = { -2, -1, -1, 1, 1, 2 }
+
+local function cadence(index: number): number
+	local best = 1
+	for _, target in { 1, 4, 6 } do
+		if target <= #AMBIENT.scale and math.abs(target - index) < math.abs(best - index) then
+			best = target
+		end
+	end
+	return best
+end
+
+local function ambientLoop(token: number)
+	local scale = AMBIENT.scale
+	local index = 1
+	task.wait(AMBIENT.startDelay)
+	while ambientToken == token do
+		local sample = ambientSample()
+		if not sample then
+			task.wait(1)
+			continue
+		end
+		if rng:NextNumber() < AMBIENT.droneChance then
+			pluck(sample, scale[1] - 12, 0.6)
+			task.wait(rng:NextNumber(AMBIENT.noteGapMin, AMBIENT.noteGapMax))
+		end
+		local length = rng:NextInteger(AMBIENT.phraseMinNotes, AMBIENT.phraseMaxNotes)
+		for step = 1, length do
+			if ambientToken ~= token then
+				return
+			end
+			local last = step == length
+			index = if last then cadence(index) else math.clamp(index + STEPS[rng:NextInteger(1, #STEPS)], 1, #scale)
+			if not last and index > 1 and rng:NextNumber() < AMBIENT.graceChance then
+				pluck(sample, scale[index - 1], 0.35)
+				task.wait(GRACE_LEAD)
+			end
+			pluck(sample, scale[index], rng:NextNumber(0.7, 1))
+			if index > 2 and rng:NextNumber() < AMBIENT.harmonyChance then
+				pluck(sample, scale[index - 2], 0.4)
+			end
+			local gap = rng:NextNumber(AMBIENT.noteGapMin, AMBIENT.noteGapMax)
+			task.wait(if last then gap * 1.6 else gap)
+		end
+		task.wait(rng:NextNumber(AMBIENT.restMin, AMBIENT.restMax))
+	end
+end
+
+local function fadeAmbient(volume: number, seconds: number, onDone: (() -> ())?)
+	local previous = ambientTween
+	if previous then
+		previous:Cancel()
+	end
+	local tween = TweenService:Create(ambientGroup, TweenInfo.new(seconds, Enum.EasingStyle.Sine), { Volume = volume })
+	ambientTween = tween
+	tween.Completed:Once(function(state: Enum.PlaybackState)
+		if state == Enum.PlaybackState.Completed and onDone then
+			onDone()
+		end
+	end)
+	tween:Play()
+end
+
+local function setAmbient(active: boolean)
+	if active == ambientActive then
+		return
+	end
+	ambientActive = active
+	if active then
+		ambientToken += 1
+		task.spawn(ambientLoop, ambientToken)
+		fadeAmbient(AudioConfig.clampVolume(AMBIENT.volume), AMBIENT.fadeSeconds)
+	else
+		local token = ambientToken
+		fadeAmbient(0, BGM_FADE_OUT, function()
+			if not ambientActive and ambientToken == token then
+				ambientToken += 1
+				for _, sound in ambientVoices do
+					sound:Stop()
+				end
+			end
+		end)
+	end
+end
+
 local function refreshBgm()
 	local id = bgmId()
 	if id and status[id] == nil then
 		preload(id, refreshBgm)
 	end
-	local playable = id ~= nil and status[id] == "ok" and player:GetAttribute(BGM_MUTED) ~= true
-	if not playable or not id then
+	local muted = player:GetAttribute(BGM_MUTED) == true
+	local trackState = if id then status[id] else nil
+	-- The fallback covers "no track" and "track failed"; a track still preloading gets a moment first.
+	setAmbient(AMBIENT.enabled and not muted and (trackState == nil or trackState == "failed"))
+	if muted or not id or trackState ~= "ok" then
 		if bgm.IsPlaying then
 			fadeBgm(0, BGM_FADE_OUT, function()
 				bgm:Pause()
@@ -222,6 +397,42 @@ local function refreshBgm()
 	end
 	fadeBgm(bgmVolume(), AudioConfig.BGM.fadeSeconds)
 end
+
+-- Uploaded overrides (SoundService.MurimAudio.bgm / bgm_pluck) take over without a rejoin.
+local function isBgmOverride(instance: Instance): boolean
+	local parent = instance.Parent
+	return instance:IsA("Sound")
+		and (instance.Name == "bgm" or instance.Name == AudioConfig.AMBIENT_OVERRIDE)
+		and parent ~= nil
+		and parent.Name == AudioConfig.OVERRIDE_FOLDER
+		and parent.Parent == SoundService
+end
+
+local watchedOverrides: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
+local function watchOverride(instance: Instance)
+	if not isBgmOverride(instance) then
+		return
+	end
+	if not watchedOverrides[instance] then
+		watchedOverrides[instance] = true
+		local sound = instance :: Sound
+		sound:GetPropertyChangedSignal("SoundId"):Connect(function()
+			task.defer(refreshBgm)
+		end)
+	end
+	task.defer(refreshBgm)
+end
+
+for _, descendant in SoundService:GetDescendants() do
+	watchOverride(descendant)
+end
+SoundService.DescendantAdded:Connect(watchOverride)
+SoundService.DescendantRemoving:Connect(function(instance: Instance)
+	if isBgmOverride(instance) then
+		task.defer(refreshBgm)
+	end
+end)
 
 -- Cue sources ---------------------------------------------------------------------------------------
 

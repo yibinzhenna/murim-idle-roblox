@@ -1,7 +1,8 @@
 --!strict
 
 -- Thin DataStore wrapper: pcall + exponential-backoff retry, saves via UpdateAsync.
--- In Studio without DataStore access it falls back to PlayerDataMemoryStore for the playtest.
+-- In Studio without DataStore access (or when a load hangs past STUDIO_LOAD_TIMEOUT) it falls back to
+-- PlayerDataMemoryStore for the playtest, so stored data is never overwritten by a defaults-only session.
 
 local DataStoreService = game:GetService("DataStoreService")
 local RunService = game:GetService("RunService")
@@ -12,6 +13,10 @@ local ProfileSchema = require(script.Parent.ProfileSchema)
 local STORE_NAME = "MurimPlayerProfiles"
 local MAX_ATTEMPTS = 3
 local RETRY_BASE_DELAY = 1
+-- Studio playtests should never sit on a stalled DataStore queue before the game can start.
+local STUDIO_MAX_ATTEMPTS = 2
+local STUDIO_RETRY_BASE_DELAY = 0.5
+local STUDIO_LOAD_TIMEOUT = 5
 
 local ProfileStore = {}
 
@@ -60,7 +65,9 @@ local function keyFor(userId: number): string
 end
 
 local function withRetry(label: string, callback: () -> any): (boolean, any)
-	for attempt = 1, MAX_ATTEMPTS do
+	local maxAttempts = if IS_STUDIO then STUDIO_MAX_ATTEMPTS else MAX_ATTEMPTS
+	local baseDelay = if IS_STUDIO then STUDIO_RETRY_BASE_DELAY else RETRY_BASE_DELAY
+	for attempt = 1, maxAttempts do
 		local ok, result = pcall(callback)
 		if ok then
 			return true, result
@@ -69,9 +76,9 @@ local function withRetry(label: string, callback: () -> any): (boolean, any)
 			enableMemoryStore(result)
 			return false, nil
 		end
-		warn(`[ProfileStore] {label} failed (attempt {attempt}/{MAX_ATTEMPTS}): {result}`)
-		if attempt < MAX_ATTEMPTS then
-			task.wait(RETRY_BASE_DELAY * 2 ^ (attempt - 1))
+		warn(`[ProfileStore] {label} failed (attempt {attempt}/{maxAttempts}): {result}`)
+		if attempt < maxAttempts then
+			task.wait(baseDelay * 2 ^ (attempt - 1))
 		end
 	end
 	return false, nil
@@ -86,9 +93,33 @@ function ProfileStore.load(userId: number): (boolean, unknown)
 		end
 		return false, nil
 	end
-	local ok, raw = withRetry(`load {userId}`, function()
-		return (store:GetAsync(keyFor(userId)))
-	end)
+	local function fetch(): (boolean, any)
+		return withRetry(`load {userId}`, function()
+			return (store:GetAsync(keyFor(userId)))
+		end)
+	end
+	local ok, raw
+	if IS_STUDIO then
+		local done = false
+		task.spawn(function()
+			local fetched, value = fetch()
+			if not done then
+				done = true
+				ok, raw = fetched, value
+			end
+		end)
+		local deadline = os.clock() + STUDIO_LOAD_TIMEOUT
+		while not done and os.clock() < deadline do
+			task.wait()
+		end
+		if not done then
+			done = true
+			enableMemoryStore(`load timed out after {STUDIO_LOAD_TIMEOUT}s`)
+			ok, raw = false, nil
+		end
+	else
+		ok, raw = fetch()
+	end
 	if not ok and useMemoryStore then
 		return true, PlayerDataMemoryStore.get(keyFor(userId))
 	end
