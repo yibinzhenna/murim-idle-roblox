@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local EconomyConfig = require(ReplicatedStorage.EconomyConfig)
 local GearConfig = require(ReplicatedStorage.GearConfig)
 local GearRemotes = require(ReplicatedStorage.GearRemotes)
@@ -20,25 +21,24 @@ local actionRemote = GearRemotes.getRemote(GearRemotes.ACTION)
 local syncRemote = GearRemotes.getRemote(GearRemotes.SYNC)
 local Actions = GearRemotes.Actions
 
-local rgb = Color3.fromRGB
 local C = {
-	Parchment = rgb(239, 224, 190),
-	Tan = rgb(217, 195, 152),
-	TanDeep = rgb(196, 170, 124),
-	Lacquer = rgb(42, 20, 15),
-	LacquerSoft = rgb(66, 34, 26),
-	Gold = rgb(217, 169, 78),
-	GoldPale = rgb(240, 214, 150),
-	Ink = rgb(52, 32, 22),
-	InkSoft = rgb(112, 88, 66),
-	Crimson = rgb(178, 44, 36),
-	JadeButton = rgb(64, 142, 92),
-	JadeDeep = rgb(40, 104, 66),
-	White = rgb(250, 246, 236),
+	Parchment = UITheme.Colors.Parchment,
+	Tan = UITheme.Colors.ParchmentDeep,
+	TanDeep = UITheme.Colors.ParchmentShade,
+	Lacquer = UITheme.Colors.Lacquer,
+	LacquerSoft = UITheme.Colors.LacquerLight,
+	Gold = UITheme.Colors.Gold,
+	GoldPale = UITheme.Colors.GoldPale,
+	Ink = UITheme.Colors.Ink,
+	InkSoft = UITheme.Colors.InkSoft,
+	Crimson = UITheme.Colors.CinnabarBright,
+	JadeButton = UITheme.Colors.Jade,
+	JadeDeep = UITheme.Colors.JadeDark,
+	White = UITheme.Colors.Text,
 }
-local SERIF_BOLD = Enum.Font.Merriweather
-local SANS = Enum.Font.GothamMedium
-local SANS_BOLD = Enum.Font.GothamBold
+local SERIF_BOLD = UITheme.Fonts.Title
+local SANS = UITheme.Fonts.Body
+local SANS_BOLD = UITheme.Fonts.Button
 local PANEL_SIZE = Vector2.new(500, 400)
 local ROW_HEIGHT = 56
 
@@ -176,7 +176,7 @@ local panel = new("Frame", {
 	BackgroundColor3 = C.Parchment,
 	BorderSizePixel = 0,
 }, screenGui)
-decorate(panel, 10, C.Gold, 2.5)
+decorate(panel, 6, C.Gold, 2.5)
 local panelScale = new("UIScale", {}, panel)
 
 local header = new("Frame", {
@@ -184,7 +184,7 @@ local header = new("Frame", {
 	BackgroundColor3 = C.Lacquer,
 	BorderSizePixel = 0,
 }, panel)
-new("UICorner", { CornerRadius = UDim.new(0, 10) }, header)
+new("UICorner", { CornerRadius = UDim.new(0, 6) }, header)
 new("Frame", {
 	Position = UDim2.new(0, 0, 1, -2),
 	Size = UDim2.new(1, 0, 0, 2),
@@ -254,7 +254,7 @@ local function render()
 		BackgroundColor3 = C.LacquerSoft,
 		BorderSizePixel = 0,
 	}, body)
-	decorate(card, 8, C.Gold, 1.5)
+	decorate(card, 6, C.Gold, 1.5)
 	label(card, `Equipped: {if equipped then `{equipped.name} +{slot.refine}` else "none"}`, {
 		Position = UDim2.fromOffset(12, 6),
 		Size = UDim2.fromOffset(250, 24),
@@ -295,7 +295,7 @@ local function render()
 			BackgroundColor3 = C.Tan,
 			BorderSizePixel = 0,
 		}, body)
-		decorate(row, 8, C.TanDeep, 1.5)
+		decorate(row, 6, C.TanDeep, 1.5)
 		new("Frame", {
 			Position = UDim2.fromOffset(8, 8),
 			Size = UDim2.fromOffset(6, ROW_HEIGHT - 22),

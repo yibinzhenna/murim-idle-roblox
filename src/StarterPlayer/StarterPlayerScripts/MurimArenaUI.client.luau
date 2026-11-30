@@ -12,6 +12,7 @@ local StarterGui = game:GetService("StarterGui")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
@@ -33,27 +34,27 @@ local function hex(value: string): Color3
 end
 
 local C = {
-	FloorA = hex("#D9C8A6"),
-	FloorB = hex("#CEBA94"),
-	Grout = hex("#BBA47C"),
-	Step = hex("#B39C74"),
+	FloorA = UITheme.Colors.StoneLight,
+	FloorB = UITheme.Colors.StoneDark,
+	Grout = UITheme.Colors.StoneGrout,
+	Step = hex("#A48B66"),
 	Wall = hex("#5B1812"),
 	WallDark = hex("#3E120E"),
 	Shoji = hex("#F1E3C3"),
 	Lattice = hex("#6B3A22"),
-	Parchment = hex("#F7E7C4"),
-	ParchmentDeep = hex("#EAD5A8"),
-	Espresso = hex("#3A1E14"),
-	Trim = hex("#C99E52"),
-	Crimson = hex("#B93728"),
-	CrimsonDeep = hex("#8E2A1F"),
-	Cream = hex("#FFF6E0"),
-	Ink = hex("#2B1A12"),
+	Parchment = UITheme.Colors.Parchment,
+	ParchmentDeep = UITheme.Colors.ParchmentDeep,
+	Espresso = UITheme.Colors.Lacquer,
+	Trim = UITheme.Colors.GoldMuted,
+	Crimson = UITheme.Colors.CinnabarBright,
+	CrimsonDeep = UITheme.Colors.Cinnabar,
+	Cream = UITheme.Colors.Text,
+	Ink = UITheme.Colors.Ink,
 	HpAlly = hex("#5DAE4B"),
 	HpEnemy = hex("#C23B2E"),
 	BarBack = hex("#2A1710"),
 	Coin = hex("#E0B04A"),
-	Jade = hex("#4FA37A"),
+	Jade = UITheme.Colors.Jade,
 	Skin = hex("#E9C9A1"),
 	Hair = hex("#231814"),
 	Steel = hex("#D8DCE0"),
@@ -73,9 +74,9 @@ local FACTIONS: { [string]: { robe: Color3, trim: Color3 } } = {
 	violet = { robe = hex("#5A3A6E"), trim = hex("#D9B76A") },
 }
 
-local TITLE_FONT = Enum.Font.Merriweather
-local BOLD_FONT = Enum.Font.GothamBold
-local BODY_FONT = Enum.Font.Gotham
+local TITLE_FONT = UITheme.Fonts.Title
+local BOLD_FONT = UITheme.Fonts.Button
+local BODY_FONT = UITheme.Fonts.Body
 
 local REF_HEIGHT = 720
 local MIN_WIDTH = 1280
@@ -254,6 +255,12 @@ local function buildFloor()
 			tile.Name = "Tile"
 		end
 	end
+	-- Lacquer-and-gold courtyard border so the sprites read against a framed stone yard.
+	local border = frame(floor, UDim2.new(1, -28, 1, -18), UDim2.fromOffset(14, 10), nil, 2)
+	border.Name = "CourtyardBorder"
+	stroke(border, C.Espresso, 4, 0.35)
+	local trim = frame(border, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), nil, 2)
+	stroke(trim, C.Trim, 1.5, 0.45)
 	local shade = frame(floor, UDim2.new(1, 0, 0, 70), UDim2.new(), C.Espresso, 2)
 	make("UIGradient", {
 		Rotation = 90,
@@ -732,7 +739,7 @@ local vsHeader: CanvasGroup = make("CanvasGroup", {
 }, stagePanel)
 
 local plaque = frame(idleHeader, UDim2.fromOffset(200, 34), UDim2.new(0.5, -100, 0, 2), C.Crimson, 2)
-round(plaque, 8)
+round(plaque, 6)
 stroke(plaque, C.Trim, 2)
 local stageTitle = label(plaque, "Stage 1", UDim2.fromScale(1, 1), UDim2.new(), 20, C.Cream, TITLE_FONT, 3)
 outline(stageTitle)
@@ -823,7 +830,7 @@ local function toast(text: string, color: Color3?)
 	local box = frame(overlay, UDim2.fromOffset(0, 36), UDim2.new(0.5, 0, 0.3, 0), C.Parchment, 41)
 	box.AnchorPoint = Vector2.new(0.5, 0.5)
 	box.AutomaticSize = Enum.AutomaticSize.X
-	round(box, 8)
+	round(box, 6)
 	stroke(box, C.Espresso, 2)
 	make("UIPadding", { PaddingLeft = UDim.new(0, 18), PaddingRight = UDim.new(0, 18) }, box)
 	local text_ = label(box, text, UDim2.fromScale(0, 1), UDim2.new(), 18, color or C.Espresso, TITLE_FONT, 42)
@@ -990,9 +997,9 @@ spriteHolder.ZIndex = 52
 make("UIScale", { Scale = 1.35 }, spriteHolder)
 
 local scrollBox = frame(dialogue, UDim2.fromScale(1, 1), UDim2.new(), C.Espresso, 51)
-round(scrollBox, 10)
+round(scrollBox, 6)
 local scrollInner = frame(scrollBox, UDim2.new(1, -8, 1, -8), UDim2.fromOffset(4, 4), C.Parchment, 52)
-round(scrollInner, 8)
+round(scrollInner, 6)
 stroke(scrollInner, C.Trim, 1.5)
 
 local speakerPill = frame(dialogue, UDim2.fromOffset(170, 30), UDim2.fromOffset(130, -16), C.Crimson, 55)
@@ -1150,15 +1157,15 @@ make("UIListLayout", {
 local function controlButton(text: string): TextButton
 	local button: TextButton = make("TextButton", {
 		Size = UDim2.fromOffset(64, 30),
-		BackgroundColor3 = C.Parchment,
+		BackgroundColor3 = C.Espresso,
 		Text = text,
-		TextColor3 = C.Espresso,
+		TextColor3 = C.Parchment,
 		TextSize = 15,
 		Font = BOLD_FONT,
 		ZIndex = 46,
 	}, controls)
-	round(button, 6)
-	stroke(button, C.Espresso, 2)
+	round(button, 4)
+	stroke(button, C.Trim, 1.5)
 	return button
 end
 
@@ -1231,19 +1238,19 @@ local summonButton: TextButton = make("TextButton", {
 	ZIndex = 45,
 }, root)
 local summonFrame = frame(summonButton, UDim2.fromOffset(70, 70), UDim2.fromOffset(3, 0), C.Parchment, 46)
-round(summonFrame, 14)
+round(summonFrame, 6)
 stroke(summonFrame, C.Espresso, 3)
 local summonTrim = frame(summonFrame, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), nil, 47)
-round(summonTrim, 10)
+round(summonTrim, 6)
 stroke(summonTrim, C.Trim, 1.5)
 -- Horn: a curved brass bell with a crimson cord.
 local horn = frame(summonFrame, UDim2.fromOffset(40, 16), UDim2.fromOffset(14, 30), C.Coin, 48)
 horn.Rotation = -18
-round(horn, 8)
+round(horn, 6)
 stroke(horn, C.Espresso, 2)
 local bell = frame(summonFrame, UDim2.fromOffset(16, 28), UDim2.fromOffset(46, 16), C.Coin, 48)
 bell.Rotation = -18
-round(bell, 8)
+round(bell, 6)
 stroke(bell, C.Espresso, 2)
 local cord = frame(summonFrame, UDim2.fromOffset(28, 4), UDim2.fromOffset(18, 50), C.Crimson, 48)
 cord.Rotation = -18
@@ -1261,9 +1268,9 @@ modalShade.Visible = false
 modalShade.Active = true
 
 local modal = frame(modalShade, UDim2.fromOffset(540, 440), UDim2.new(0.5, -270, 0.5, -210), C.Espresso, 61)
-round(modal, 12)
+round(modal, 6)
 local modalInner = frame(modal, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), C.Parchment, 62)
-round(modalInner, 9)
+round(modalInner, 6)
 stroke(modalInner, C.Trim, 2)
 
 local modalTitle = frame(modal, UDim2.fromOffset(190, 34), UDim2.new(0.5, -95, 0, -14), C.Crimson, 66)
@@ -1277,7 +1284,7 @@ local closeModal: TextButton = make("TextButton", {
 	Size = UDim2.fromOffset(32, 32),
 	Position = UDim2.new(1, -22, 0, -10),
 	BackgroundColor3 = C.Espresso,
-	Text = "✕",
+	Text = UITheme.Glyphs.Close,
 	TextColor3 = C.Cream,
 	TextSize = 16,
 	Font = BOLD_FONT,
@@ -1318,7 +1325,7 @@ local function ensureStageRow(index: number): StageRow
 	local story = BattleConfig.getStoryStage(index)
 	local row = frame(stageList, UDim2.new(1, -8, 0, 62), UDim2.new(), C.ParchmentDeep, 64)
 	row.LayoutOrder = index
-	round(row, 8)
+	round(row, 6)
 	stroke(row, C.Trim, 1)
 	local seal = frame(row, UDim2.fromOffset(40, 40), UDim2.fromOffset(10, 11), C.Espresso, 65)
 	round(seal)
@@ -1598,12 +1605,6 @@ local function onEnd(payload: BattleRemotes.EndPayload)
 	end
 end
 
-BattleRemotes.get(BattleRemotes.BattleStart).OnClientEvent:Connect(onStart)
-BattleRemotes.get(BattleRemotes.BattleRound).OnClientEvent:Connect(onRound)
-BattleRemotes.get(BattleRemotes.BattleAction).OnClientEvent:Connect(onAction)
-BattleRemotes.get(BattleRemotes.BattleEnd).OnClientEvent:Connect(onEnd)
-BattleRemotes.get(BattleRemotes.BattleSync).OnClientEvent:Connect(onSync)
-
 speedButton.Activated:Connect(function()
 	local speeds = BattleRemotes.SPEEDS
 	local index = table.find(speeds, speed) or 0
@@ -1668,5 +1669,12 @@ end
 watchViewport()
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
 
+-- Render the courtyard first; BattleRemotes.get waits on the server's remotes folder.
 gui.Parent = playerGui
+
+BattleRemotes.get(BattleRemotes.BattleStart).OnClientEvent:Connect(onStart)
+BattleRemotes.get(BattleRemotes.BattleRound).OnClientEvent:Connect(onRound)
+BattleRemotes.get(BattleRemotes.BattleAction).OnClientEvent:Connect(onAction)
+BattleRemotes.get(BattleRemotes.BattleEnd).OnClientEvent:Connect(onEnd)
+BattleRemotes.get(BattleRemotes.BattleSync).OnClientEvent:Connect(onSync)
 BattleRemotes.get(BattleRemotes.RequestSync):FireServer()

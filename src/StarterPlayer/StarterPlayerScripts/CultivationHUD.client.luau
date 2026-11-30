@@ -144,7 +144,7 @@ local function createHUD(): ScreenGui
 	progressLabel.BackgroundTransparency = 1
 	progressLabel.Text = "0 / 100"
 	progressLabel.TextColor3 = UITheme.Colors.Text
-	progressLabel.Font = UITheme.Fonts.Mono
+	progressLabel.Font = UITheme.Fonts.Numbers
 	progressLabel.TextSize = UITheme.Sizes.SmallText
 	progressLabel.ZIndex = 2
 	progressLabel.Parent = progressFrame

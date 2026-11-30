@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local EconomyConfig = require(ReplicatedStorage.EconomyConfig)
 local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
@@ -35,24 +36,24 @@ local function hex(value: string): Color3
 end
 
 local C = {
-	Parchment = hex("#F6E7C8"),
-	ParchmentDeep = hex("#EAD5AE"),
-	Lacquer = hex("#4A1812"),
-	LacquerDeep = hex("#2E1410"),
-	Gold = hex("#D9A94E"),
-	GoldPale = hex("#F0D696"),
-	Ink = hex("#2B1A12"),
-	InkSoft = hex("#6E5440"),
-	Cream = hex("#FFF6E0"),
+	Parchment = UITheme.Colors.Parchment,
+	ParchmentDeep = UITheme.Colors.ParchmentDeep,
+	Lacquer = UITheme.Colors.LacquerLight,
+	LacquerDeep = UITheme.Colors.Lacquer,
+	Gold = UITheme.Colors.Gold,
+	GoldPale = UITheme.Colors.GoldPale,
+	Ink = UITheme.Colors.Ink,
+	InkSoft = UITheme.Colors.InkSoft,
+	Cream = UITheme.Colors.Text,
 	Coin = hex("#E0B04A"),
 	Iron = hex("#8C96A0"),
-	Jade = hex("#4FA37A"),
-	Muted = hex("#9C8A72"),
+	Jade = UITheme.Colors.Jade,
+	Muted = UITheme.Colors.ParchmentDim,
 }
 
-local TITLE_FONT = Enum.Font.Merriweather
-local BOLD_FONT = Enum.Font.GothamBold
-local BODY_FONT = Enum.Font.GothamMedium
+local TITLE_FONT = UITheme.Fonts.Title
+local BOLD_FONT = UITheme.Fonts.Button
+local BODY_FONT = UITheme.Fonts.Body
 
 local function make(className: string, props: { [string]: any }, parent: Instance?): any
 	local instance = Instance.new(className :: any)
@@ -123,7 +124,7 @@ local function lacquerButton(parent: Instance, text: string, size: UDim2, positi
 		AutoButtonColor = true,
 		ZIndex = z,
 	}, parent)
-	round(button, 8)
+	round(button, 6)
 	stroke(button, C.Gold, 2)
 	button.TextStrokeColor3 = C.LacquerDeep
 	button.TextStrokeTransparency = 0.1
@@ -178,10 +179,10 @@ local chestButton: TextButton = make("TextButton", {
 	ZIndex = 10,
 }, root)
 local chestFrame = frame(chestButton, UDim2.fromOffset(68, 68), UDim2.fromOffset(8, 0), C.Lacquer, 11)
-round(chestFrame, 12)
+round(chestFrame, 6)
 stroke(chestFrame, C.Gold, 2)
 local chestInner = frame(chestFrame, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), C.LacquerDeep, 12)
-round(chestInner, 9)
+round(chestInner, 6)
 local chestGlyph = label(chestInner, "寶", UDim2.fromScale(1, 1), UDim2.new(), 30, C.GoldPale, TITLE_FONT, 13)
 outline(chestGlyph)
 local readyDot = frame(chestFrame, UDim2.fromOffset(16, 16), UDim2.new(1, -10, 0, -6), C.Gold, 14)
@@ -207,10 +208,10 @@ local shade: TextButton = make("TextButton", {
 
 local panel = frame(shade, UDim2.fromOffset(440, 360), UDim2.new(0.5, -220, 0.5, -180), C.Lacquer, 21)
 panel.Active = true
-round(panel, 12)
+round(panel, 6)
 stroke(panel, C.Gold, 2)
 local body = frame(panel, UDim2.new(1, -12, 1, -12), UDim2.fromOffset(6, 6), C.Parchment, 22)
-round(body, 9)
+round(body, 6)
 stroke(body, C.Gold, 1)
 
 local titlePlate = frame(panel, UDim2.fromOffset(220, 36), UDim2.new(0.5, -110, 0, -16), C.Lacquer, 26)
@@ -223,7 +224,7 @@ local closeButton: TextButton = make("TextButton", {
 	Size = UDim2.fromOffset(32, 32),
 	Position = UDim2.new(1, -22, 0, -10),
 	BackgroundColor3 = C.LacquerDeep,
-	Text = "✕",
+	Text = UITheme.Glyphs.Close,
 	TextColor3 = C.Cream,
 	TextSize = 16,
 	Font = BOLD_FONT,
@@ -235,10 +236,10 @@ stroke(closeButton, C.Gold, 1.5)
 local stageLine = label(body, "", UDim2.new(1, -40, 0, 20), UDim2.fromOffset(20, 30), 15, C.Lacquer, TITLE_FONT, 23)
 
 local barBack = frame(body, UDim2.new(1, -40, 0, 18), UDim2.fromOffset(20, 58), C.LacquerDeep, 23)
-round(barBack, 9)
+round(barBack, 6)
 stroke(barBack, C.Gold, 1)
 local barFill = frame(barBack, UDim2.fromScale(0, 1), UDim2.new(), C.Gold, 24)
-round(barFill, 9)
+round(barFill, 6)
 local barText = label(barBack, "", UDim2.fromScale(1, 1), UDim2.new(), 12, C.Cream, BOLD_FONT, 25)
 outline(barText)
 
@@ -246,7 +247,7 @@ type RewardRow = { amount: TextLabel, rate: TextLabel }
 
 local function rewardRow(order: number, name: string, color: Color3): RewardRow
 	local row = frame(body, UDim2.new(1, -40, 0, 40), UDim2.fromOffset(20, 88 + (order - 1) * 46), C.ParchmentDeep, 23)
-	round(row, 8)
+	round(row, 6)
 	stroke(row, C.Gold, 1)
 	local gem = frame(row, UDim2.fromOffset(18, 18), UDim2.fromOffset(12, 11), color, 24)
 	round(gem, 4)

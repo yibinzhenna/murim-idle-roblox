@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local BondConfig = require(ReplicatedStorage.BondConfig)
 local HeroLineupRemotes = require(ReplicatedStorage.HeroLineupRemotes)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
@@ -34,33 +35,33 @@ local ACTIVE_PANEL = HeroLineupRemotes.Attributes.ActivePanel
 
 local rgb = Color3.fromRGB
 local C = {
-	Parchment = rgb(239, 224, 190),
-	Tan = rgb(217, 195, 152),
-	TanDeep = rgb(196, 170, 124),
-	Lacquer = rgb(42, 20, 15),
-	LacquerSoft = rgb(66, 34, 26),
-	Maroon = rgb(70, 24, 22),
-	Gold = rgb(217, 169, 78),
-	GoldPale = rgb(240, 214, 150),
-	Ink = rgb(52, 32, 22),
-	InkSoft = rgb(112, 88, 66),
-	Crimson = rgb(178, 44, 36),
-	JadeButton = rgb(64, 142, 92),
-	JadeDeep = rgb(40, 104, 66),
-	InTeam = rgb(76, 176, 92),
+	Parchment = UITheme.Colors.Parchment,
+	Tan = UITheme.Colors.ParchmentDeep,
+	TanDeep = UITheme.Colors.ParchmentShade,
+	Lacquer = UITheme.Colors.Lacquer,
+	LacquerSoft = UITheme.Colors.LacquerLight,
+	Maroon = UITheme.Colors.LacquerLight,
+	Gold = UITheme.Colors.Gold,
+	GoldPale = UITheme.Colors.GoldPale,
+	Ink = UITheme.Colors.Ink,
+	InkSoft = UITheme.Colors.InkSoft,
+	Crimson = UITheme.Colors.CinnabarBright,
+	JadeButton = UITheme.Colors.Jade,
+	JadeDeep = UITheme.Colors.JadeDark,
+	InTeam = UITheme.Colors.Jade,
 	Indigo = rgb(30, 32, 62),
 	IndigoDeep = rgb(14, 14, 32),
 	Silhouette = rgb(30, 22, 20),
-	White = rgb(250, 246, 236),
+	White = UITheme.Colors.Text,
 	ATK = rgb(178, 52, 40),
 	HP = rgb(52, 138, 96),
 	DEF = rgb(58, 104, 160),
 	SPD = rgb(204, 144, 40),
 }
-local SERIF = Enum.Font.Garamond
-local SERIF_BOLD = Enum.Font.Merriweather
-local SANS = Enum.Font.GothamMedium
-local SANS_BOLD = Enum.Font.GothamBold
+local SERIF = UITheme.Fonts.Serif
+local SERIF_BOLD = UITheme.Fonts.Title
+local SANS = UITheme.Fonts.Body
+local SANS_BOLD = UITheme.Fonts.Button
 
 local PANEL_SIZE = Vector2.new(1000, 620)
 local HEADER_HEIGHT = 52
@@ -566,7 +567,7 @@ local panel = new("CanvasGroup", {
 	GroupTransparency = 1,
 	Visible = false,
 }, screenGui)
-corner(panel, 10)
+corner(panel, 6)
 stroke(panel, C.Gold, 3, 0)
 local panelScale = new("UIScale", {}, panel)
 
@@ -721,7 +722,7 @@ local map = frame(leftPanel, {
 	BackgroundColor3 = rgb(96, 142, 78),
 	ClipsDescendants = true,
 })
-corner(map, 8)
+corner(map, 6)
 stroke(map, C.Lacquer, 3, 0)
 gradient(map, rgb(120, 162, 92), rgb(70, 116, 62))
 do
@@ -826,7 +827,7 @@ local bondsBox = frame(leftPanel, {
 	Size = UDim2.fromOffset(476, 146),
 	BackgroundColor3 = C.Tan,
 })
-corner(bondsBox, 8)
+corner(bondsBox, 6)
 stroke(bondsBox, C.TanDeep, 2, 0)
 label(bondsBox, "Active Bonds", {
 	Position = UDim2.fromOffset(12, 6),
@@ -856,7 +857,7 @@ local rightPanel = frame(lineupView, {
 	Size = UDim2.fromOffset(484, 544),
 	BackgroundColor3 = C.Tan,
 })
-corner(rightPanel, 8)
+corner(rightPanel, 6)
 stroke(rightPanel, C.TanDeep, 2, 0)
 
 local searchBox = new("TextBox", {
@@ -881,7 +882,7 @@ local ownedPill = frame(rightPanel, {
 	Size = UDim2.fromOffset(98, 32),
 	BackgroundColor3 = C.Lacquer,
 })
-corner(ownedPill, 16)
+corner(ownedPill, 6)
 local ownedLabel = label(ownedPill, "Owned 0 / 16", {
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = C.GoldPale,
@@ -1070,7 +1071,7 @@ local function renderActiveBonds()
 	end
 	for order, bond in active do
 		local p = frame(bondPills, { BackgroundColor3 = C.Parchment, LayoutOrder = order })
-		corner(p, 22)
+		corner(p, 6)
 		stroke(p, bond.color, 2, 0)
 		local seal = frame(p, {
 			AnchorPoint = Vector2.new(0, 0.5),
@@ -1116,7 +1117,7 @@ local function buildHeroCard(parent: Instance, hero: Hero, order: number)
 		BorderSizePixel = 0,
 		LayoutOrder = order,
 	}, parent)
-	corner(card, 8)
+	corner(card, 6)
 	stroke(card, if inTeam then C.InTeam else C.TanDeep, if inTeam then 3 else 1.5, 0)
 
 	local stage = frame(card, {
@@ -1196,7 +1197,7 @@ local function buildHeroCard(parent: Instance, hero: Hero, order: number)
 			BackgroundTransparency = 0.45,
 			ZIndex = 7,
 		})
-		corner(overlay, 8)
+		corner(overlay, 6)
 		label(overlay, "LOCKED", {
 			Position = UDim2.fromOffset(0, 40),
 			Size = UDim2.new(1, 0, 0, 24),
@@ -1318,14 +1319,14 @@ local bondsModal = frame(bondsOverlay, {
 	BackgroundColor3 = C.Parchment,
 	ZIndex = 31,
 })
-corner(bondsModal, 10)
+corner(bondsModal, 6)
 stroke(bondsModal, C.Gold, 3, 0)
 local bondsHeader = frame(bondsModal, {
 	Size = UDim2.new(1, 0, 0, 46),
 	BackgroundColor3 = C.Lacquer,
 	ZIndex = 32,
 })
-corner(bondsHeader, 10)
+corner(bondsHeader, 6)
 label(bondsHeader, "BONDS", {
 	TextXAlignment = Enum.TextXAlignment.Center,
 	Font = SERIF_BOLD,
@@ -1366,7 +1367,7 @@ local function renderBondsPopup()
 			LayoutOrder = order,
 			ZIndex = 33,
 		})
-		corner(row, 8)
+		corner(row, 6)
 		stroke(row, if entry.activeTier then bond.color else C.TanDeep, if entry.activeTier then 2 else 1, 0)
 		local seal = frame(row, {
 			AnchorPoint = Vector2.new(0, 0.5),
@@ -1434,7 +1435,7 @@ local function buildStage(parent: Instance, hero: Hero, owned: boolean, stars: n
 		BackgroundColor3 = C.Indigo,
 		ClipsDescendants = true,
 	})
-	corner(stage, 10)
+	corner(stage, 6)
 	stroke(stage, C.Gold, 2.5, 0)
 	gradient(stage, C.Indigo:Lerp(faction.color, 0.18), C.IndigoDeep)
 
@@ -1455,7 +1456,7 @@ local function buildStage(parent: Instance, hero: Hero, owned: boolean, stars: n
 			BackgroundColor3 = C.IndigoDeep:Lerp(faction.color, 0.12 * index),
 			BackgroundTransparency = peak[3] - 0.4,
 		})
-		corner(mountain, 8)
+		corner(mountain, 6)
 	end
 
 	local chars = {}
@@ -1518,7 +1519,7 @@ local function statBox(parent: Instance, stat: string, value: number, x: number)
 		Size = UDim2.fromOffset(146, 58),
 		BackgroundColor3 = color,
 	})
-	corner(box, 8)
+	corner(box, 6)
 	stroke(box, color:Lerp(C.Lacquer, 0.5), 1.5, 0)
 	gradient(box, Color3.new(1, 1, 1), Color3.new(0.8, 0.8, 0.8))
 	label(box, stat, {
@@ -1875,7 +1876,7 @@ local function renderAscendPanel(parent: Instance, hero: Hero, state: HeroLineup
 		Size = UDim2.fromOffset(198, 208),
 		BackgroundColor3 = C.Lacquer,
 	})
-	corner(ascend, 8)
+	corner(ascend, 6)
 	stroke(ascend, C.Gold, 2, 0)
 	gradient(ascend, C.LacquerSoft, C.Lacquer)
 	label(ascend, if state then "STAR UP" else "UNLOCK", {
@@ -2042,7 +2043,7 @@ local function renderDetail()
 		Size = UDim2.fromOffset(420, 172),
 		BackgroundColor3 = C.Tan,
 	})
-	corner(content, 8)
+	corner(content, 6)
 	stroke(content, C.TanDeep, 2, 0)
 	if state then
 		for index, tabName in DETAIL_TABS do
@@ -2090,7 +2091,7 @@ local archiveFrame = frame(archiveView, {
 	Size = UDim2.fromOffset(972, 544),
 	BackgroundColor3 = C.Maroon,
 })
-corner(archiveFrame, 10)
+corner(archiveFrame, 6)
 stroke(archiveFrame, C.Gold, 2.5, 0)
 gradient(archiveFrame, C.Maroon, C.Lacquer)
 local archiveInner = frame(archiveFrame, {
@@ -2099,7 +2100,7 @@ local archiveInner = frame(archiveFrame, {
 	BackgroundTransparency = 1,
 })
 stroke(archiveInner, C.Gold, 1, 0.55)
-corner(archiveInner, 8)
+corner(archiveInner, 6)
 
 label(archiveInner, "Hero Archive  名冊", {
 	Position = UDim2.fromOffset(14, 10),
@@ -2246,7 +2247,7 @@ local function renderArchive()
 				BorderSizePixel = 0,
 				LayoutOrder = order,
 			}, archiveGrid)
-			corner(cell, 8)
+			corner(cell, 6)
 			stroke(cell, if state then C.Gold else C.Gold:Lerp(C.Lacquer, 0.6), 1.5, 0)
 			local stage = frame(cell, {
 				Position = UDim2.fromOffset(4, 4),
@@ -2298,7 +2299,7 @@ local function renderArchive()
 			Size = UDim2.fromOffset(150, 40),
 			BackgroundColor3 = C.Lacquer,
 		})
-		corner(chip, 20)
+		corner(chip, 6)
 		stroke(chip, faction.color, 2, 0)
 		local seal = factionSeal(chip, factionId, 30)
 		seal.Position = UDim2.fromOffset(5, 5)

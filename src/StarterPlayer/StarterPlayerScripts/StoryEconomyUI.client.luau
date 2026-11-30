@@ -15,23 +15,25 @@ type Notice = StoryEconomyNet.Notice
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
+-- Parchment scroll surfaces with sumi ink text; keys keep their old roles (base, raised card, hover, text).
 local Palette = {
-	Lacquer = Color3.fromRGB(13, 12, 15),
-	LacquerRaised = Color3.fromRGB(23, 21, 26),
-	LacquerHover = Color3.fromRGB(33, 30, 37),
-	Jade = Color3.fromRGB(96, 170, 138),
-	JadeHover = Color3.fromRGB(116, 190, 158),
-	JadeMuted = Color3.fromRGB(58, 108, 90),
-	Gold = Color3.fromRGB(190, 158, 92),
-	GoldDim = Color3.fromRGB(128, 108, 70),
-	Paper = Color3.fromRGB(236, 230, 216),
-	PaperDim = Color3.fromRGB(158, 152, 140),
-	Cinnabar = Color3.fromRGB(170, 78, 66),
+	Lacquer = UITheme.Colors.Parchment,
+	LacquerRaised = UITheme.Colors.ParchmentDeep,
+	LacquerHover = UITheme.Colors.ParchmentShade,
+	Jade = UITheme.Colors.Jade,
+	JadeHover = UITheme.Colors.JadeDark,
+	JadeMuted = UITheme.Colors.JadeDark,
+	Gold = UITheme.Colors.Cinnabar,
+	GoldDim = UITheme.Colors.GoldMuted,
+	Paper = UITheme.Colors.Ink,
+	PaperDim = UITheme.Colors.InkSoft,
+	Cinnabar = UITheme.Colors.CinnabarBright,
 }
 
 local Fonts = {
 	Title = UITheme.Fonts.Title,
 	Body = UITheme.Fonts.Body,
+	Button = UITheme.Fonts.Button,
 }
 
 local EASE = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
@@ -160,7 +162,7 @@ local function button(parent: Instance, text: string, size: UDim2, style: Button
 	b.Size = size
 	b.BorderSizePixel = 0
 	b.Text = text
-	b.Font = Fonts.Title
+	b.Font = Fonts.Button
 	b.TextSize = UITheme.Sizes.SmallText
 	b.Parent = parent
 	corner(b, 5)
@@ -251,8 +253,9 @@ panel.BorderSizePixel = 0
 panel.GroupTransparency = 1
 panel.Visible = false
 panel.Parent = screenGui
-corner(panel, 10)
-stroke(panel, Palette.GoldDim, 0.25)
+corner(panel, 6)
+local panelStroke = stroke(panel, UITheme.Colors.Lacquer, 0)
+panelStroke.Thickness = 3
 pad(panel, 16)
 
 local headerTitle = label(panel, "", UDim2.new(1, -40, 0, 26), {
@@ -268,7 +271,7 @@ local headerSubtitle = label(panel, "", UDim2.new(1, -40, 0, 18), {
 local headerRule = frame(panel, UDim2.new(1, 0, 0, 1), UDim2.fromOffset(0, 52), Palette.GoldDim)
 headerRule.BackgroundTransparency = 0.6
 
-local closeButton = button(panel, "×", UDim2.fromOffset(30, 30), "ghost", function()
+local closeButton = button(panel, UITheme.Glyphs.Close, UDim2.fromOffset(30, 30), "ghost", function()
 	setPage(nil)
 end)
 closeButton.Position = UDim2.new(1, -30, 0, 0)
@@ -293,7 +296,7 @@ toast.BorderSizePixel = 0
 toast.GroupTransparency = 1
 toast.Visible = false
 toast.Parent = screenGui
-corner(toast, 8)
+corner(toast, 6)
 stroke(toast, Palette.GoldDim, 0.35)
 local toastAccent = frame(toast, UDim2.new(0, 3, 1, -16), UDim2.fromOffset(10, 8), Palette.Gold)
 local toastTitle = label(toast, "", UDim2.new(1, -34, 0, 22), {
@@ -419,7 +422,7 @@ renderGear = function()
 
 		local card = frame(gearGrid, UDim2.fromScale(1, 1), nil, Palette.LacquerRaised)
 		card.LayoutOrder = index
-		corner(card, 8)
+		corner(card, 6)
 		stroke(card, Palette.GoldDim, 0.6)
 		pad(card, 12)
 
@@ -505,7 +508,7 @@ local function renderShop()
 			order += 1
 			local card = frame(column, UDim2.new(1, 0, 0, 144), nil, Palette.LacquerRaised)
 			card.LayoutOrder = order
-			corner(card, 8)
+			corner(card, 6)
 			stroke(card, Palette.GoldDim, 0.6)
 			pad(card, 10)
 

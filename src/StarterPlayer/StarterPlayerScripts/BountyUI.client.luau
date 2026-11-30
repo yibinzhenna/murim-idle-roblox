@@ -34,8 +34,8 @@ local RESYNC_SECONDS = 5
 
 local INK = Colors.Lacquer
 local INK_SOFT = Colors.Lacquer:Lerp(Colors.ParchmentDim, 0.4)
-local CRIMSON = Color3.fromRGB(122, 32, 34)
-local CRIMSON_DEEP = Color3.fromRGB(80, 20, 24)
+local CRIMSON = Colors.Cinnabar
+local CRIMSON_DEEP = Colors.LacquerLight
 local ROW_COLOR = Colors.Parchment:Lerp(Colors.ParchmentDim, 0.25)
 local TRACK_COLOR = Colors.ParchmentDim:Lerp(Colors.Lacquer, 0.15)
 local OK_COLOR = Colors.JadeDark
@@ -111,7 +111,7 @@ local function claimButton(parent: Instance, size: UDim2, position: UDim2): (Tex
 	b.Size = size
 	b.Position = position
 	b.BackgroundColor3 = CRIMSON
-	b.Font = Fonts.Serif
+	b.Font = Fonts.Button
 	b.TextSize = 16
 	b.TextColor3 = Colors.Parchment
 	b.Text = "Claim"
@@ -262,7 +262,7 @@ stroke(body, Colors.GoldMuted, 0.2, 1.5)
 local function roller(y: UDim)
 	local bar = frame(scroll, UDim2.new(1, 0, 0, 20), UDim2.new(UDim.new(0, 0), y), CRIMSON_DEEP)
 	bar.ZIndex = 3
-	corner(bar, 10)
+	corner(bar, 6)
 	stroke(bar, Colors.GoldMuted, 0.1, 1.5)
 	local inlay = frame(bar, UDim2.new(1, -40, 0, 2), UDim2.new(0, 20, 0.5, -1), Colors.GoldMuted)
 	inlay.BackgroundTransparency = 0.35
@@ -301,9 +301,9 @@ closeButton.BackgroundColor3 = CRIMSON
 closeButton.Font = Fonts.Title
 closeButton.TextSize = 14
 closeButton.TextColor3 = Colors.Parchment
-closeButton.Text = "✕"
+closeButton.Text = UITheme.Glyphs.Close
 closeButton.Parent = body
-corner(closeButton, 14)
+corner(closeButton, 6)
 stroke(closeButton, Colors.GoldMuted, 0.2)
 
 local rule = frame(body, UDim2.new(1, -32, 0, 1), UDim2.fromOffset(16, 72), Colors.GoldMuted)
@@ -334,7 +334,7 @@ for index, bounty in BountyConfig.Bounties do
 	stroke(row, Colors.GoldMuted, 0.5)
 
 	local seal = frame(row, UDim2.fromOffset(40, 40), UDim2.new(0, 10, 0.5, -20), CRIMSON)
-	corner(seal, 20)
+	corner(seal, 6)
 	stroke(seal, Colors.GoldMuted, 0.2)
 	label(seal, bounty.glyph, {
 		Size = UDim2.fromScale(1, 1),

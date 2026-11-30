@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 
 local CharacterArt = require(ReplicatedStorage.Shared.CharacterArt)
 local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
 
 type CharacterProfile = CharacterArt.CharacterProfile
 
@@ -25,12 +26,12 @@ local SOFT = TweenInfo.new(0.22, Enum.EasingStyle.Sine, Enum.EasingDirection.Out
 local OPEN = TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local CLOSE = TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
 
-local Colors = CharacterArt.Colors
-local Fonts = CharacterArt.Fonts
-local GOLD = Color3.fromRGB(190, 156, 92)
-local PANE = Color3.fromRGB(24, 21, 22)
-local BUTTON = Color3.fromRGB(34, 29, 29)
-local BUTTON_HOVER = Color3.fromRGB(46, 39, 37)
+local Colors = UITheme.Colors
+local Fonts = UITheme.Fonts
+local GOLD = Colors.GoldMuted
+local PANE = Colors.Parchment
+local BUTTON = Colors.LacquerLight
+local BUTTON_HOVER = Colors.LacquerHover
 
 local function addCorner(parent: Instance, radius: number)
 	local corner = Instance.new("UICorner")
@@ -87,7 +88,7 @@ local function newButton(
 	button.BorderSizePixel = 0
 	button.AutoButtonColor = false
 	button.Text = text
-	button.Font = Fonts.Body
+	button.Font = Fonts.Button
 	button.TextSize = 13
 	button.TextColor3 = Colors.Parchment
 	button.Parent = parent
@@ -164,7 +165,7 @@ local codexLabel = newLabel(
 codexLabel.TextXAlignment = Enum.TextXAlignment.Center
 
 codexButton.MouseEnter:Connect(function()
-	TweenService:Create(codexButton, SOFT, { BackgroundColor3 = Color3.fromRGB(40, 30, 28) }):Play()
+	TweenService:Create(codexButton, SOFT, { BackgroundColor3 = Colors.LacquerLight }):Play()
 	TweenService:Create(codexStroke, SOFT, { Transparency = 0 }):Play()
 end)
 codexButton.MouseLeave:Connect(function()
@@ -175,7 +176,7 @@ end)
 local backdrop = Instance.new("TextButton")
 backdrop.Name = "Backdrop"
 backdrop.Size = UDim2.fromScale(1, 1)
-backdrop.BackgroundColor3 = Color3.fromRGB(6, 5, 8)
+backdrop.BackgroundColor3 = Colors.Lacquer
 backdrop.BackgroundTransparency = 1
 backdrop.BorderSizePixel = 0
 backdrop.AutoButtonColor = false
@@ -195,7 +196,7 @@ panel.GroupTransparency = 1
 panel.Visible = false
 panel.ZIndex = 6
 panel.Parent = screenGui
-addCorner(panel, 8)
+addCorner(panel, 6)
 
 -- A UIGradient on a CanvasGroup tints the whole composite, so the lacquer wash lives on its own layer.
 local lacquer = Instance.new("Frame")
@@ -205,11 +206,11 @@ lacquer.BackgroundColor3 = Color3.new(1, 1, 1)
 lacquer.BorderSizePixel = 0
 lacquer.ZIndex = 0
 lacquer.Parent = panel
-addCorner(lacquer, 8)
+addCorner(lacquer, 6)
 
 local lacquerGradient = Instance.new("UIGradient")
 lacquerGradient.Rotation = 90
-lacquerGradient.Color = ColorSequence.new(Color3.fromRGB(30, 26, 27), Color3.fromRGB(12, 11, 13))
+lacquerGradient.Color = ColorSequence.new(Colors.LacquerLight, Colors.Lacquer)
 lacquerGradient.Parent = lacquer
 
 local panelScale = Instance.new("UIScale")
@@ -247,8 +248,8 @@ newLabel(
 )
 addFadedRule(panel, UDim2.fromOffset(24, 60), UDim.new(1, -48))
 
-local closeButton = newButton("Close", panel, UDim2.new(1, -60, 0, 16), UDim2.fromOffset(34, 34), "×")
-closeButton.TextSize = 22
+local closeButton = newButton("Close", panel, UDim2.new(1, -60, 0, 16), UDim2.fromOffset(34, 34), UITheme.Glyphs.Close)
+closeButton.TextSize = 18
 
 local grid = Instance.new("ScrollingFrame")
 grid.Name = "Gallery"
@@ -282,11 +283,11 @@ detail.Name = "Detail"
 detail.Position = UDim2.fromOffset(596, 76)
 detail.Size = UDim2.fromOffset(360, 524)
 detail.BackgroundColor3 = PANE
-detail.BackgroundTransparency = 0.2
+detail.BackgroundTransparency = 0
 detail.BorderSizePixel = 0
 detail.Parent = panel
 addCorner(detail, 6)
-addStroke(detail, GOLD, 0.7)
+addStroke(detail, GOLD, 0.1, 2)
 
 local stage = Instance.new("Frame")
 stage.Name = "Stage"
@@ -301,36 +302,12 @@ local stageGradient = Instance.new("UIGradient")
 stageGradient.Rotation = 90
 stageGradient.Parent = stage
 
-local nameLabel = newLabel(
-	"Name",
-	detail,
-	UDim2.fromOffset(16, 226),
-	UDim2.fromOffset(328, 32),
-	"",
-	Fonts.Display,
-	28,
-	Colors.Parchment
-)
-local titleLabel = newLabel(
-	"Title",
-	detail,
-	UDim2.fromOffset(16, 258),
-	UDim2.fromOffset(328, 20),
-	"",
-	Fonts.Display,
-	17,
-	Colors.Parchment
-)
-local sectLabel = newLabel(
-	"Sect",
-	detail,
-	UDim2.fromOffset(16, 286),
-	UDim2.fromOffset(328, 18),
-	"",
-	Fonts.Body,
-	13,
-	Colors.ParchmentDim
-)
+local nameLabel =
+	newLabel("Name", detail, UDim2.fromOffset(16, 226), UDim2.fromOffset(328, 32), "", Fonts.Display, 28, Colors.Ink)
+local titleLabel =
+	newLabel("Title", detail, UDim2.fromOffset(16, 258), UDim2.fromOffset(328, 20), "", Fonts.Display, 17, Colors.Ink)
+local sectLabel =
+	newLabel("Sect", detail, UDim2.fromOffset(16, 286), UDim2.fromOffset(328, 18), "", Fonts.Body, 13, Colors.InkSoft)
 local elementLabel = newLabel(
 	"Element",
 	detail,
@@ -339,23 +316,15 @@ local elementLabel = newLabel(
 	"",
 	Fonts.Body,
 	13,
-	Colors.ParchmentDim
+	Colors.InkSoft
 )
-local weaponLabel = newLabel(
-	"Weapon",
-	detail,
-	UDim2.fromOffset(16, 322),
-	UDim2.fromOffset(328, 18),
-	"",
-	Fonts.Body,
-	13,
-	Colors.ParchmentDim
-)
+local weaponLabel =
+	newLabel("Weapon", detail, UDim2.fromOffset(16, 322), UDim2.fromOffset(328, 18), "", Fonts.Body, 13, Colors.InkSoft)
 local rarityLabel =
 	newLabel("Rarity", detail, UDim2.fromOffset(16, 340), UDim2.fromOffset(328, 18), "", Fonts.Body, 13, GOLD)
 
 local bioLabel =
-	newLabel("Bio", detail, UDim2.fromOffset(16, 366), UDim2.fromOffset(328, 66), "", Fonts.Body, 13, Colors.Parchment)
+	newLabel("Bio", detail, UDim2.fromOffset(16, 366), UDim2.fromOffset(328, 66), "", Fonts.Body, 13, Colors.Ink)
 bioLabel.TextWrapped = true
 bioLabel.TextYAlignment = Enum.TextYAlignment.Top
 bioLabel.TextTransparency = 0.12
@@ -368,7 +337,7 @@ newLabel(
 	"Palette",
 	Fonts.Body,
 	12,
-	Colors.ParchmentDim
+	Colors.InkSoft
 )
 local swatches: { Frame } = {}
 for i = 1, 4 do
@@ -379,7 +348,7 @@ for i = 1, 4 do
 	swatch.BorderSizePixel = 0
 	swatch.Parent = detail
 	addCorner(swatch, 4)
-	addStroke(swatch, Colors.Parchment, 0.7)
+	addStroke(swatch, Colors.Ink, 0.6)
 	table.insert(swatches, swatch)
 end
 
@@ -438,12 +407,12 @@ local function selectCharacter(profile: CharacterProfile, animate: boolean)
 	renderStage(profile)
 	nameLabel.Text = profile.name
 	titleLabel.Text = profile.title
-	titleLabel.TextColor3 = profile.palette.accent
+	titleLabel.TextColor3 = profile.palette.accent:Lerp(Colors.Ink, 0.5)
 	sectLabel.Text = "Sect  ·  " .. profile.sect
 	elementLabel.Text = "Element  ·  " .. profile.element
 	weaponLabel.Text = "Weapon  ·  " .. profile.weaponSilhouette
 	rarityLabel.Text = string.format("%s  %s", rarity.label, string.rep("★", rarity.stars))
-	rarityLabel.TextColor3 = rarity.glow
+	rarityLabel.TextColor3 = rarity.frame:Lerp(Colors.Ink, 0.35)
 	bioLabel.Text = profile.bio
 
 	local palette = profile.palette
