@@ -1,0 +1,18 @@
+{
+	"screenGuis": [
+		"MurimArena"
+	],
+	"visibleAtBoot": [
+		"MurimArena"
+	],
+	"hiddenAtBoot": [
+		"CultivationHUD"
+	],
+	"requiredDescendants": [],
+	"panels": [
+		"Heroes",
+		"SummoningHall",
+		"Storyline",
+		"Battle"
+	]
+}

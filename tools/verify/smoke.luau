@@ -1,0 +1,1515 @@
+--[[
+	Headless boot smoke test for the built place (run with Lune, no Roblox Studio needed).
+
+	  rojo build -o build.rbxl && lune run tools/verify/smoke.luau build.rbxl [-v]
+
+	Loads the Rojo-built place, runs every server Script, joins one fake player, runs every LocalScript and
+	then opens each panel and presses every button. Instances are mocks whose members are validated against
+	the Roblox API dump (roblox-api-members.json) and whose property values are type-checked by Lune's
+	reflection database, so the classic "one bad line kills the whole LocalScript" failures surface here:
+	nil/wrong-typed property assignments, misspelled members, missing modules, recursive requires and
+	WaitForChild calls that never resolve. It is a smoke test, not a renderer: layout and visuals still need
+	a Studio playtest.
+]]
+
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local process = require("@lune/process")
+local roblox = require("@lune/roblox")
+local serde = require("@lune/serde")
+local ltask = require("@lune/task")
+
+local placePath = process.args[1]
+local VERBOSE = table.find(process.args, "-v") ~= nil
+if not placePath then
+	print("usage: lune run tools/verify/smoke.luau <place.rbxl> [-v]")
+	process.exit(2)
+end
+
+-- Game time runs faster than wall time so battles, cooldowns and tweens finish within a few seconds.
+local TIME_SCALE = 25
+local startClock = os.clock()
+local startTime = os.time()
+
+local function gameClock(): number
+	return (os.clock() - startClock) * TIME_SCALE
+end
+
+local scriptDir = (string.match(process.args[0] or "", "^(.*)[/\\][^/\\]*$") or "tools/verify")
+local apiPath = scriptDir .. "/roblox-api-members.json"
+if not fs.isFile(apiPath) then
+	apiPath = "tools/verify/roblox-api-members.json"
+end
+local API = serde.decode("json", fs.readFile(apiPath))
+
+-- Failure log ---------------------------------------------------------------------------------------
+
+type Failure = { where: string, message: string }
+local failures: { Failure } = {}
+local seenFailures: { [string]: boolean } = {}
+local notes: { string } = {}
+local stubbed: { [string]: boolean } = {}
+
+local function fail(where: string, message: string)
+	local key = where .. "\n" .. message
+	if seenFailures[key] then
+		return
+	end
+	seenFailures[key] = true
+	table.insert(failures, { where = where, message = message })
+end
+
+-- Thread context: which side (server/client) and which script a thread belongs to ----------------------
+
+type Ctx = { side: string, label: string }
+local ctxOf: { [thread]: Ctx } = setmetatable({}, { __mode = "k" }) :: any
+local fallbackCtx: Ctx = { side = "server", label = "harness" }
+
+local function cur(): Ctx
+	return ctxOf[coroutine.running()] or fallbackCtx
+end
+
+local function guard(ctx: Ctx, fn: (...any) -> ...any, ...: any)
+	ctxOf[coroutine.running()] = ctx
+	local ok, err = xpcall(fn, function(message)
+		return debug.traceback(tostring(message), 2)
+	end, ...)
+	if not ok then
+		fail(`{ctx.side}: {ctx.label}`, tostring(err))
+	end
+end
+
+local function spawnIn(ctx: Ctx, fn: (...any) -> ...any, ...: any): thread
+	return ltask.spawn(guard, ctx, fn, ...)
+end
+
+-- API lookups ---------------------------------------------------------------------------------------
+
+local memberCache: { [string]: { [string]: any } } = {}
+
+local function findMember(className: string, name: string): any
+	local cache = memberCache[className]
+	if not cache then
+		cache = {}
+		memberCache[className] = cache
+	end
+	local hit = cache[name]
+	if hit ~= nil then
+		return hit or nil
+	end
+	local class = className
+	while class and API[class] do
+		local member = API[class].m[name]
+		if member ~= nil then
+			cache[name] = member
+			return member
+		end
+		class = API[class].s
+	end
+	cache[name] = false
+	return nil
+end
+
+local function classIsA(className: string, ancestor: string): boolean
+	local class = className
+	while class and API[class] do
+		if class == ancestor then
+			return true
+		end
+		class = API[class].s
+	end
+	return false
+end
+
+-- Signals -------------------------------------------------------------------------------------------
+
+local Signal = {}
+Signal.__index = Signal
+
+local function newSignal(name: string, queued: boolean?)
+	return setmetatable({ name = name, handlers = {}, waiters = {}, queue = if queued then {} else nil }, Signal)
+end
+
+function Signal.Connect(self, fn)
+	if type(fn) ~= "function" then
+		error(`Attempt to connect failed: Passed value is not a function ({self.name})`, 2)
+	end
+	local connection = { Connected = true }
+	local entry = { fn = fn, ctx = cur(), connection = connection }
+	function connection.Disconnect()
+		connection.Connected = false
+		local index = table.find(self.handlers, entry)
+		if index then
+			table.remove(self.handlers, index)
+		end
+	end
+	table.insert(self.handlers, entry)
+	local queue = self.queue
+	if queue and #queue > 0 then
+		self.queue = {}
+		for _, args in queue do
+			spawnIn(entry.ctx, fn, table.unpack(args, 1, args.n))
+		end
+	end
+	return connection
+end
+Signal.ConnectParallel = Signal.Connect
+
+function Signal.Once(self, fn)
+	local connection
+	connection = self:Connect(function(...)
+		connection.Disconnect()
+		return fn(...)
+	end)
+	return connection
+end
+
+function Signal.Wait(self)
+	table.insert(self.waiters, coroutine.running())
+	return coroutine.yield()
+end
+
+function Signal.fire(self, ...)
+	if self.queue and #self.handlers == 0 and #self.waiters == 0 then
+		table.insert(self.queue, table.pack(...))
+		return
+	end
+	for _, entry in table.clone(self.handlers) do
+		if entry.connection.Connected then
+			spawnIn(entry.ctx, entry.fn, ...)
+		end
+	end
+	local waiters = self.waiters
+	self.waiters = {}
+	for _, thread in waiters do
+		ltask.spawn(thread, ...)
+	end
+end
+
+-- Mock instances ------------------------------------------------------------------------------------
+
+local Mock = {}
+local S: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
+local METHODS: { [string]: (...any) -> ...any } = {}
+local game: any
+local localPlayer: any = nil
+local pendingWaits: { [any]: { where: string, what: string } } = {}
+
+local function isMock(value: any): boolean
+	return type(value) == "table" and getmetatable(value) == Mock
+end
+
+local function fullName(inst: any): string
+	local parts = {}
+	local node = inst
+	while node and node ~= game do
+		table.insert(parts, 1, S[node].name)
+		node = S[node].parent
+	end
+	return if node == game then "game." .. table.concat(parts, ".") else table.concat(parts, ".")
+end
+
+local function newMock(className: string, real: any?): any
+	if not API[className] then
+		error(`Unable to create an Instance of type "{className}"`, 3)
+	end
+	if real == nil then
+		local ok, created = pcall(roblox.Instance.new, className)
+		real = if ok then created else nil
+	end
+	local proxy = setmetatable({}, Mock)
+	S[proxy] = {
+		class = className,
+		name = className,
+		real = real,
+		props = {},
+		children = {},
+		parent = nil,
+		signals = {},
+		propSignals = {},
+		attrs = {},
+		attrSignals = {},
+		destroyed = false,
+	}
+	return proxy
+end
+
+local function signalOf(inst: any, name: string)
+	local state = S[inst]
+	local signal = state.signals[name]
+	if not signal then
+		signal = newSignal(name, name == "OnClientEvent" or name == "OnServerEvent")
+		state.signals[name] = signal
+	end
+	return signal
+end
+
+local function fireIfExists(inst: any, name: string, ...: any)
+	local signal = S[inst].signals[name]
+	if signal then
+		signal:fire(...)
+	end
+end
+
+local ZERO: { [string]: () -> any } = {
+	Vector2 = function()
+		return roblox.Vector2.new()
+	end,
+	Vector3 = function()
+		return roblox.Vector3.new()
+	end,
+	UDim = function()
+		return roblox.UDim.new()
+	end,
+	UDim2 = function()
+		return roblox.UDim2.new()
+	end,
+	Color3 = function()
+		return roblox.Color3.new()
+	end,
+	Rect = function()
+		return roblox.Rect.new(0, 0, 0, 0)
+	end,
+	CFrame = function()
+		return roblox.CFrame.new()
+	end,
+}
+
+local function defaultValue(inst: any, name: string, member: any): any
+	local state = S[inst]
+	if name == "ViewportSize" or (name == "AbsoluteSize" and classIsA(state.class, "LayerCollector")) then
+		return roblox.Vector2.new(1280, 720)
+	elseif name == "AbsoluteSize" then
+		return roblox.Vector2.new(200, 60)
+	elseif name == "TextBounds" then
+		local text = state.props.Text or ""
+		local size = state.props.TextSize or 14
+		return roblox.Vector2.new(#tostring(text) * size * 0.5, size)
+	elseif name == "AbsoluteContentSize" then
+		return roblox.Vector2.new(200, 200)
+	end
+	if state.real then
+		local ok, value = pcall(function()
+			return state.real[name]
+		end)
+		if ok and value ~= nil then
+			return value
+		end
+	end
+	local category, typeName = string.match(member[2], "^(%a):(.*)$")
+	local default = member[4]
+	if category == "P" then
+		if typeName == "bool" then
+			return default == "true"
+		elseif typeName == "string" then
+			return default or ""
+		end
+		return tonumber(default) or 0
+	elseif category == "E" then
+		local ok, item = pcall(function()
+			return (roblox.Enum :: any)[typeName][default]
+		end)
+		return if ok then item else nil
+	elseif category == "D" and ZERO[typeName] then
+		return ZERO[typeName]()
+	end
+	return nil
+end
+
+local function setParent(inst: any, parent: any)
+	local state = S[inst]
+	if state.destroyed then
+		error(
+			`The Parent property of {state.name} is locked, current parent: NULL, new parent {parent and S[parent].name}`,
+			3
+		)
+	end
+	if parent ~= nil and not isMock(parent) then
+		error(`Unable to assign property Parent. Instance expected, got {typeof(parent)}`, 3)
+	end
+	if parent == inst then
+		error(`Attempt to set {state.name} as its own parent`, 3)
+	end
+	local old = state.parent
+	if old == parent then
+		return
+	end
+	if old then
+		local siblings = S[old].children
+		local index = table.find(siblings, inst)
+		if index then
+			table.remove(siblings, index)
+		end
+		fireIfExists(old, "ChildRemoved", inst)
+	end
+	state.parent = parent
+	if parent then
+		table.insert(S[parent].children, inst)
+		fireIfExists(parent, "ChildAdded", inst)
+		local added = { inst }
+		for _, descendant in METHODS.GetDescendants(inst) do
+			table.insert(added, descendant)
+		end
+		local node = parent
+		while node do
+			if S[node].signals.DescendantAdded then
+				for _, descendant in added do
+					S[node].signals.DescendantAdded:fire(descendant)
+				end
+			end
+			node = S[node].parent
+		end
+	end
+	fireIfExists(inst, "AncestryChanged", inst, parent)
+end
+
+local function describe(value: any): string
+	return if isMock(value) then "Instance" else typeof(value)
+end
+
+local function setProperty(inst: any, name: string, member: any, value: any)
+	local state = S[inst]
+	if member[3] == 1 then
+		error(`Unable to assign property {name}. Property is read only`, 3)
+	end
+	local category, typeName = string.match(member[2], "^(%a):(.*)$")
+	if category == "C" then
+		if value ~= nil and not (isMock(value) and classIsA(S[value].class, typeName)) then
+			error(`Unable to assign property {name}. {typeName} expected, got {describe(value)}`, 3)
+		end
+	elseif category == "E" then
+		if type(value) == "string" then
+			local ok, item = pcall(function()
+				return (roblox.Enum :: any)[typeName][value]
+			end)
+			if not ok then
+				error(`Unable to assign property {name}. Invalid value "{value}" for enum {typeName}`, 3)
+			end
+			value = item
+		elseif type(value) ~= "number" then
+			local ok = typeof(value) == "EnumItem" and tostring(value.EnumType) == "Enum." .. typeName
+			if not ok then
+				error(
+					`Unable to assign property {name}. EnumItem, number, or string expected, got {describe(value)}`,
+					3
+				)
+			end
+		end
+	else
+		if isMock(value) then
+			error(`Unable to assign property {name}. {typeName} expected, got Instance`, 3)
+		end
+		if category == "P" then
+			if typeName == "string" and type(value) == "number" then
+				value = tostring(value)
+			end
+			local expected = if typeName == "bool" then "boolean" elseif typeName == "string" then "string" else "number"
+			if type(value) ~= expected then
+				error(`Unable to assign property {name}. {typeName} expected, got {describe(value)}`, 3)
+			end
+		elseif value == nil then
+			error(`Unable to assign property {name}. {typeName} expected, got nil`, 3)
+		end
+		if state.real then
+			local ok, err = pcall(function()
+				state.real[name] = value
+			end)
+			if not ok then
+				local message = tostring(err)
+				if not string.find(message, "is not a valid member", 1, true) then
+					local firstLine = string.match(message, "\n([^\n]+)") or message
+					error(
+						`Unable to assign property {name}. {typeName} expected, got {describe(value)} ({firstLine})`,
+						3
+					)
+				end
+			end
+		end
+	end
+	if name == "Name" then
+		state.name = value
+	end
+	local changed = state.props[name] ~= value
+	state.props[name] = value
+	if changed then
+		local signal = state.propSignals[name]
+		if signal then
+			signal:fire()
+		end
+		fireIfExists(inst, "Changed", name)
+	end
+end
+
+function Mock.__index(inst, key)
+	local state = S[inst]
+	if key == "Parent" then
+		return state.parent
+	elseif key == "ClassName" then
+		return state.class
+	elseif key == "Name" then
+		return state.name
+	elseif key == "LocalPlayer" and state.class == "Players" then
+		return if cur().side == "client" then localPlayer else nil
+	end
+	if type(key) ~= "string" then
+		error(`{tostring(key)} is not a valid member of {state.class} "{fullName(inst)}"`, 2)
+	end
+	local member = findMember(state.class, key)
+	if member then
+		if type(member) == "table" then
+			local value = state.props[key]
+			if value ~= nil then
+				return value
+			end
+			return defaultValue(inst, key, member)
+		elseif member == "F" then
+			local method = METHODS[key]
+			if method then
+				return method
+			end
+			local label = `{state.class}:{key}`
+			if not stubbed[label] then
+				stubbed[label] = true
+				table.insert(notes, `stubbed method {label}`)
+			end
+			return function() end
+		elseif member == "E" then
+			return signalOf(inst, key)
+		elseif member == "C" then
+			return state.props[key]
+		end
+	end
+	for _, child in state.children do
+		if S[child].name == key then
+			return child
+		end
+	end
+	error(`{key} is not a valid member of {state.class} "{fullName(inst)}"`, 2)
+end
+
+function Mock.__newindex(inst, key, value)
+	local state = S[inst]
+	if key == "Parent" then
+		setParent(inst, value)
+		return
+	end
+	local member = if type(key) == "string" then findMember(state.class, key) else nil
+	if type(member) == "table" then
+		setProperty(inst, key, member, value)
+	elseif member == "C" then
+		if value ~= nil and type(value) ~= "function" then
+			error(`Unable to assign callback {key}. Function expected, got {describe(value)}`, 2)
+		end
+		state.props[key] = value
+	else
+		error(`{tostring(key)} is not a valid member of {state.class} "{fullName(inst)}"`, 2)
+	end
+end
+
+function Mock.__tostring(inst)
+	return S[inst].name
+end
+
+-- Methods -------------------------------------------------------------------------------------------
+
+function METHODS.GetChildren(inst)
+	return table.clone(S[inst].children)
+end
+
+function METHODS.GetDescendants(inst)
+	local out = {}
+	local function walk(node)
+		for _, child in S[node].children do
+			table.insert(out, child)
+			walk(child)
+		end
+	end
+	walk(inst)
+	return out
+end
+
+function METHODS.FindFirstChild(inst, name, recursive)
+	for _, child in S[inst].children do
+		if S[child].name == name then
+			return child
+		end
+	end
+	if recursive then
+		for _, descendant in METHODS.GetDescendants(inst) do
+			if S[descendant].name == name then
+				return descendant
+			end
+		end
+	end
+	return nil
+end
+
+function METHODS.FindFirstChildOfClass(inst, className)
+	for _, child in S[inst].children do
+		if S[child].class == className then
+			return child
+		end
+	end
+	return nil
+end
+
+function METHODS.FindFirstChildWhichIsA(inst, className, recursive)
+	for _, child in if recursive then METHODS.GetDescendants(inst) else S[inst].children do
+		if classIsA(S[child].class, className) then
+			return child
+		end
+	end
+	return nil
+end
+
+function METHODS.FindFirstAncestor(inst, name)
+	local node = S[inst].parent
+	while node do
+		if S[node].name == name then
+			return node
+		end
+		node = S[node].parent
+	end
+	return nil
+end
+
+function METHODS.FindFirstAncestorOfClass(inst, className)
+	local node = S[inst].parent
+	while node do
+		if S[node].class == className then
+			return node
+		end
+		node = S[node].parent
+	end
+	return nil
+end
+
+function METHODS.FindFirstAncestorWhichIsA(inst, className)
+	local node = S[inst].parent
+	while node do
+		if classIsA(S[node].class, className) then
+			return node
+		end
+		node = S[node].parent
+	end
+	return nil
+end
+
+function METHODS.WaitForChild(inst, name, timeout)
+	local found = METHODS.FindFirstChild(inst, name)
+	if found then
+		return found
+	end
+	local token = {}
+	local ctx = cur()
+	if timeout == nil then
+		pendingWaits[token] = {
+			where = `{ctx.side}: {ctx.label}`,
+			what = `Infinite yield possible on '{fullName(inst)}:WaitForChild("{name}")'\n{debug.traceback("", 2)}`,
+		}
+	end
+	local deadline = if timeout then os.clock() + timeout / TIME_SCALE else math.huge
+	while os.clock() < deadline do
+		ltask.wait(0.005)
+		found = METHODS.FindFirstChild(inst, name)
+		if found then
+			pendingWaits[token] = nil
+			return found
+		end
+	end
+	return nil
+end
+
+function METHODS.IsA(inst, className)
+	return classIsA(S[inst].class, className)
+end
+
+function METHODS.IsDescendantOf(inst, ancestor)
+	local node = S[inst].parent
+	while node do
+		if node == ancestor then
+			return true
+		end
+		node = S[node].parent
+	end
+	return false
+end
+
+function METHODS.IsAncestorOf(inst, descendant)
+	return METHODS.IsDescendantOf(descendant, inst)
+end
+
+function METHODS.GetFullName(inst)
+	return fullName(inst)
+end
+
+function METHODS.Destroy(inst)
+	local state = S[inst]
+	if state.destroyed then
+		return
+	end
+	setParent(inst, nil)
+	state.destroyed = true
+	fireIfExists(inst, "Destroying")
+	for _, child in table.clone(state.children) do
+		METHODS.Destroy(child)
+	end
+	for _, signal in state.signals do
+		signal.handlers = {}
+	end
+	for _, signal in state.propSignals do
+		signal.handlers = {}
+	end
+end
+
+function METHODS.ClearAllChildren(inst)
+	for _, child in table.clone(S[inst].children) do
+		METHODS.Destroy(child)
+	end
+end
+
+function METHODS.Clone(inst)
+	local state = S[inst]
+	local realClone = nil
+	if state.real then
+		local ok, cloned = pcall(function()
+			return state.real:Clone()
+		end)
+		realClone = if ok then cloned else nil
+	end
+	local copy = newMock(state.class, realClone)
+	local copyState = S[copy]
+	copyState.name = state.name
+	copyState.props = table.clone(state.props)
+	copyState.attrs = table.clone(state.attrs)
+	copyState.source = state.source
+	for _, child in state.children do
+		local childCopy = METHODS.Clone(child)
+		S[childCopy].parent = copy
+		table.insert(copyState.children, childCopy)
+	end
+	return copy
+end
+
+function METHODS.GetPropertyChangedSignal(inst, name)
+	local state = S[inst]
+	if name ~= "Parent" and name ~= "Name" and type(findMember(state.class, name)) ~= "table" then
+		error(`{name} is not a valid property name.`, 2)
+	end
+	local signal = state.propSignals[name]
+	if not signal then
+		signal = newSignal(name .. "Changed")
+		state.propSignals[name] = signal
+	end
+	return signal
+end
+
+local ATTRIBUTE_TYPES = { string = true, number = true, boolean = true, ["nil"] = true }
+
+function METHODS.SetAttribute(inst, name, value)
+	if type(name) ~= "string" then
+		error("Attribute name must be a string", 2)
+	end
+	local kind = typeof(value)
+	if isMock(value) or kind == "table" or kind == "function" then
+		error(`{kind} is not a supported attribute type`, 2)
+	end
+	local _ = ATTRIBUTE_TYPES
+	local state = S[inst]
+	if state.attrs[name] == value then
+		return
+	end
+	state.attrs[name] = value
+	local signal = state.attrSignals[name]
+	if signal then
+		signal:fire()
+	end
+	fireIfExists(inst, "AttributeChanged", name)
+end
+
+function METHODS.GetAttribute(inst, name)
+	return S[inst].attrs[name]
+end
+
+function METHODS.GetAttributes(inst)
+	return table.clone(S[inst].attrs)
+end
+
+function METHODS.GetAttributeChangedSignal(inst, name)
+	local state = S[inst]
+	local signal = state.attrSignals[name]
+	if not signal then
+		signal = newSignal(name .. "AttributeChanged")
+		state.attrSignals[name] = signal
+	end
+	return signal
+end
+
+-- Services
+function METHODS.GetService(inst, name)
+	for _, child in S[inst].children do
+		if S[child].class == name then
+			return child
+		end
+	end
+	if not API[name] or not API[name].svc then
+		error(`'{name}' is not a valid Service name`, 2)
+	end
+	local service = newMock(name)
+	S[service].name = name
+	S[service].parent = inst
+	table.insert(S[inst].children, service)
+	return service
+end
+METHODS.FindService = METHODS.GetService
+
+function METHODS.IsLoaded()
+	return true
+end
+
+function METHODS.BindToClose() end
+
+function METHODS.IsServer()
+	return cur().side == "server"
+end
+
+function METHODS.IsClient()
+	return cur().side == "client"
+end
+
+function METHODS.IsStudio()
+	return true
+end
+
+function METHODS.IsRunning()
+	return true
+end
+
+function METHODS.GetPlayers(inst)
+	local out = {}
+	for _, child in S[inst].children do
+		if S[child].class == "Player" then
+			table.insert(out, child)
+		end
+	end
+	return out
+end
+
+function METHODS.GetPlayerByUserId(inst, userId)
+	for _, player in METHODS.GetPlayers(inst) do
+		if player.UserId == userId then
+			return player
+		end
+	end
+	return nil
+end
+
+function METHODS.GetUserThumbnailAsync(_, userId)
+	return `rbxthumb://type=AvatarHeadShot&id={userId}&w=150&h=150`, true
+end
+
+function METHODS.GetDataStore()
+	error("DataStore access is not available in the smoke harness", 2)
+end
+
+function METHODS.JSONEncode(_, value)
+	return serde.encode("json", value)
+end
+
+function METHODS.JSONDecode(_, text)
+	return serde.decode("json", text)
+end
+
+function METHODS.GenerateGUID()
+	return string.format("%08x-smoke-%08x", math.random(0, 2 ^ 31), math.random(0, 2 ^ 31))
+end
+
+function METHODS.GetGuiInset()
+	return roblox.Vector2.new(0, 36), roblox.Vector2.new(0, 0)
+end
+
+function METHODS.SetCoreGuiEnabled(_, coreType, enabled)
+	if typeof(coreType) ~= "EnumItem" or type(enabled) ~= "boolean" then
+		error("SetCoreGuiEnabled expects (Enum.CoreGuiType, boolean)", 2)
+	end
+end
+
+function METHODS.SetCore() end
+
+function METHODS.GetTextSize(_, text, size)
+	return roblox.Vector2.new(#text * size * 0.5, size)
+end
+
+function METHODS.PreloadAsync() end
+
+function METHODS.GetServerTimeNow()
+	return startTime + gameClock()
+end
+
+function METHODS.AddItem(_, item, lifetime)
+	ltask.delay((lifetime or 10) / TIME_SCALE, function()
+		METHODS.Destroy(item)
+	end)
+end
+
+local function copyAcrossBoundary(value: any): any
+	if type(value) == "table" and not isMock(value) then
+		local out = {}
+		for key, entry in value do
+			out[key] = copyAcrossBoundary(entry)
+		end
+		return out
+	elseif type(value) == "function" or type(value) == "thread" then
+		return nil
+	end
+	return value
+end
+
+local function copyArgs(...: any)
+	local args = table.pack(...)
+	for index = 1, args.n do
+		args[index] = copyAcrossBoundary(args[index])
+	end
+	return table.unpack(args, 1, args.n)
+end
+
+function METHODS.FireServer(inst, ...)
+	if cur().side ~= "client" then
+		error("FireServer can only be called from the client", 2)
+	end
+	signalOf(inst, "OnServerEvent"):fire(localPlayer, copyArgs(...))
+end
+
+function METHODS.FireClient(inst, player, ...)
+	if cur().side ~= "server" then
+		error("FireClient can only be called from the server", 2)
+	end
+	if not isMock(player) or S[player].class ~= "Player" then
+		error("FireClient: player argument must be a Player object", 2)
+	end
+	signalOf(inst, "OnClientEvent"):fire(copyArgs(...))
+end
+
+function METHODS.FireAllClients(inst, ...)
+	signalOf(inst, "OnClientEvent"):fire(copyArgs(...))
+end
+
+local function invokeAs(side: string, callback: any, ...: any)
+	local thread = coroutine.running()
+	local previous = ctxOf[thread]
+	ctxOf[thread] = { side = side, label = (previous or fallbackCtx).label }
+	local results = table.pack(pcall(callback, ...))
+	ctxOf[thread] = previous
+	if not results[1] then
+		error(results[2], 0)
+	end
+	return copyArgs(table.unpack(results, 2, results.n))
+end
+
+function METHODS.InvokeServer(inst, ...)
+	local started = os.clock()
+	while not S[inst].props.OnServerInvoke do
+		if os.clock() - started > 2 then
+			error(`InvokeServer: no OnServerInvoke callback on {fullName(inst)}`, 2)
+		end
+		ltask.wait(0.005)
+	end
+	return invokeAs("server", S[inst].props.OnServerInvoke, localPlayer, copyArgs(...))
+end
+
+function METHODS.Fire(inst, ...)
+	signalOf(inst, "Event"):fire(copyArgs(...))
+end
+
+function METHODS.Invoke(inst, ...)
+	local started = os.clock()
+	while not S[inst].props.OnInvoke do
+		if os.clock() - started > 2 then
+			error(`Invoke: no OnInvoke callback on {fullName(inst)}`, 2)
+		end
+		ltask.wait(0.005)
+	end
+	return S[inst].props.OnInvoke(copyArgs(...))
+end
+
+-- Tweens
+local TweenInfoMeta = { __type = "TweenInfo" }
+
+local function isEnum(value: any, enumName: string): boolean
+	return typeof(value) == "EnumItem" and tostring(value.EnumType) == "Enum." .. enumName
+end
+
+local TweenInfo = {
+	new = function(time: any, style: any, direction: any, repeatCount: any, reverses: any, delayTime: any)
+		if time ~= nil and type(time) ~= "number" then
+			error("TweenInfo.new first argument expects a number for time.", 2)
+		end
+		if style ~= nil and not isEnum(style, "EasingStyle") then
+			error("TweenInfo.new second argument expects a valid Enum.EasingStyle.", 2)
+		end
+		if direction ~= nil and not isEnum(direction, "EasingDirection") then
+			error("TweenInfo.new third argument expects a valid Enum.EasingDirection.", 2)
+		end
+		if repeatCount ~= nil and type(repeatCount) ~= "number" then
+			error("TweenInfo.new fourth argument expects a number.", 2)
+		end
+		if reverses ~= nil and type(reverses) ~= "boolean" then
+			error("TweenInfo.new fifth argument expects a boolean.", 2)
+		end
+		if delayTime ~= nil and type(delayTime) ~= "number" then
+			error("TweenInfo.new sixth argument expects a number.", 2)
+		end
+		return setmetatable({
+			Time = time or 1,
+			EasingStyle = style or roblox.Enum.EasingStyle.Quad,
+			EasingDirection = direction or roblox.Enum.EasingDirection.Out,
+			RepeatCount = repeatCount or 0,
+			Reverses = reverses or false,
+			DelayTime = delayTime or 0,
+		}, TweenInfoMeta)
+	end,
+}
+
+local tweenState: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
+
+function METHODS.Create(_, target, info, goals)
+	if not isMock(target) then
+		error("TweenService:Create failed because Instance is null", 2)
+	end
+	if getmetatable(info) ~= TweenInfoMeta then
+		error("Unable to cast value to TweenInfo", 2)
+	end
+	if type(goals) ~= "table" then
+		error("Unable to cast value to Dictionary", 2)
+	end
+	for property, goal in goals do
+		local member = findMember(S[target].class, property)
+		if type(member) ~= "table" then
+			error(`TweenService:Create no property named '{property}' for object '{S[target].name}'`, 2)
+		end
+		local current = target[property]
+		if current ~= nil and typeof(current) ~= typeof(goal) then
+			error(
+				`TweenService:Create property named '{property}' cannot be tweened due to type mismatch (property is a '{typeof(
+					current
+				)}', but given type is '{typeof(goal)}')`,
+				2
+			)
+		end
+	end
+	local tween = newMock("Tween")
+	tweenState[tween] = { target = target, info = info, goals = goals, token = 0 }
+	return tween
+end
+
+function METHODS.Play(inst)
+	local tween = tweenState[inst]
+	if not tween then
+		return
+	end
+	tween.token += 1
+	local token = tween.token
+	local info = tween.info
+	if not info.Reverses and not S[tween.target].destroyed then
+		for property, goal in tween.goals do
+			tween.target[property] = goal
+		end
+	end
+	if info.RepeatCount < 0 then
+		return
+	end
+	local duration = (info.Time + info.DelayTime) * (1 + info.RepeatCount) * (if info.Reverses then 2 else 1)
+	ltask.delay(duration / TIME_SCALE, function()
+		if tween.token == token then
+			fireIfExists(inst, "Completed", roblox.Enum.PlaybackState.Completed)
+		end
+	end)
+end
+
+function METHODS.Cancel(inst)
+	local tween = tweenState[inst]
+	if tween then
+		tween.token += 1
+	end
+end
+METHODS.Pause = METHODS.Cancel
+
+-- Script environment --------------------------------------------------------------------------------
+
+local InstanceLib = {
+	new = function(className: string, parent: any?)
+		if type(className) ~= "string" or not API[className] or API[className].nc then
+			error(`Unable to create an Instance of type "{tostring(className)}"`, 2)
+		end
+		local inst = newMock(className)
+		if parent ~= nil then
+			setParent(inst, parent)
+		end
+		return inst
+	end,
+}
+
+local RandomMeta = {}
+RandomMeta.__index = RandomMeta
+function RandomMeta.NextInteger(_, low: number, high: number): number
+	return math.random(low, high)
+end
+function RandomMeta.NextNumber(_, low: number?, high: number?): number
+	local value = math.random()
+	return if low and high then low + (high - low) * value else value
+end
+function RandomMeta.Shuffle(_, list: { any })
+	for index = #list, 2, -1 do
+		local other = math.random(1, index)
+		list[index], list[other] = list[other], list[index]
+	end
+end
+function RandomMeta.Clone(self)
+	return self
+end
+local Random = {
+	new = function()
+		return setmetatable({}, RandomMeta)
+	end,
+}
+
+local function robloxTypeof(value: any): string
+	if isMock(value) then
+		return "Instance"
+	end
+	local meta = if type(value) == "table" then getmetatable(value) else nil
+	if meta == Signal then
+		return "RBXScriptSignal"
+	elseif meta == TweenInfoMeta then
+		return "TweenInfo"
+	elseif meta == RandomMeta then
+		return "Random"
+	end
+	return typeof(value)
+end
+
+local moduleCache: { [string]: { [any]: any } } = { server = {}, client = {} }
+local makeEnv: (inst: any, side: string) -> { [string]: any }
+
+local function loadSource(inst: any, side: string): (...any) -> ...any
+	local source = S[inst].source or ""
+	return luau.load(source, { debugName = fullName(inst), environment = makeEnv(inst, side) })
+end
+
+local function requireModule(target: any): any
+	if not isMock(target) then
+		error(`Attempted to call require with invalid argument(s): {robloxTypeof(target)}`, 2)
+	end
+	if S[target].class ~= "ModuleScript" then
+		error(
+			`Attempted to call require with a {S[target].class} ("{fullName(target)}"); only ModuleScripts can be required`,
+			2
+		)
+	end
+	local side = cur().side
+	local cache = moduleCache[side]
+	local entry = cache[target]
+	if entry then
+		if not entry.done then
+			if entry.thread == coroutine.running() then
+				error(`Requested module was required recursively: {fullName(target)}`, 2)
+			end
+			while not entry.done do
+				ltask.wait(0.005)
+			end
+		end
+		if entry.err then
+			error(`Requested module experienced an error while loading: {fullName(target)}`, 2)
+		end
+		return entry.value
+	end
+	entry = { done = false, thread = coroutine.running() }
+	cache[target] = entry
+	local ok, result = xpcall(function()
+		local results = table.pack(loadSource(target, side)())
+		if results.n ~= 1 then
+			error(`Module code did not return exactly one value: {fullName(target)}`, 0)
+		end
+		return results[1]
+	end, function(message)
+		return debug.traceback(tostring(message), 2)
+	end)
+	entry.done = true
+	if not ok then
+		entry.err = result
+		fail(`{side}: require({fullName(target)})`, tostring(result))
+		error(`Requested module experienced an error while loading: {fullName(target)}`, 2)
+	end
+	entry.value = result
+	return result
+end
+
+local scriptOutput: { string } = {}
+
+local function scriptTask()
+	local lib = {}
+	function lib.spawn(fn: any, ...: any)
+		if type(fn) == "thread" then
+			return ltask.spawn(fn, ...)
+		end
+		return spawnIn(cur(), fn, ...)
+	end
+	function lib.defer(fn: any, ...: any)
+		if type(fn) == "thread" then
+			return ltask.defer(fn, ...)
+		end
+		return ltask.defer(guard, cur(), fn, ...)
+	end
+	function lib.delay(seconds: number?, fn: any, ...: any)
+		return ltask.delay((seconds or 0) / TIME_SCALE, guard, cur(), fn, ...)
+	end
+	function lib.wait(seconds: number?)
+		local wanted = seconds or 0
+		local started = os.clock()
+		ltask.wait(math.max(wanted / TIME_SCALE, 0.001))
+		return math.max(wanted, (os.clock() - started) * TIME_SCALE)
+	end
+	function lib.cancel(thread: thread)
+		pcall(ltask.cancel, thread)
+	end
+	lib.synchronize = function() end
+	lib.desynchronize = function() end
+	return lib
+end
+
+local sharedTask = scriptTask()
+local workspaceMock: any
+
+function makeEnv(inst: any, _side: string): { [string]: any }
+	local function emit(prefix: string, ...: any)
+		local parts = table.pack(...)
+		for index = 1, parts.n do
+			parts[index] = tostring(parts[index])
+		end
+		table.insert(scriptOutput, prefix .. table.concat(parts, " "))
+	end
+	return {
+		script = inst,
+		game = game,
+		workspace = workspaceMock,
+		Instance = InstanceLib,
+		Enum = roblox.Enum,
+		Color3 = roblox.Color3,
+		UDim = roblox.UDim,
+		UDim2 = roblox.UDim2,
+		Vector2 = roblox.Vector2,
+		Vector3 = roblox.Vector3,
+		CFrame = roblox.CFrame,
+		Rect = roblox.Rect,
+		Font = roblox.Font,
+		NumberRange = roblox.NumberRange,
+		NumberSequence = roblox.NumberSequence,
+		NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
+		ColorSequence = roblox.ColorSequence,
+		ColorSequenceKeypoint = roblox.ColorSequenceKeypoint,
+		BrickColor = roblox.BrickColor,
+		TweenInfo = TweenInfo,
+		Random = Random,
+		typeof = robloxTypeof,
+		require = requireModule,
+		task = sharedTask,
+		wait = sharedTask.wait,
+		spawn = sharedTask.spawn,
+		delay = sharedTask.delay,
+		tick = function()
+			return startTime + gameClock()
+		end,
+		time = gameClock,
+		elapsedTime = gameClock,
+		os = {
+			clock = gameClock,
+			time = function(value: any)
+				if value then
+					return os.time(value)
+				end
+				return startTime + math.floor(gameClock())
+			end,
+			date = os.date,
+			difftime = os.difftime,
+		},
+		print = function(...)
+			emit("", ...)
+		end,
+		warn = function(...)
+			emit("[warn] ", ...)
+		end,
+	}
+end
+
+local function runScript(inst: any, side: string)
+	local label = fullName(inst)
+	spawnIn({ side = side, label = label }, function()
+		loadSource(inst, side)()
+	end)
+end
+
+-- Build the DataModel from the place file --------------------------------------------------------------
+
+local function convert(real: any, parent: any?): any
+	local className = real.ClassName
+	local inst = newMock(className, real)
+	local state = S[inst]
+	state.name = real.Name
+	if className == "Script" or className == "LocalScript" or className == "ModuleScript" then
+		state.source = real.Source
+		if className == "Script" then
+			local ok, context = pcall(function()
+				return real.RunContext
+			end)
+			state.runContext = if ok then tostring(context) else nil
+		end
+	end
+	if parent then
+		state.parent = parent
+		table.insert(S[parent].children, inst)
+	end
+	for _, child in real:GetChildren() do
+		convert(child, inst)
+	end
+	return inst
+end
+
+local realPlace = roblox.deserializePlace(fs.readFile(placePath))
+game = convert(realPlace, nil)
+S[game].name = "game"
+workspaceMock = METHODS.GetService(game, "Workspace")
+local camera = newMock("Camera")
+S[camera].parent = workspaceMock
+table.insert(S[workspaceMock].children, camera)
+S[workspaceMock].props.CurrentCamera = camera
+
+local Players = METHODS.GetService(game, "Players")
+local ServerScriptService = METHODS.GetService(game, "ServerScriptService")
+local StarterPlayer = METHODS.GetService(game, "StarterPlayer")
+local RunService = METHODS.GetService(game, "RunService")
+for _, name in { "ReplicatedStorage", "ServerStorage", "StarterGui", "Lighting", "SoundService", "TweenService" } do
+	METHODS.GetService(game, name)
+end
+
+-- Heartbeat pump
+ltask.spawn(function()
+	while true do
+		ltask.wait(1 / 30)
+		local dt = TIME_SCALE / 30
+		for _, name in { "Heartbeat", "RenderStepped", "PreRender", "PreSimulation", "PostSimulation" } do
+			fireIfExists(RunService, name, dt)
+		end
+		fireIfExists(RunService, "Stepped", gameClock(), dt)
+	end
+end)
+
+local function phase(title: string)
+	if VERBOSE then
+		print(`-- {title}`)
+	end
+end
+
+-- 1. Server boot
+phase("server boot")
+local serverScripts = 0
+for _, inst in METHODS.GetDescendants(ServerScriptService) do
+	if S[inst].class == "Script" then
+		serverScripts += 1
+		runScript(inst, "server")
+	end
+end
+ltask.wait(0.4)
+
+-- 2. Player joins
+phase("player join")
+local player = newMock("Player")
+S[player].name = "SmokeTester"
+S[player].props.Name = "SmokeTester"
+S[player].props.UserId = 1
+S[player].props.DisplayName = "SmokeTester"
+local playerGui = newMock("PlayerGui")
+S[playerGui].name = "PlayerGui"
+setParent(playerGui, player)
+local playerScripts = newMock("PlayerScripts")
+S[playerScripts].name = "PlayerScripts"
+setParent(playerScripts, player)
+localPlayer = player
+setParent(player, Players)
+signalOf(Players, "PlayerAdded"):fire(player)
+
+local starterScripts = METHODS.FindFirstChild(StarterPlayer, "StarterPlayerScripts")
+local clientScripts = 0
+if starterScripts then
+	-- Worst-case clone order: every LocalScript starts before any sibling ModuleScript exists in
+	-- PlayerScripts, so `require(script.Parent.Module)` without a WaitForChild fails here every time
+	-- instead of only on unlucky Studio runs.
+	local copies = {}
+	for _, child in S[starterScripts].children do
+		table.insert(copies, METHODS.Clone(child))
+	end
+	for _, copy in copies do
+		if S[copy].class == "LocalScript" then
+			setParent(copy, playerScripts)
+			clientScripts += 1
+			runScript(copy, "client")
+		end
+	end
+	ltask.wait(0.1)
+	for _, copy in copies do
+		if S[copy].class ~= "LocalScript" then
+			setParent(copy, playerScripts)
+		end
+	end
+end
+ltask.wait(1.5)
+
+-- 3. Expectations about the booted HUD
+phase("boot expectations")
+local expectPath = scriptDir .. "/smoke-expect.json"
+if not fs.isFile(expectPath) then
+	expectPath = "tools/verify/smoke-expect.json"
+end
+local expect = serde.decode("json", fs.readFile(expectPath))
+
+local function findGui(name: string): any
+	return METHODS.FindFirstChild(playerGui, name)
+end
+
+local function isShown(inst: any): boolean
+	local node = inst
+	while node and node ~= playerGui do
+		local class = S[node].class
+		if classIsA(class, "GuiObject") and node.Visible == false then
+			return false
+		elseif classIsA(class, "LayerCollector") and node.Enabled == false then
+			return false
+		end
+		node = S[node].parent
+	end
+	return node == playerGui
+end
+
+for _, name in expect.screenGuis do
+	local gui = findGui(name)
+	if not gui then
+		fail("boot", `ScreenGui "{name}" was never parented to PlayerGui (its LocalScript died or is still yielding)`)
+	end
+end
+for _, name in expect.visibleAtBoot do
+	local gui = findGui(name)
+	if gui and not isShown(gui) then
+		fail("boot", `ScreenGui "{name}" should be visible at boot but is disabled`)
+	end
+end
+for _, name in expect.hiddenAtBoot do
+	local gui = findGui(name)
+	if gui and isShown(gui) then
+		local anyVisible = false
+		for _, child in S[gui].children do
+			if classIsA(S[child].class, "GuiObject") and child.Visible then
+				anyVisible = true
+			end
+		end
+		if anyVisible then
+			fail("boot", `ScreenGui "{name}" must not be on screen at boot`)
+		end
+	end
+end
+for _, path in expect.requiredDescendants do
+	local node = playerGui
+	for _, part in string.split(path, "/") do
+		node = node and METHODS.FindFirstChild(node, part, true)
+	end
+	if not node then
+		fail("boot", `expected GUI element "{path}" is missing`)
+	end
+end
+
+-- 4. Open every panel, then press every button a few times.
+phase("panels")
+local clientCtx: Ctx = { side = "client", label = "harness input" }
+local function asClient(fn: () -> ())
+	local done = false
+	spawnIn(clientCtx, function()
+		fn()
+		done = true
+	end)
+	local started = os.clock()
+	while not done and os.clock() - started < 2 do
+		ltask.wait(0.005)
+	end
+end
+
+for _, panel in expect.panels do
+	asClient(function()
+		METHODS.SetAttribute(player, "ActivePanel", panel)
+	end)
+	ltask.wait(0.25)
+end
+asClient(function()
+	METHODS.SetAttribute(player, "ActivePanel", "Battle")
+end)
+ltask.wait(0.2)
+
+phase("buttons")
+local pressed = 0
+for _ = 1, 3 do
+	for _, inst in METHODS.GetDescendants(playerGui) do
+		if
+			not S[inst].destroyed
+			and classIsA(S[inst].class, "GuiButton")
+			and METHODS.IsDescendantOf(inst, playerGui)
+		then
+			pressed += 1
+			asClient(function()
+				fireIfExists(inst, "MouseEnter", 0, 0)
+				fireIfExists(inst, "MouseButton1Down", 0, 0)
+				fireIfExists(inst, "MouseButton1Click")
+				fireIfExists(inst, "Activated", nil, 1)
+				fireIfExists(inst, "MouseButton1Up", 0, 0)
+				fireIfExists(inst, "MouseLeave", 0, 0)
+			end)
+		end
+	end
+	ltask.wait(0.4)
+end
+ltask.wait(1.5)
+
+for _, pending in pendingWaits do
+	fail(pending.where, pending.what)
+end
+
+-- Report --------------------------------------------------------------------------------------------
+
+if VERBOSE then
+	print("-- script output")
+	for _, line in scriptOutput do
+		print("   " .. line)
+	end
+	print("-- notes")
+	table.sort(notes)
+	for _, note in notes do
+		print("   " .. note)
+	end
+	print("-- PlayerGui")
+	for _, gui in S[playerGui].children do
+		print(
+			`   {S[gui].name} ({#METHODS.GetDescendants(gui)} descendants){if isShown(gui) then "" else " [disabled]"}`
+		)
+	end
+end
+
+print(
+	`smoke: {serverScripts} server scripts, {clientScripts} client scripts, {#S[playerGui].children} ScreenGuis, {pressed} button presses, {math.floor(
+		gameClock()
+	)}s of game time`
+)
+if #failures > 0 then
+	print(`smoke: {#failures} failure(s)`)
+	for index, failure in failures do
+		print(`\n[{index}] {failure.where}\n{failure.message}`)
+	end
+	process.exit(1)
+end
+print("smoke: OK")
+process.exit(0)

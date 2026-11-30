@@ -19,6 +19,7 @@ local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
 local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
 local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 
+script.Parent:WaitForChild("CombatVFX") -- sibling modules may be cloned after this script starts
 local CombatVFX = require(script.Parent.CombatVFX)
 
 type UnitSnapshot = BattleRemotes.UnitSnapshot

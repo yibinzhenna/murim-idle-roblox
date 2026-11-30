@@ -12,7 +12,8 @@ local Workspace = game:GetService("Workspace")
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
 local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
-local StorylineDialogue = require(script.Parent:WaitForChild("StorylineDialogue"))
+script.Parent:WaitForChild("StorylineDialogue") -- sibling modules may be cloned after this script starts
+local StorylineDialogue = require(script.Parent.StorylineDialogue)
 local StorylineRemotes = require(ReplicatedStorage.Shared.StorylineRemotes)
 
 type Snapshot = StorylineRemotes.Snapshot

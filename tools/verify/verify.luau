@@ -1,0 +1,424 @@
+--[[
+	Static + headless verification for the whole project (run with Lune from the repo root):
+
+	  lune run tools/verify/verify.luau [--strict] [--static-only]
+
+	1. UITheme keys   every `UITheme.<Group>.<Key>` (and aliased `Colors.<Key>`) reference in src/ must exist
+	                  in the table UITheme.luau actually returns, so a nil font/colour can never kill a script.
+	2. Requires       every `require(...)` must resolve, through the Rojo sourcemap of default.project.json,
+	                  to a ModuleScript; no require cycles; client scripts must WaitForChild a sibling module
+	                  before requiring it (PlayerScripts children are not guaranteed to exist yet).
+	3. Toolchain      rojo build, stylua --check, selene, luau-lsp analyze: zero errors.
+	4. Boot smoke     tools/verify/smoke.luau against the built place.
+
+	--strict fails when a tool is not installed instead of skipping it (CI uses this).
+]]
+
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local process = require("@lune/process")
+local roblox = require("@lune/roblox")
+local serde = require("@lune/serde")
+
+local STRICT = table.find(process.args, "--strict") ~= nil
+local STATIC_ONLY = table.find(process.args, "--static-only") ~= nil
+
+local SRC = "src"
+local THEME_PATH = "src/ReplicatedStorage/Shared/UITheme.luau"
+local BUILD_PATH = "build-verify.rbxl"
+local SOURCEMAP_PATH = "sourcemap-verify.json"
+local DEFINITIONS = process.env.LUAU_LSP_DEFINITIONS or "globalTypes.d.luau"
+
+-- Roots a require path may start from, besides `script`.
+local SERVICES = { "ReplicatedStorage", "ServerScriptService", "ServerStorage", "StarterPlayer", "ReplicatedFirst" }
+
+-- Requires whose argument is a runtime value; each must be guarded by IsA("ModuleScript") at the call site.
+local DYNAMIC_REQUIRES: { [string]: { [string]: boolean } } = {
+	["src/ServerScriptService/AutoBattleService.server.luau"] = { module = true },
+}
+
+local problems: { string } = {}
+local function problem(file: string, line: number, message: string)
+	table.insert(problems, `{file}:{line}: {message}`)
+end
+
+local function run(program: string, args: { string }): (boolean, string, boolean)
+	local ok, result = pcall(process.exec, program, args)
+	if not ok then
+		return false, tostring(result), false
+	end
+	return result.ok, result.stdout .. result.stderr, true
+end
+
+-- Source loading --------------------------------------------------------------------------------------
+
+local function listSources(dir: string, out: { string })
+	for _, name in fs.readDir(dir) do
+		local path = dir .. "/" .. name
+		if fs.isDir(path) then
+			listSources(path, out)
+		elseif string.match(name, "%.luau$") or string.match(name, "%.lua$") then
+			table.insert(out, path)
+		end
+	end
+end
+
+-- Blanks out comments (keeping newlines) so commented-out code is never checked.
+local function stripComments(source: string): string
+	local lines = string.split(source, "\n")
+	for i, line in lines do
+		local quote: string? = nil
+		local j = 1
+		while j <= #line do
+			local c = string.sub(line, j, j)
+			if quote then
+				if c == "\\" then
+					j += 1
+				elseif c == quote then
+					quote = nil
+				end
+			elseif c == '"' or c == "'" or c == "`" then
+				quote = c
+			elseif c == "-" and string.sub(line, j + 1, j + 1) == "-" then
+				lines[i] = string.sub(line, 1, j - 1)
+				break
+			end
+			j += 1
+		end
+	end
+	return table.concat(lines, "\n")
+end
+
+local files: { string } = {}
+listSources(SRC, files)
+table.sort(files)
+
+local sources: { [string]: { string } } = {}
+for _, file in files do
+	local raw = fs.readFile(file)
+	-- Block comments are removed line-preservingly: replace them with the same number of newlines.
+	raw = string.gsub(raw, "%-%-%[(=*)%[(.-)%]%1%]", function(_, body: string)
+		return string.rep("\n", #string.split(body, "\n") - 1)
+	end) :: string
+	sources[file] = string.split(stripComments(raw), "\n")
+end
+
+-- 1. UITheme keys -------------------------------------------------------------------------------------
+
+local function loadTheme(): { [string]: any }
+	local env = {
+		Color3 = roblox.Color3,
+		Enum = roblox.Enum,
+		Font = roblox.Font,
+		UDim = roblox.UDim,
+		UDim2 = roblox.UDim2,
+		Vector2 = roblox.Vector2,
+		ColorSequence = roblox.ColorSequence,
+		ColorSequenceKeypoint = roblox.ColorSequenceKeypoint,
+		NumberSequence = roblox.NumberSequence,
+		NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
+		Instance = roblox.Instance,
+	}
+	local chunk = luau.load(fs.readFile(THEME_PATH), { debugName = "UITheme", environment = env })
+	return chunk()
+end
+
+local theme = loadTheme()
+local themeRefs = 0
+
+-- Groups whose keys are looked up by data (theme.RarityMarks[rarity]) rather than by literal name.
+local function isGroup(value: any): boolean
+	return type(value) == "table"
+end
+
+for _, file in files do
+	if file == THEME_PATH then
+		continue
+	end
+	local lines = sources[file]
+	local themeNames: { [string]: boolean } = {}
+	local aliases: { [string]: string } = {}
+	for _, line in lines do
+		local name = string.match(line, "local%s+([%w_]+)%s*=%s*require%([^%)]*UITheme[^%)]*%)")
+		if name then
+			themeNames[name] = true
+		end
+	end
+	for _, line in lines do
+		local alias, owner, group = string.match(line, "local%s+([%w_]+)%s*=%s*([%w_]+)%.([%w_]+)%s*$")
+		if alias and themeNames[owner] and isGroup(theme[group]) then
+			aliases[alias] = group
+		end
+	end
+	for lineNumber, line in lines do
+		for owner, rest in string.gmatch(line, "([%w_]+)(%.[%w_%.]+)") do
+			local before = string.match(line, "([%w_%.:%]%)])%s*" .. owner .. string.gsub(rest, "%.", "%%."))
+			local parts = string.split(string.sub(rest, 2), ".")
+			if themeNames[owner] then
+				themeRefs += 1
+				local group = parts[1]
+				if theme[group] == nil then
+					problem(file, lineNumber, `UITheme.{group} does not exist`)
+				elseif parts[2] and isGroup(theme[group]) and theme[group][parts[2]] == nil then
+					problem(file, lineNumber, `UITheme.{group}.{parts[2]} does not exist`)
+				end
+			elseif aliases[owner] and not (before and string.match(before, "[%.:]")) then
+				themeRefs += 1
+				if theme[aliases[owner]][parts[1]] == nil then
+					problem(file, lineNumber, `UITheme.{aliases[owner]}.{parts[1]} does not exist (via {owner})`)
+				end
+			end
+		end
+	end
+end
+
+-- 2. Requires -----------------------------------------------------------------------------------------
+
+local sourcemapOk, sourcemapOutput, rojoFound = run("rojo", { "sourcemap", "-o", SOURCEMAP_PATH })
+local requireCount = 0
+local toolRows: { { string } } = {}
+local missingTools: { string } = {}
+
+type Node = { name: string, className: string, filePaths: { string }?, children: { Node }?, parent: Node? }
+
+if not rojoFound then
+	table.insert(missingTools, "rojo")
+	table.insert(toolRows, { "requires", "SKIPPED (rojo not installed)" })
+elseif not sourcemapOk then
+	table.insert(problems, "rojo sourcemap failed:\n" .. sourcemapOutput)
+else
+	local root: Node = serde.decode("json", fs.readFile(SOURCEMAP_PATH))
+	fs.removeFile(SOURCEMAP_PATH)
+
+	local nodeOfFile: { [string]: Node } = {}
+	local function index(node: Node, parent: Node?)
+		node.parent = parent
+		for _, path in node.filePaths or {} do
+			nodeOfFile[string.gsub(path, "\\", "/")] = node
+		end
+		for _, child in node.children or {} do
+			index(child, node)
+		end
+	end
+	index(root, nil)
+
+	local function child(node: Node, name: string): Node?
+		for _, candidate in node.children or {} do
+			if candidate.name == name then
+				return candidate
+			end
+		end
+		return nil
+	end
+
+	-- Every source file must be placed by default.project.json, as the class its filename asks for.
+	for _, file in files do
+		local node = nodeOfFile[file]
+		local expected = if string.match(file, "%.server%.luau?$")
+			then "Script"
+			elseif string.match(file, "%.client%.luau?$") then "LocalScript"
+			else "ModuleScript"
+		if not node then
+			problem(file, 1, "not mapped by default.project.json (it will not exist in the built place)")
+		elseif node.className ~= expected then
+			problem(file, 1, `built as {node.className}, expected {expected}`)
+		end
+	end
+
+	local edges: { [string]: { { target: string, line: number } } } = {}
+
+	for _, file in files do
+		local node = nodeOfFile[file]
+		if not node then
+			continue
+		end
+		local isClient = string.find(file, "/StarterPlayer/", 1, true) ~= nil
+		local lines = sources[file]
+		local waited: { [string]: boolean } = {}
+		edges[file] = {}
+		for lineNumber, line in lines do
+			for name in string.gmatch(line, 'script%.Parent:WaitForChild%("([%w_]+)"') do
+				waited[name] = true
+			end
+			for argument in string.gmatch(line, "require(%b())") do
+				requireCount += 1
+				local expr = string.sub(argument, 2, -2)
+				expr = string.gsub(expr, "%s*::%s*[%w_]+%s*$", "")
+				expr = string.gsub(expr, "%s", "")
+
+				local rootName = string.match(expr, "^([%w_]+)")
+				local at: Node? = nil
+				if rootName == "script" then
+					at = node
+				elseif rootName and table.find(SERVICES, rootName) then
+					at = child(root, rootName)
+				end
+				if not at then
+					local allowed = DYNAMIC_REQUIRES[file]
+					if not (allowed and allowed[expr]) then
+						problem(file, lineNumber, `require({expr}) is not a static instance path`)
+					end
+					continue
+				end
+
+				local rest = string.sub(expr, #(rootName :: string) + 1)
+				local resolved = true
+				local firstSibling: string? = nil
+				local waitedInline = false
+				while rest ~= "" do
+					local name, consumed
+					local dotted = string.match(rest, "^%.([%w_]+)")
+					local called, callName = string.match(rest, '^:(%w+)%("([^"]+)"%)')
+					if dotted then
+						name, consumed = dotted, #dotted + 1
+					elseif called == "WaitForChild" or called == "FindFirstChild" then
+						name, consumed = callName, #called + #callName + 5
+						waitedInline = waitedInline or called == "WaitForChild"
+					else
+						problem(file, lineNumber, `require({expr}): cannot parse "{rest}"`)
+						resolved = false
+						break
+					end
+					rest = string.sub(rest, consumed + 1)
+					if name == "Parent" and dotted then
+						at = (at :: Node).parent
+					else
+						if rootName == "script" and not firstSibling then
+							firstSibling = name
+						end
+						at = child(at :: Node, name)
+					end
+					if not at then
+						problem(file, lineNumber, `require({expr}): "{name}" does not exist in the built place`)
+						resolved = false
+						break
+					end
+				end
+				if not resolved or not at then
+					continue
+				end
+				if at.className ~= "ModuleScript" then
+					problem(file, lineNumber, `require({expr}) targets a {at.className}, not a ModuleScript`)
+					continue
+				end
+				if
+					isClient
+					and rootName == "script"
+					and firstSibling
+					and not waitedInline
+					and not waited[firstSibling]
+				then
+					problem(
+						file,
+						lineNumber,
+						`client require({expr}) needs script.Parent:WaitForChild("{firstSibling}") first: `
+							.. "PlayerScripts siblings may not be cloned yet when this script starts"
+					)
+				end
+				for _, path in at.filePaths or {} do
+					table.insert(edges[file], { target = string.gsub(path, "\\", "/"), line = lineNumber })
+				end
+			end
+		end
+	end
+
+	-- Require cycles (a cycle makes Roblox throw "Requested module was required recursively").
+	local state: { [string]: number } = {}
+	local stack: { string } = {}
+	local function visit(file: string)
+		state[file] = 1
+		table.insert(stack, file)
+		for _, edge in edges[file] or {} do
+			if state[edge.target] == 1 then
+				local from = table.find(stack, edge.target) :: number
+				local cycle = table.concat(stack, " -> ", from) .. " -> " .. edge.target
+				problem(file, edge.line, "require cycle: " .. cycle)
+			elseif state[edge.target] == nil then
+				visit(edge.target)
+			end
+		end
+		table.remove(stack)
+		state[file] = 2
+	end
+	for _, file in files do
+		if state[file] == nil then
+			visit(file)
+		end
+	end
+
+	table.insert(toolRows, { "requires", `{requireCount} resolved to ModuleScripts, no cycles` })
+end
+
+-- 3. Toolchain + 4. smoke -------------------------------------------------------------------------------
+
+local function tool(label: string, program: string, args: { string }, summarize: ((string) -> string)?)
+	local ok, output, found = run(program, args)
+	if not found then
+		table.insert(missingTools, program)
+		table.insert(toolRows, { label, "SKIPPED (not installed)" })
+		return
+	end
+	if ok then
+		table.insert(toolRows, { label, if summarize then summarize(output) else "ok" })
+	else
+		table.insert(toolRows, { label, "FAILED" })
+		table.insert(problems, `{label} failed:\n{output}`)
+	end
+end
+
+local function lastLines(count: number): (string) -> string
+	return function(output: string): string
+		local lines = string.split((string.gsub(output, "%s+$", "")), "\n")
+		local from = math.max(1, #lines - count + 1)
+		return table.concat(lines, ", ", from)
+	end
+end
+
+if not STATIC_ONLY then
+	tool("rojo build", "rojo", { "build", "-o", BUILD_PATH })
+	tool("stylua --check src/", "stylua", { "--check", "src/" })
+	tool("selene src/", "selene", { "src/" }, lastLines(3))
+
+	if fs.isFile(DEFINITIONS) then
+		local mapOk = run("rojo", { "sourcemap", "-o", SOURCEMAP_PATH })
+		if mapOk then
+			tool("luau-lsp analyze", "luau-lsp", {
+				"analyze",
+				"--definitions=@roblox=" .. DEFINITIONS,
+				"--sourcemap=" .. SOURCEMAP_PATH,
+				"src",
+			}, function(): string
+				return "0 errors"
+			end)
+			fs.removeFile(SOURCEMAP_PATH)
+		end
+	else
+		table.insert(missingTools, "luau-lsp definitions (" .. DEFINITIONS .. ")")
+		table.insert(toolRows, { "luau-lsp analyze", "SKIPPED (set LUAU_LSP_DEFINITIONS to globalTypes.d.luau)" })
+	end
+
+	if fs.isFile(BUILD_PATH) then
+		tool("boot smoke", "lune", { "run", "tools/verify/smoke.luau", BUILD_PATH }, lastLines(2))
+		fs.removeFile(BUILD_PATH)
+	end
+end
+
+-- Report ----------------------------------------------------------------------------------------------
+
+print(`verify: {#files} source files, {themeRefs} UITheme references, {requireCount} require() calls`)
+for _, row in toolRows do
+	print(string.format("  %-22s %s", row[1], row[2]))
+end
+
+if STRICT and #missingTools > 0 then
+	table.insert(problems, "--strict: missing " .. table.concat(missingTools, ", "))
+end
+
+if #problems > 0 then
+	print(`verify: {#problems} problem(s)`)
+	for _, text in problems do
+		print("  " .. text)
+	end
+	process.exit(1)
+end
+print("verify: OK")

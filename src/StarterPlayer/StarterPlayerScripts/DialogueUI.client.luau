@@ -9,7 +9,8 @@ local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
 local StoryPrologue = require(ReplicatedStorage.Shared.StoryPrologue)
 local Summons = require(ReplicatedStorage.Shared.Summons)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
-local SummonUI = require(script.Parent:WaitForChild("SummonUI") :: ModuleScript)
+script.Parent:WaitForChild("SummonUI") -- sibling modules may be cloned after this script starts
+local SummonUI = require(script.Parent.SummonUI)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")

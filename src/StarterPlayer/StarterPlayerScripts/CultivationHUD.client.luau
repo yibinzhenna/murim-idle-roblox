@@ -5,7 +5,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
-local SummonUI = require(script.Parent:WaitForChild("SummonUI") :: ModuleScript)
+script.Parent:WaitForChild("SummonUI") -- sibling modules may be cloned after this script starts
+local SummonUI = require(script.Parent.SummonUI)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -274,12 +275,8 @@ local function setupHUD()
 	local gui = createHUD()
 	gui.Parent = playerGui
 
-	-- The Murim Arena is the primary screen; this clicker HUD yields to it while it is active.
-	local function yieldToArena()
-		gui.Enabled = player:GetAttribute("MurimArenaActive") ~= true
-	end
-	player:GetAttributeChangedSignal("MurimArenaActive"):Connect(yieldToArena)
-	yieldToArena()
+	-- Retired clicker HUD: the Murim Arena is the only main screen, so this never shows on its own.
+	gui.Enabled = false
 
 	local mainFrame = gui:FindFirstChild("MainFrame") :: Frame
 	local meditateButton = mainFrame:FindFirstChild("MeditateButton") :: TextButton

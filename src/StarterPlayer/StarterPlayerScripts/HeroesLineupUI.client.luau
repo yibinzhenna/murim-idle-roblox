@@ -17,6 +17,7 @@ local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 local HeroUpgradeConfig = require(ReplicatedStorage.HeroUpgradeConfig)
 local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
 
+script.Parent:WaitForChild("GearPanel") -- sibling modules may be cloned after this script starts
 local GearPanel = require(script.Parent.GearPanel)
 
 type Hero = HeroRoster.Hero
