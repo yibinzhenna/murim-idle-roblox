@@ -7,6 +7,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local EconomyConfig = require(ReplicatedStorage.EconomyConfig)
 local GearConfig = require(ReplicatedStorage.GearConfig)
@@ -89,7 +90,7 @@ local function button(parent: Instance, text: string, color: Color3, x: number, 
 	local b = new("TextButton", {
 		Text = text,
 		FontFace = SANS_BOLD,
-		TextSize = 12,
+		TextSize = 15,
 		TextColor3 = C.White,
 		BackgroundColor3 = color,
 		AutoButtonColor = true,
@@ -97,7 +98,7 @@ local function button(parent: Instance, text: string, color: Color3, x: number, 
 		Size = UDim2.fromOffset(96, 34),
 		Position = UDim2.fromOffset(x, y),
 	}, parent)
-	decorate(b, 6, color:Lerp(C.Lacquer, 0.45), 1.5)
+	MurimFrame.button(b, { textStroke = true })
 	b.Activated:Connect(onClick)
 end
 
@@ -176,7 +177,8 @@ local panel = new("Frame", {
 	BackgroundColor3 = C.Parchment,
 	BorderSizePixel = 0,
 }, screenGui)
-decorate(panel, 6, C.Gold, 2.5)
+decorate(panel, 4, C.Lacquer, 2.5)
+MurimFrame.dress(panel, { rollers = false })
 local panelScale = new("UIScale", {}, panel)
 
 local header = new("Frame", {
@@ -184,7 +186,7 @@ local header = new("Frame", {
 	BackgroundColor3 = C.Lacquer,
 	BorderSizePixel = 0,
 }, panel)
-new("UICorner", { CornerRadius = UDim.new(0, 6) }, header)
+MurimFrame.plaque(header)
 new("Frame", {
 	Position = UDim2.new(0, 0, 1, -2),
 	Size = UDim2.new(1, 0, 0, 2),
@@ -228,7 +230,7 @@ local closeButton = new("TextButton", {
 	Size = UDim2.fromOffset(30, 30),
 	Position = UDim2.new(1, -38, 0, 7),
 }, header)
-decorate(closeButton, 6, C.Gold, 1)
+MurimFrame.closeSeal(closeButton)
 closeButton.Activated:Connect(GearPanel.close)
 shade.Activated:Connect(GearPanel.close)
 
@@ -254,7 +256,8 @@ local function render()
 		BackgroundColor3 = C.LacquerSoft,
 		BorderSizePixel = 0,
 	}, body)
-	decorate(card, 6, C.Gold, 1.5)
+	decorate(card, 4, C.Lacquer, 1.5)
+	MurimFrame.carve(card)
 	label(card, `Equipped: {if equipped then `{equipped.name} +{slot.refine}` else "none"}`, {
 		Position = UDim2.fromOffset(12, 6),
 		Size = UDim2.fromOffset(250, 24),
@@ -295,7 +298,8 @@ local function render()
 			BackgroundColor3 = C.Tan,
 			BorderSizePixel = 0,
 		}, body)
-		decorate(row, 6, C.TanDeep, 1.5)
+		decorate(row, 4, C.Lacquer, 1.5)
+		MurimFrame.carve(row)
 		new("Frame", {
 			Position = UDim2.fromOffset(8, 8),
 			Size = UDim2.fromOffset(6, ROW_HEIGHT - 22),

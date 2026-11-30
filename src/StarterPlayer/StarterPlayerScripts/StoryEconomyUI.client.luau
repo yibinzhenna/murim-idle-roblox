@@ -37,6 +37,9 @@ local Faces = {
 	Button = UITheme.Faces.Button,
 }
 
+-- Hanzi seals for the 2x2 armory plaques: sword, robe, talisman, manual.
+local ARMORY_SEALS = { "劍", "袍", "符", "典" }
+
 local EASE = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local PANEL_SIZE = Vector2.new(640, 480)
 local PANEL_POSITION = UDim2.fromScale(0.5, 0.5)
@@ -420,9 +423,11 @@ renderGear = function()
 
 		local card = frame(gearGrid, UDim2.fromScale(1, 1), nil, Palette.LacquerRaised)
 		card.LayoutOrder = index
-		corner(card, 6)
+		corner(card, 4)
 		stroke(card, Palette.GoldDim, 0.6)
 		pad(card, 12)
+		MurimFrame.carve(card)
+		MurimFrame.waxSeal(card, ARMORY_SEALS[index] or "器", 32, UDim2.new(1, -32, 0, 22))
 
 		label(card, slot.name, UDim2.new(0.6, 0, 0, 20), { font = Faces.Title, textSize = 16, color = Palette.Gold })
 		label(card, slot.stat, UDim2.new(0.4, 0, 0, 20), {
@@ -506,9 +511,10 @@ local function renderShop()
 			order += 1
 			local card = frame(column, UDim2.new(1, 0, 0, 144), nil, Palette.LacquerRaised)
 			card.LayoutOrder = order
-			corner(card, 6)
+			corner(card, 4)
 			stroke(card, Palette.GoldDim, 0.6)
 			pad(card, 10)
+			MurimFrame.carve(card)
 
 			label(card, item.name, UDim2.new(1, 0, 0, 18), { font = Faces.Title, textSize = 13 })
 			label(card, item.description, UDim2.new(1, 0, 0, 32), {

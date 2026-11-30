@@ -232,6 +232,52 @@ function MurimFrame.dress(panel: GuiObject, options: DressOptions?): Frame
 	return layer
 end
 
+-- Carved card / battle plaque: tight corners, an ink edge and a thin antique-gold line set just inside it.
+function MurimFrame.carve(target: GuiObject, color: Color3?)
+	if color then
+		target.BackgroundColor3 = color
+	end
+	target.BorderSizePixel = 0
+	corner(target, MurimFrame.BUTTON_RADIUS)
+	if target:GetAttribute("MurimCarve") then
+		return
+	end
+	target:SetAttribute("MurimCarve", true)
+	local edge: UIStroke? = nil
+	for _, child in target:GetChildren() do
+		if
+			child:IsA("UIStroke")
+			and (child.ApplyStrokeMode == Enum.ApplyStrokeMode.Border or not target:IsA("TextLabel"))
+		then
+			edge = child
+		end
+	end
+	if not edge then
+		edge = make("UIStroke", { ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, target)
+	end
+	if edge then
+		edge.Color = Colors.LacquerLight
+		edge.Thickness = MurimFrame.STROKE
+		edge.Transparency = 0
+	end
+	-- A UIStroke on an inset child, parked in a non-layout holder so list/grid layouts ignore it.
+	local line = make("Frame", {
+		Name = "GoldLine",
+		Size = UDim2.new(1, -6, 1, -6),
+		Position = UDim2.fromOffset(3, 3),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = target.ZIndex,
+		Active = false,
+	}, nil)
+	make("UIStroke", { Color = Colors.GoldMuted, Thickness = 1, Transparency = 0.35 }, line)
+	if not target:FindFirstChildWhichIsA("UILayout") and not target:FindFirstChildOfClass("UIPadding") then
+		line.Parent = target
+	else
+		line:Destroy()
+	end
+end
+
 -- Wooden shelf / section header: a rosewood board with a brass rim and outlined pale-gold text.
 function MurimFrame.shelf(target: TextLabel)
 	MurimFrame.plaque(target, MurimFrame.ROSEWOOD)

@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
 local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
@@ -169,27 +170,9 @@ local body = new("Frame", {
 	Position = UDim2.fromOffset(30, 20),
 	BackgroundColor3 = C.Parchment,
 }, panel)
-stroke(body, C.Gold, 2)
-for _, y in { 0, PANEL_SIZE.Y - 26 } do
-	local rod = new("Frame", {
-		Size = UDim2.fromOffset(PANEL_SIZE.X - 40, 26),
-		Position = UDim2.fromOffset(20, y),
-		BackgroundColor3 = C.Lacquer,
-		ZIndex = 2,
-	}, panel)
-	corner(rod, 6)
-	stroke(rod, C.Gold, 1.5)
-	for _, x in { 0, PANEL_SIZE.X - 26 } do
-		local finial = new("Frame", {
-			Size = UDim2.fromOffset(26, 26),
-			Position = UDim2.fromOffset(x, y),
-			BackgroundColor3 = C.Gold,
-			ZIndex = 3,
-		}, panel)
-		corner(finial, 999)
-		stroke(finial, C.Lacquer, 2)
-	end
-end
+MurimFrame.dress(body, { rollers = false })
+MurimFrame.roller(panel, UDim2.fromOffset(0, 6), nil, 2)
+MurimFrame.roller(panel, UDim2.new(0, 0, 1, -6), Vector2.new(0, 1), 2)
 
 local seal = new("Frame", {
 	Size = UDim2.fromOffset(56, 56),
@@ -225,8 +208,10 @@ local closeButton: TextButton = new("TextButton", {
 	TextSize = 16,
 	TextColor3 = C.GoldPale,
 }, body)
-corner(closeButton, 999)
-stroke(closeButton, C.Gold, 1.5)
+MurimFrame.closeSeal(closeButton)
+MurimFrame.plaque(actTitle)
+actTitle.TextXAlignment = Enum.TextXAlignment.Center
+actTitle.TextSize = 22
 new("Frame", {
 	Size = UDim2.new(1, -44, 0, 1),
 	Position = UDim2.fromOffset(22, 96),
@@ -252,13 +237,11 @@ for _, act in StorylineConfig.Acts do
 		Size = UDim2.new(1 / #StorylineConfig.Acts, -8, 1, 0),
 		LayoutOrder = act.number,
 		FontFace = SANS_BOLD,
-		TextSize = 13,
+		TextSize = 14,
 		TextWrapped = true,
 		Text = `Act {act.numeral} · {act.title}`,
-		AutoButtonColor = false,
 	}, tabBar)
-	corner(tab, 6)
-	stroke(tab, C.Gold, 1)
+	MurimFrame.button(tab, { textStroke = false })
 	tab.Activated:Connect(function()
 		selectedAct = act.number
 		render()
@@ -325,23 +308,8 @@ for _, episode in StorylineConfig.Episodes do
 			BackgroundColor3 = C.ParchmentDeep,
 			LayoutOrder = order,
 		}, list)
-		corner(row, 6)
-		stroke(row, C.Gold, 1)
-		local badge = new("Frame", {
-			Size = UDim2.fromOffset(44, 44),
-			Position = UDim2.fromOffset(12, 14),
-			BackgroundColor3 = C.Lacquer,
-		}, row)
-		corner(badge, 999)
-		stroke(badge, C.Gold, 1.5)
-		text(badge, {
-			Size = UDim2.fromScale(1, 1),
-			Text = tostring(StorylineConfig.stageNumberInAct(index)),
-			FontFace = SERIF_BOLD,
-			TextSize = 20,
-			TextColor3 = C.GoldPale,
-			TextXAlignment = Enum.TextXAlignment.Center,
-		})
+		MurimFrame.carve(row)
+		MurimFrame.waxSeal(row, tostring(StorylineConfig.stageNumberInAct(index)), 44, UDim2.fromOffset(12, 14))
 		text(row, {
 			Size = UDim2.new(1, -200, 0, 24),
 			Position = UDim2.fromOffset(68, 6),
@@ -366,10 +334,9 @@ for _, episode in StorylineConfig.Episodes do
 			Size = UDim2.fromOffset(108, 36),
 			Position = UDim2.new(1, -120, 0.5, -18),
 			FontFace = SANS_BOLD,
-			TextSize = 14,
+			TextSize = 16,
 		}, row)
-		corner(button, 6)
-		stroke(button, C.Gold, 1.5)
+		MurimFrame.button(button)
 		button.Activated:Connect(function()
 			onChallenge(index)
 		end)
