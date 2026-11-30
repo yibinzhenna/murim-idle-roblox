@@ -55,10 +55,17 @@ local lastAction: { [Player]: number } = {}
 local collecting: { [Player]: boolean } = {}
 local syncRemote: RemoteEvent
 local battleHooks: BattleHooks? = nil
+local clearedListeners: { (player: Player, highestCleared: number) -> () } = {}
 local started = false
 
 function StageService.bindBattle(hooks: BattleHooks)
 	battleHooks = hooks
+end
+
+-- Server-only. `listener(player, highestCleared)` runs whenever a new stage record is saved, before any
+-- later reset (e.g. Sect Rebirth) can clear it.
+function StageService.onCleared(listener: (player: Player, highestCleared: number) -> ())
+	table.insert(clearedListeners, listener)
 end
 
 local function buildSnapshot(player: Player, save: SaveData): StageRemotes.Snapshot
@@ -122,6 +129,9 @@ function StageService.recordProgress(player: Player, highestCleared: number, lev
 	if stageChanged then
 		settleBank(player, save, os.time())
 		save.highestCleared = cleared
+		for _, listener in clearedListeners do
+			task.spawn(listener, player, cleared)
+		end
 	end
 	save.squadLevel = math.clamp(math.floor(level), 1, StageConfig.MAX_LEVEL)
 	save.squadXp = math.clamp(xp, 0, StageConfig.MAX_AMOUNT)
