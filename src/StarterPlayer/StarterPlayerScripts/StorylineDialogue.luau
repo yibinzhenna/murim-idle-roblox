@@ -1,8 +1,8 @@
 --!strict
 
 -- Parchment-scroll dialogue overlay for Storyline scenes: optional boss VS card, then typewriter lines on a
--- hanging scroll with a crimson speaker nameplate and a framed portrait slot (uploaded hero sprite, or an
--- ink silhouette placeholder from StorylineConfig.Portraits). Tap once to finish the line, again to advance;
+-- hanging scroll with a crimson speaker nameplate and a framed portrait slot (uploaded hero sprite, a
+-- BossSprites pixel sprite, or an ink silhouette placeholder from StorylineConfig.Portraits). Tap once to finish the line, again to advance;
 -- hold the Skip plaque to leave the scene. Presentation only: it plays lines the caller hands it.
 -- StorylineDialogue.play(scene) yields until the scene ends and returns true if it was skipped.
 
@@ -14,6 +14,7 @@ local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
+local BossSprites = require(ReplicatedStorage.Shared.BossSprites)
 local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
 script.Parent:WaitForChild("SkipPlaque") -- sibling modules may be cloned after this module is required
 local SkipPlaque = require(script.Parent.SkipPlaque)
@@ -245,6 +246,10 @@ end
 local function fillPortrait(holder: Frame, line: Line, faceLeft: boolean)
 	holder:ClearAllChildren()
 	holder:SetAttribute("Portrait", nil)
+	if line.portrait and BossSprites.render(line.portrait, holder, { flipX = faceLeft }) then
+		holder:SetAttribute("Portrait", line.portrait)
+		return
+	end
 	local placeholder = if line.portrait then StorylineConfig.Portraits[line.portrait] else nil
 	if line.portrait and placeholder then
 		drawSilhouette(holder, line.portrait, placeholder, faceLeft)

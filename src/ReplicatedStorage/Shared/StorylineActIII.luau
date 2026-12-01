@@ -25,6 +25,7 @@ export type Boss = {
 	title: string,
 	sprite: string,
 	portrait: string?,
+	hanzi: string?,
 	faction: string,
 	weapon: BattleConfig.Weapon,
 	skill: string,
