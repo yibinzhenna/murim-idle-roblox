@@ -73,6 +73,8 @@ type Failure = { where: string, message: string }
 local failures: { Failure } = {}
 local seenFailures: { [string]: boolean } = {}
 local notes: { string } = {}
+-- Boxes and rendered text sizes recorded for the layout report (--viewport runs).
+local measurements: { string } = {}
 local stubbed: { [string]: boolean } = {}
 
 local function fail(where: string, message: string)
@@ -1493,6 +1495,28 @@ end
 
 -- 2b. Prologue cinematic: a new player gets the film once, a tap on the Skip plaque does nothing, the
 -- title lands, and the film removes itself and hands the screen to Elder Shen's dialogue.
+-- On-screen size of a label's text: its TextSize times every UIScale above it.
+local function renderedText(label: any): number
+	return label.TextSize * layoutOf(label).scale
+end
+
+local function measureText(where: string, what: string, label: any, minimum: number)
+	local size = renderedText(label)
+	table.insert(
+		measurements,
+		string.format(
+			"%-34s TextSize %d renders at %.1fpx (minimum %d)",
+			`{where}: {what}`,
+			label.TextSize,
+			size,
+			minimum
+		)
+	)
+	if size < minimum - 0.05 then
+		fail(where, string.format("%s renders at %.1fpx, under %dpx", what, size, minimum))
+	end
+end
+
 phase("prologue cinematic")
 local function childPath(rootInst: any, path: string): any
 	local node = rootInst
@@ -1595,6 +1619,14 @@ do
 			fail(where, "no subtitle was ever shown")
 		elseif line.TextSize < 18 then
 			fail(where, `subtitle text is {line.TextSize}px, under 18px`)
+		else
+			measureText(where, "subtitle", line, 15)
+			local speaker = childPath(playerGui, "PrologueCinematic/Overlay/Subtitle/Speaker")
+			if speaker then
+				measureText(where, "speaker", speaker, 15)
+			else
+				fail(where, "the subtitle has no Speaker label")
+			end
 		end
 		checkTitle(where)
 		local gone = waitUntil(3, function()
@@ -1802,6 +1834,27 @@ local function checkLayout(where: string, panel: string?)
 					)
 				end
 			end
+			-- A phone sheet scrolls vertically only, so whatever it hosts must fit its width.
+			if state.class == "ScrollingFrame" and state.parent and S[state.parent].attrs.PhoneSheet == true then
+				local function hosted(node: any)
+					for _, child in S[node].children do
+						if classIsA(S[child].class, "GuiObject") and child.Visible ~= false then
+							local inner = layoutOf(child)
+							if S[child].name == "Holder" then
+								hosted(child)
+							elseif inner.x < box.x - 0.5 or inner.x + inner.w > box.x + box.w + 0.5 then
+								fail(
+									where,
+									`{METHODS.GetFullName(child)} is {math.floor(inner.w)}px wide at x={math.floor(
+										inner.x
+									)}: it does not fit the {math.floor(box.w)}px phone sheet, which only scrolls vertically`
+								)
+							end
+						end
+					end
+				end
+				hosted(inst)
+			end
 			local overlay = isBackdrop(inst) or (box.w >= VIEW_W * 0.5 and box.h >= VIEW_H * 0.5)
 			if PHONE and classIsA(state.class, "GuiButton") and not overlay and state.attrs.TouchExempt ~= true then
 				touchChecks += 1
@@ -1823,6 +1876,58 @@ local function checkLayout(where: string, panel: string?)
 	visit(playerGui, false)
 end
 
+-- Records where an open panel's phone sheet sits and how large the panel it hosts is.
+local function measureSheet(panel: string)
+	if not PHONE then
+		return
+	end
+	local function visit(inst: any)
+		local state = S[inst]
+		if classIsA(state.class, "GuiObject") then
+			if inst.Visible == false then
+				return
+			end
+			if state.attrs.PhoneSheet == true then
+				local box = layoutOf(inst)
+				local body = METHODS.FindFirstChild(inst, "Scroll")
+				local holder = body and METHODS.FindFirstChild(body, "Holder")
+				local window = if body then layoutOf(body) else box
+				local hosted = { w = 0, h = 0 }
+				if holder then
+					for _, child in S[holder].children do
+						if classIsA(S[child].class, "GuiObject") then
+							hosted = layoutOf(child)
+						end
+					end
+				end
+				table.insert(
+					measurements,
+					string.format(
+						"%-16s sheet %dx%d at (%d,%d); scroll window %dx%d; panel %dx%d (%s)",
+						panel,
+						box.w,
+						box.h,
+						box.x,
+						box.y,
+						window.w,
+						window.h,
+						hosted.w,
+						hosted.h,
+						if hosted.h > window.h + 0.5 then "scrolls vertically" else "fits"
+					)
+				)
+				return
+			end
+		elseif classIsA(state.class, "LayerCollector") and inst.Enabled == false then
+			return
+		end
+		for _, child in state.children do
+			visit(child)
+		end
+	end
+	visit(playerGui)
+end
+
 checkPanels("boot", nil)
 checkLayout("boot", nil)
 local allPanels: { string } = {}
@@ -1837,6 +1942,7 @@ for _, panel in allPanels do
 	ltask.wait(SETTLE)
 	checkPanels(`open {panel}`, panel)
 	checkLayout(`open {panel}`, panel)
+	measureSheet(panel)
 end
 asClient(function()
 	METHODS.SetAttribute(player, "ActivePanel", "Battle")
@@ -2315,6 +2421,21 @@ do
 			local label = findPath(playerGui, "StorylineDialogue/Stage/Scroll/Body")
 			return if label and label.Text == bully.intro[1].text then label else nil
 		end)
+		if body then
+			measureText(where, "parchment body", body, 17)
+			local plate = findPath(playerGui, "StorylineDialogue/Stage/Scroll/NamePlate/Speaker")
+			local parchment = findPath(playerGui, "StorylineDialogue/Stage/Scroll")
+			if plate then
+				measureText(where, "speaker", plate, 15)
+			end
+			if parchment then
+				local box = layoutOf(parchment)
+				table.insert(
+					measurements,
+					string.format("%-34s %dx%d at (%d,%d)", `{where}: parchment`, box.w, box.h, box.x, box.y)
+				)
+			end
+		end
 		local gui = METHODS.FindFirstChild(playerGui, "StorylineDialogue")
 		local catcher = gui and METHODS.FindFirstChild(gui, "AdvanceCatcher")
 		local scroll = findPath(playerGui, "StorylineDialogue/Stage/Scroll")
@@ -2323,6 +2444,15 @@ do
 			fail(where, "the dialogue scroll did not show the first line")
 		elseif body.TextSize < 18 or speaker.TextSize < 18 then
 			fail(where, `dialogue text under 18px (body {body.TextSize}, speaker {speaker.TextSize})`)
+		elseif renderedText(body) < 16.95 or renderedText(speaker) < 14.95 then
+			fail(
+				where,
+				string.format(
+					"dialogue renders too small: body %.1fpx (minimum 17), speaker %.1fpx (minimum 15)",
+					renderedText(body),
+					renderedText(speaker)
+				)
+			)
 		elseif speaker.Text ~= "Zhao Kun" then
 			fail(where, `nameplate shows "{speaker.Text}", expected "Zhao Kun"`)
 		elseif not METHODS.FindFirstChild(scroll, "MurimChrome") then
@@ -2424,6 +2554,10 @@ if LAYOUT then
 	local expected = if PHONE then "phone" elseif VIEW_W < 1200 then "tablet" else "desktop"
 	if class ~= expected then
 		fail("viewport", `ViewportClass is {tostring(class)}, expected {expected} at {VIEW_W}x{VIEW_H}`)
+	end
+	print(`-- measurements at {VIEW_W}x{VIEW_H}`)
+	for _, line in measurements do
+		print("   " .. line)
 	end
 	print(
 		`layout {VIEW_W}x{VIEW_H} ({tostring(class)}): {layoutChecks} panel boxes inside the viewport, {touchChecks} touch targets, smallest {if touchChecks

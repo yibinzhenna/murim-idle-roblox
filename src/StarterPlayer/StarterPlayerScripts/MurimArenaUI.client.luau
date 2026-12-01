@@ -15,6 +15,7 @@ local Workspace = game:GetService("Workspace")
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local BattleConfig = require(ReplicatedStorage.BattleConfig)
@@ -1304,20 +1305,29 @@ nav.AnchorPoint = Vector2.new(0.5, 1)
 nav.Name = "BottomNav"
 nav.ZIndex = 45
 
--- Phone face of a bottom-bar button: a lacquer plaque with the seal glyph over its caption, the same shape as
--- the dock plaques, at least 44px in both directions.
+-- Phone face of a bottom-bar button: the dock's lacquer plaque (sheen, brass rim, carved inner line, dark
+-- bottom bevel) with the seal glyph over its caption, at least 44px in both directions.
 local PHONE_NAV_HEIGHT = 52
+local PLAQUE_REST, PLAQUE_LIT = UITheme.Colors.LacquerHover, UITheme.Colors.Cinnabar
 local function phonePlaque(button: TextButton, glyph: string, caption: string): Frame
-	local face = frame(button, UDim2.fromScale(1, 1), UDim2.new(), UITheme.Colors.LacquerLight, 47)
+	local face = frame(button, UDim2.fromScale(1, 1), UDim2.new(), PLAQUE_REST, 47)
 	face.Name = "PhoneFace"
 	face.Visible = false
-	round(face, 8)
-	stroke(face, C.Trim, 2)
+	MurimFrame.plaque(face, PLAQUE_REST)
+	local bevel = frame(
+		face,
+		UDim2.new(1, -2, 0, MurimFrame.BEVEL_HEIGHT),
+		UDim2.new(0, 1, 1, -MurimFrame.BEVEL_HEIGHT),
+		Color3.new(0, 0, 0),
+		47
+	)
+	bevel.Name = "BevelEdge"
+	bevel.BackgroundTransparency = 0.55
 	local seal = label(face, glyph, UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 1), TextSize.HanziMin, C.Cream, nil, 48)
 	UITheme.applyHanzi(seal, TextSize.HanziMin)
 	local name =
-		label(face, caption, UDim2.new(1, 0, 0, 18), UDim2.new(0, 0, 1, -21), TextSize.Caption, C.Cream, BOLD_FONT, 48)
-	outline(name)
+		label(face, caption, UDim2.new(1, 0, 0, 18), UDim2.new(0, 0, 1, -22), TextSize.Caption, C.Cream, BOLD_FONT, 48)
+	MurimFrame.inkStroke(name)
 	return face
 end
 
@@ -1398,7 +1408,7 @@ local function highlightNav(active: string)
 		tween(entry.scale, 0.15, { Scale = if on then 1.08 else 1 })
 		tween(entry.glow, 0.2, { BackgroundTransparency = if on then 0.55 else 1 })
 		tween(entry.glowStroke, 0.2, { Transparency = if on then 0 else 1 })
-		entry.phoneFace.BackgroundColor3 = if on then C.CrimsonDeep else UITheme.Colors.LacquerLight
+		entry.phoneFace.BackgroundColor3 = if on then PLAQUE_LIT else PLAQUE_REST
 		entry.plate.BackgroundColor3 = if on then C.Crimson else C.Parchment
 		entry.caption.TextColor3 = if on then C.Cream else C.Espresso
 	end
@@ -1614,7 +1624,7 @@ end
 
 moreNav.Activated:Connect(function()
 	MurimFrame.setDockOpen(not MurimFrame.isDockOpen())
-	moreFace.BackgroundColor3 = if MurimFrame.isDockOpen() then C.CrimsonDeep else UITheme.Colors.LacquerLight
+	moreFace.BackgroundColor3 = if MurimFrame.isDockOpen() then PLAQUE_LIT else PLAQUE_REST
 end)
 root.ChildAdded:Connect(function(child: Instance)
 	if child.Name == "AudioToggle" then
@@ -1779,8 +1789,9 @@ local function ensureStageRow(index: number): StageRow
 	)
 	status.TextXAlignment = Enum.TextXAlignment.Left
 	local button: TextButton = make("TextButton", {
-		Size = UDim2.fromOffset(112, 38),
-		Position = UDim2.new(1, -122, 0.5, -19),
+		Size = UDim2.fromOffset(112, if Viewport.isPhone() then Viewport.TOUCH_MIN else 38),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(1, -122, 0.5, 0),
 		BackgroundColor3 = C.Crimson,
 		Text = "Challenge",
 		TextColor3 = C.Cream,
@@ -2128,6 +2139,11 @@ local tabGroove = frame(storylineButton, UDim2.new(1, -8, 1, -8), UDim2.fromOffs
 round(tabGroove, 4)
 stroke(tabGroove, C.Espresso, 1, 0.3)
 MurimFrame.inkDivider(modal, UDim2.new(0, 28, 0, 79), UDim2.new(1, -56, 0, 3), 66)
+Viewport.adapt(
+	storylineButton,
+	{ Size = UDim2.fromOffset(300, 40), Position = UDim2.new(0.5, -150, 0, 36) },
+	{ Size = UDim2.fromOffset(300, Viewport.TOUCH_MIN), Position = UDim2.new(0.5, -150, 0, 32) }
+)
 storylineButton.Activated:Connect(function()
 	PanelRouter.toggle("Storyline")
 end)
@@ -2138,7 +2154,7 @@ PanelRouter.onChanged(function(panel: string)
 	highlightNav(if navButtons[panel] then panel else "Battle")
 	-- A plaque was chosen (or the panel closed): fold the phone fan-out away again.
 	MurimFrame.setDockOpen(false)
-	moreFace.BackgroundColor3 = UITheme.Colors.LacquerLight
+	moreFace.BackgroundColor3 = PLAQUE_REST
 end)
 highlightNav("Battle")
 
@@ -2146,7 +2162,7 @@ highlightNav("Battle")
 gui.Parent = playerGui
 
 -- On a phone the Story Stages scroll opens as a near-fullscreen sheet under the unscaled ScreenGui.
-Viewport.sheet({
+PhoneSheet.attach({
 	panel = modal,
 	designSize = Vector2.new(700, 540),
 	title = "Story Stages",

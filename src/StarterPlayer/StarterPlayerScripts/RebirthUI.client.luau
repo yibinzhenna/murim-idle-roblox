@@ -14,6 +14,7 @@ local Economy = require(ReplicatedStorage.Shared.Economy)
 local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 local RebirthRemotes = require(ReplicatedStorage.RebirthRemotes)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
@@ -299,7 +300,11 @@ local rebirthButton = Instance.new("TextButton")
 rebirthButton.Name = "RebirthConfirm"
 rebirthButton.AutoButtonColor = false
 rebirthButton.AnchorPoint = Vector2.new(0.5, 0)
-rebirthButton.Size = UDim2.fromOffset(220, 40)
+Viewport.adapt(
+	rebirthButton,
+	{ Size = UDim2.fromOffset(220, 40) },
+	{ Size = UDim2.fromOffset(220, Viewport.TOUCH_MIN) }
+)
 rebirthButton.Position = UDim2.new(0.5, 0, 0, 424)
 rebirthButton.FontFace = Faces.Button
 rebirthButton.TextSize = 18
@@ -460,7 +465,7 @@ watchViewport()
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
 
 screenGui.Parent = playerGui
-Viewport.sheet({
+PhoneSheet.attach({
 	panel = scroll,
 	designSize = SCROLL_SIZE,
 	scale = scrollScale,

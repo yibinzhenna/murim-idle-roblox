@@ -13,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 local CharacterArt = require(ReplicatedStorage.Shared.CharacterArt)
 local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
@@ -321,6 +322,15 @@ end
 local rippleButton = newButton("InkRipple", detail, UDim2.fromOffset(16, 474), UDim2.fromOffset(104, 32), "Ink Ripple")
 local mistButton = newButton("JadeMist", detail, UDim2.fromOffset(128, 474), UDim2.fromOffset(104, 32), "Jade Mist")
 local sealButton = newButton("SealReveal", detail, UDim2.fromOffset(240, 474), UDim2.fromOffset(104, 32), "Seal Reveal")
+-- Phone: touch-sized, still 8px apart, raised so they stay inside the detail card.
+for index, effectButton in { rippleButton, mistButton, sealButton } do
+	local x = 16 + (index - 1) * 112
+	Viewport.adapt(
+		effectButton,
+		{ Size = UDim2.fromOffset(104, 32), Position = UDim2.fromOffset(x, 474) },
+		{ Size = UDim2.fromOffset(104, Viewport.TOUCH_MIN), Position = UDim2.fromOffset(x, 466) }
+	)
+end
 
 -- Behaviour -------------------------------------------------------------------------------------
 
@@ -439,7 +449,7 @@ end
 
 -- On a phone the scroll narrows to the sheet (the gallery column gives up the width, the detail page keeps
 -- its 360px) instead of shrinking; text stays at its design size and the sheet scrolls vertically.
-Viewport.sheet({
+PhoneSheet.attach({
 	panel = panel,
 	designSize = PANEL_SIZE,
 	scale = panelScale,

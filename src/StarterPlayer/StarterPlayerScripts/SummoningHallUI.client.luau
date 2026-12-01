@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
@@ -643,6 +644,8 @@ local resultsSubtitle = label(results, "", {
 	TextXAlignment = Enum.TextXAlignment.Center,
 	ZIndex = 31,
 })
+local CARD_CELL = Vector2.new(156, 188)
+local CARD_GAP = Vector2.new(12, 14)
 local grid = frame(results, {
 	Name = "Grid",
 	Position = UDim2.fromOffset(30, 80),
@@ -650,9 +653,9 @@ local grid = frame(results, {
 	BackgroundTransparency = 1,
 	ZIndex = 31,
 })
-new("UIGridLayout", {
-	CellSize = UDim2.fromOffset(156, 188),
-	CellPadding = UDim2.fromOffset(12, 14),
+local gridLayout: UIGridLayout = new("UIGridLayout", {
+	CellSize = UDim2.fromOffset(CARD_CELL.X, CARD_CELL.Y),
+	CellPadding = UDim2.fromOffset(CARD_GAP.X, CARD_GAP.Y),
 	FillDirectionMaxCells = 5,
 	HorizontalAlignment = Enum.HorizontalAlignment.Center,
 	VerticalAlignment = Enum.VerticalAlignment.Center,
@@ -1109,16 +1112,55 @@ task.spawn(function()
 	end
 end)
 
--- The altar is drawn 920px wide; a phone shows it at full size in a sheet that pans, rather than shrunk.
-Viewport.sheet({
+-- Phone layout: the 920px hall becomes one 580px column inside the sheet, which only scrolls vertically.
+-- The altar (edicts, fate, the two summon plaques) sits on top with the decree scroll under it; an answered
+-- edict shows three cards to a row and the panel is exactly as tall as that page.
+local PHONE_WIDTH = 580
+local PHONE_COLUMN_HEIGHT = 500
+local PHONE_RESULT_COLUMNS = 3
+local PHONE_GAP = 12
+
+local function layoutPanel(): Vector2
+	local phone = Viewport.isPhone()
+	local size = PANEL_SIZE
+	column.Position = UDim2.fromOffset(if phone then 30 else RIGHT_X, 18)
+	column.Size = if phone then UDim2.new(1, -60, 0, PHONE_COLUMN_HEIGHT) else UDim2.new(1, -RIGHT_X - 30, 1, -36)
+	scroll.Position = if phone
+		then UDim2.fromOffset((PHONE_WIDTH - SCROLL_WIDTH) / 2, 18 + PHONE_COLUMN_HEIGHT + PHONE_GAP)
+		else UDim2.fromOffset(34, 22)
+	skipRow.Size = UDim2.fromOffset(220, if phone then Viewport.TOUCH_MIN else 30)
+	gridLayout.FillDirectionMaxCells = if phone then PHONE_RESULT_COLUMNS else 5
+	local gridHeight = 392
+	if phone then
+		local rows = math.max(1, math.ceil(lastResultCount / PHONE_RESULT_COLUMNS))
+		gridHeight = rows * (CARD_CELL.Y + CARD_GAP.Y) - CARD_GAP.Y
+		local height = 18 + PHONE_COLUMN_HEIGHT + PHONE_GAP + scroll.Size.Y.Offset + 22
+		if results.Visible then
+			-- Title and subtitle above the cards, the two 44px plaques under them.
+			height = 80 + gridHeight + 86
+		end
+		size = Vector2.new(PHONE_WIDTH, HEADER_HEIGHT + height)
+	end
+	grid.Size = UDim2.new(1, -60, 0, gridHeight)
+	panel.Size = UDim2.fromOffset(size.X, size.Y)
+	return size
+end
+
+local sheet = PhoneSheet.attach({
 	panel = panel,
 	designSize = PANEL_SIZE,
+	title = "Summoning Hall",
 	scale = panelScale,
 	hide = closeButton,
+	measure = function(): Vector2
+		return layoutPanel()
+	end,
 	onClose = function()
 		PanelRouter.close(PANEL_NAME)
 	end,
 })
+-- The results page and the hall are different heights on a phone.
+results:GetPropertyChangedSignal("Visible"):Connect(sheet.refresh)
 send(Actions.Sync)
 PanelRouter.register(PANEL_NAME, {
 	roots = { backdrop, panel },

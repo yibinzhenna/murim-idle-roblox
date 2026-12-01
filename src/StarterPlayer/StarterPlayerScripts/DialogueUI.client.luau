@@ -11,6 +11,7 @@ local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
 local StoryPrologue = require(ReplicatedStorage.Shared.StoryPrologue)
 local Summons = require(ReplicatedStorage.Shared.Summons)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 script.Parent:WaitForChild("SummonUI") -- sibling modules may be cloned after this script starts
 local SummonUI = require(script.Parent.SummonUI)
 script.Parent:WaitForChild("PrologueCinematic")
@@ -430,7 +431,14 @@ local function buildGui(): Refs
 	actionButton.Name = "TutorialSummonButton"
 	actionButton.AnchorPoint = Vector2.new(1, 1)
 	actionButton.Position = UDim2.fromScale(1, 1)
-	actionButton.Size = UDim2.fromOffset(320, 38)
+	-- This overlay is not scaled, so its 18px body and 28px speaker are already full size on a phone; only
+	-- the touch target and the hint's wording change there.
+	Viewport.adapt(
+		actionButton,
+		{ Size = UDim2.fromOffset(320, 38) },
+		{ Size = UDim2.fromOffset(320, Viewport.TOUCH_MIN) }
+	)
+	Viewport.adapt(continueHint, { Text = "click to continue" }, { Text = "tap to continue" })
 	actionButton.BackgroundColor3 = Colors.GoldMuted
 	actionButton.Text = StoryPrologue.TUTORIAL_ACTION_TEXT
 	actionButton.TextColor3 = Colors.Lacquer

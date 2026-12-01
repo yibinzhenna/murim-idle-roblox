@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
@@ -333,8 +334,9 @@ for _, episode in StorylineConfig.Episodes do
 			FontFace = SANS_BOLD,
 		})
 		local button: TextButton = new("TextButton", {
-			Size = UDim2.fromOffset(108, 36),
-			Position = UDim2.new(1, -120, 0.5, -18),
+			Size = UDim2.fromOffset(108, if Viewport.isPhone() then Viewport.TOUCH_MIN else 36),
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(1, -120, 0.5, 0),
 			FontFace = SANS_BOLD,
 			TextSize = 16,
 		}, row)
@@ -532,7 +534,7 @@ Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
 
 render()
 gui.Parent = playerGui
-Viewport.sheet({
+PhoneSheet.attach({
 	panel = panel,
 	designSize = PANEL_SIZE,
 	scale = panelScale,

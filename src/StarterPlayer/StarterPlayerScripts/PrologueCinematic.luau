@@ -21,6 +21,7 @@ local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
 local PrologueTimeline = require(ReplicatedStorage.Shared.PrologueTimeline)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 script.Parent:WaitForChild("CombatVFX") -- sibling modules may be cloned after this module is required
 local CombatVFX = require(script.Parent.CombatVFX)
 script.Parent:WaitForChild("SkipPlaque")
@@ -54,6 +55,9 @@ local TITLE_LATIN_SIZE = TextSize.ModalTitle
 local SUBTITLE_SIZE = 24
 local SHOUT_SIZE = 46
 local SPEAKER_SIZE = TextSize.PlayerName
+-- The overlay is scaled down to fit a phone (about 0.7), so the subtitle and speaker are drawn larger there:
+-- neither may land under this many pixels on screen.
+local MIN_RENDERED = TextSize.Caption
 
 local BLACK = Color3.new(0, 0, 0)
 local WHITE = Color3.new(1, 1, 1)
@@ -577,13 +581,23 @@ local function buildOverlay(scene: Scene, overlay: Frame)
 	scene.lineScale = make("UIScale", { Scale = 1 }, scene.line)
 end
 
+-- Design size of overlay text that must stay readable once the overlay's UIScale has shrunk it.
+local function readable(scene: Scene, design: number): number
+	return math.max(design, math.ceil(MIN_RENDERED / scene.overlayScale.Scale))
+end
+
+-- The stage covers the whole screen; the text overlay is contained in the safe area.
 local function fit(scene: Scene)
-	local camera = Workspace.CurrentCamera
-	local viewport = if camera then camera.ViewportSize else STAGE
+	local viewport = Viewport.size()
+	local safe = Viewport.safeSize()
 	local cover = math.max(viewport.X / STAGE.X, viewport.Y / STAGE.Y) * STAGE_OVERSCAN
-	local contain = math.min(viewport.X / OVERLAY.X, viewport.Y / OVERLAY.Y)
+	local contain = math.min(safe.X / OVERLAY.X, safe.Y / OVERLAY.Y)
 	scene.stageScale.Scale = math.max(cover, 0.1)
 	scene.overlayScale.Scale = math.clamp(contain, 0.3, 2)
+	scene.speaker.TextSize = readable(scene, SPEAKER_SIZE)
+	if scene.line.TextSize < SHOUT_SIZE then
+		scene.line.TextSize = readable(scene, SUBTITLE_SIZE)
+	end
 end
 
 local function build(playerGui: Instance): Scene
@@ -767,7 +781,7 @@ local function showSubtitle(run: Run, cue: PrologueTimeline.Cue)
 	scene.speaker.Text = cue.speaker or ""
 	scene.line.Text = cue.text or ""
 	scene.line.FontFace = if shout then Faces.Title else Faces.Serif
-	scene.line.TextSize = if shout then SHOUT_SIZE else SUBTITLE_SIZE
+	scene.line.TextSize = if shout then SHOUT_SIZE else readable(scene, SUBTITLE_SIZE)
 	scene.line.TextColor3 = if shout then SHOUT_COLOR else UITheme.textOn("dark")
 	scene.lineScale.Scale = if shout and not run.still then 1.35 else 1
 	if shout and not run.still then

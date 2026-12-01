@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
@@ -232,6 +233,11 @@ local function button(
 	rim(b, C.BrassDark, MurimFrame.STROKE)
 	b.Activated:Connect(onClick)
 	return b
+end
+
+-- Height of a button in this panel: its desktop height, or the 44px touch minimum on a phone.
+local function touch(height: number): number
+	return if Viewport.isPhone() then math.max(height, Viewport.TOUCH_MIN) else height
 end
 
 -- Carved rosewood plaque tab; the active one is crimson lacquer with a bright gold edge and cream text.
@@ -1164,6 +1170,7 @@ new("UIListLayout", {
 }, factionPills)
 
 local CARD_SIZE = Vector2.new(148, 214)
+local CARD_GAP = Vector2.new(6, 8)
 local PORTRAIT_HEIGHT = 104
 local grid = new("ScrollingFrame", {
 	Name = "Roster",
@@ -1177,12 +1184,35 @@ local grid = new("ScrollingFrame", {
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	ScrollingDirection = Enum.ScrollingDirection.Y,
 }, rightPanel)
-local rosterLayout: UIGridLayout = new("UIGridLayout", {
+new("UIGridLayout", {
 	CellSize = UDim2.fromOffset(CARD_SIZE.X, CARD_SIZE.Y),
-	CellPadding = UDim2.fromOffset(6, 8),
+	CellPadding = UDim2.fromOffset(CARD_GAP.X, CARD_GAP.Y),
 	SortOrder = Enum.SortOrder.LayoutOrder,
 }, grid)
 new("UIPadding", { PaddingLeft = UDim.new(0, 2), PaddingTop = UDim.new(0, 2) }, grid)
+-- Phone: the sheet is the only thing that scrolls, so the roster is a plain two-column frame that is as tall
+-- as its cards and the panel grows with it.
+local PHONE_ROSTER_COLUMNS = 2
+local PHONE_ROSTER_TOP = 112
+local rosterFlow = frame(rightPanel, {
+	Name = "RosterFlow",
+	Position = UDim2.fromOffset(8, PHONE_ROSTER_TOP),
+	Size = UDim2.new(1, -16, 0, 0),
+	BackgroundTransparency = 1,
+	Visible = false,
+})
+new("UIGridLayout", {
+	CellSize = UDim2.fromOffset(CARD_SIZE.X, CARD_SIZE.Y),
+	CellPadding = UDim2.fromOffset(CARD_GAP.X, CARD_GAP.Y),
+	FillDirectionMaxCells = PHONE_ROSTER_COLUMNS,
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, rosterFlow)
+local rosterCount = 0
+local function rosterFlowHeight(): number
+	local rows = math.ceil(rosterCount / PHONE_ROSTER_COLUMNS)
+	return math.max(CARD_SIZE.Y, rows * (CARD_SIZE.Y + CARD_GAP.Y) - CARD_GAP.Y)
+end
 
 local FACTION_FILTERS = {
 	{ id = "All", text = "All", width = 52 },
@@ -1219,7 +1249,7 @@ local function renderTeamTabs()
 	clear(teamTabs)
 	for index = 1, HeroRoster.TEAM_COUNT do
 		local active = snapshot ~= nil and snapshot.activeTeam == index
-		local tab = plaqueTab(teamTabs, `Team {index}`, active, UDim2.fromOffset(113, 34), function()
+		local tab = plaqueTab(teamTabs, `Team {index}`, active, UDim2.fromOffset(113, touch(34)), function()
 			send(Actions.SetActiveTeam, index)
 		end)
 		tab.LayoutOrder = index
@@ -1583,8 +1613,8 @@ local function buildHeroCard(parent: Instance, hero: Hero, order: number)
 			card,
 			if inTeam then "-" else "+",
 			if inTeam then C.Cinnabar else C.JadeButton,
-			UDim2.fromOffset(28, 28),
-			UDim2.fromOffset(CARD_SIZE.X - 35, PORTRAIT_HEIGHT - 27),
+			UDim2.fromOffset(touch(28), touch(28)),
+			UDim2.fromOffset(CARD_SIZE.X - 7 - touch(28), PORTRAIT_HEIGHT + 1 - touch(28)),
 			function()
 				if inTeam then
 					local slot = table.find(getActiveTeam(), hero.id)
@@ -1637,11 +1667,16 @@ end
 
 local function renderGrid()
 	clear(grid)
+	clear(rosterFlow)
 	local list = sortedHeroes(function(hero)
 		return (factionFilter == "All" or hero.faction == factionFilter) and matchesSearch(hero, searchText)
 	end)
+	local phone = Viewport.isPhone()
+	rosterCount = #list
+	grid.Visible = not phone
+	rosterFlow.Visible = phone
 	for order, hero in list do
-		buildHeroCard(grid, hero, order)
+		buildHeroCard(if phone then rosterFlow else grid, hero, order)
 	end
 end
 
@@ -1656,7 +1691,7 @@ local function renderFactionPills()
 			factionPills,
 			"",
 			if active then color else color:Lerp(C.Lacquer, 0.45),
-			UDim2.fromOffset(filter.width, 36),
+			UDim2.fromOffset(filter.width, touch(36)),
 			UDim2.new(),
 			function()
 				factionFilter = filter.id
@@ -2120,16 +2155,23 @@ local function renderGearTab(content: Frame, hero: Hero, state: HeroLineupRemote
 			TextWrapped = false,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		})
-		button(content, "Armory", C.Rosewood, UDim2.fromOffset(62, 38), UDim2.fromOffset(204, y + 5), function()
-			GearPanel.open(hero.id, slot.id)
-		end).TextSize =
+		button(
+			content,
+			"Armory",
+			C.Rosewood,
+			UDim2.fromOffset(62, touch(38)),
+			UDim2.fromOffset(204, y + 24 - touch(38) / 2),
+			function()
+				GearPanel.open(hero.id, slot.id)
+			end
+		).TextSize =
 			TS.Caption
 		button(
 			content,
 			if cost then `Upgrade {formatNumber(cost)}` else "MAX",
 			if cost then C.JadeButton else C.LacquerSoft,
-			UDim2.fromOffset(130, 38),
-			UDim2.fromOffset(272, y + 5),
+			UDim2.fromOffset(130, touch(38)),
+			UDim2.fromOffset(272, y + 24 - touch(38) / 2),
 			function()
 				send(Actions.Gear, hero.id, slot.id)
 			end
@@ -2413,8 +2455,8 @@ local function renderDetail()
 			info,
 			if inTeam then "Remove from team" else "Deploy",
 			if inTeam then C.Crimson else C.JadeButton,
-			UDim2.fromOffset(150, 32),
-			UDim2.fromOffset(480, 66),
+			UDim2.fromOffset(150, touch(32)),
+			UDim2.fromOffset(480, 82 - touch(32) / 2),
 			function()
 				if inTeam then
 					local slot = table.find(getActiveTeam(), hero.id)
@@ -2435,11 +2477,11 @@ local function renderDetail()
 
 	local tabs = frame(info, {
 		Position = UDim2.fromOffset(0, 336),
-		Size = UDim2.fromOffset(420, 30),
+		Size = UDim2.fromOffset(420, touch(30)),
 		BackgroundTransparency = 1,
 	})
 	local content = frame(info, {
-		Position = UDim2.fromOffset(0, 372),
+		Position = UDim2.fromOffset(0, 342 + touch(30)),
 		Size = UDim2.fromOffset(420, 172),
 		BackgroundColor3 = C.Tan,
 	})
@@ -2448,7 +2490,7 @@ local function renderDetail()
 	if state then
 		for index, tabName in DETAIL_TABS do
 			local active = detailTab == tabName
-			local tab = plaqueTab(tabs, tabName, active, UDim2.fromOffset(99, 30), function()
+			local tab = plaqueTab(tabs, tabName, active, UDim2.fromOffset(99, touch(30)), function()
 				detailTab = tabName
 				render()
 			end)
@@ -2478,6 +2520,10 @@ local function renderDetail()
 end
 
 -- View 3: Archive --------------------------------------------------------------------------------
+
+local ARCHIVE_COLUMNS = 5
+local ARCHIVE_CELL = Vector2.new(108, 184)
+local ARCHIVE_GAP = Vector2.new(7, 10)
 
 local archiveFrame = frame(archiveView, {
 	Position = UDim2.fromOffset(14, 12),
@@ -2587,8 +2633,8 @@ local archiveGrid = frame(archiveInner, {
 	BackgroundTransparency = 1,
 })
 new("UIGridLayout", {
-	CellSize = UDim2.fromOffset(108, 184),
-	CellPadding = UDim2.fromOffset(7, 10),
+	CellSize = UDim2.fromOffset(ARCHIVE_CELL.X, ARCHIVE_CELL.Y),
+	CellPadding = UDim2.fromOffset(ARCHIVE_GAP.X, ARCHIVE_GAP.Y),
 	SortOrder = Enum.SortOrder.LayoutOrder,
 }, archiveGrid)
 
@@ -2683,8 +2729,11 @@ local function renderArchive()
 				end
 			end
 		end
+		-- Phone: two rows of chips with the next-chest line under them.
+		local narrow = Viewport.isPhone()
+		local perRow = if narrow then 3 else #HeroRoster.FactionOrder
 		local chip = frame(archiveFooter, {
-			Position = UDim2.fromOffset((index - 1) * 160, 10),
+			Position = UDim2.fromOffset(((index - 1) % perRow) * 160, 10 + ((index - 1) // perRow) * 48),
 			Size = UDim2.fromOffset(150, 40),
 			BackgroundColor3 = C.Lacquer,
 		})
@@ -2702,9 +2751,10 @@ local function renderArchive()
 	local reward = if nextMilestone
 		then `Next chest at {nextMilestone.owned} heroes: {formatNumber(nextMilestone.gold)} Coins, {nextMilestone.gems} Jade Gems, {nextMilestone.shards} shards`
 		else "Every Archive chest claimed."
+	local narrow = Viewport.isPhone()
 	label(archiveFooter, reward, {
-		Position = UDim2.fromOffset(650, 4),
-		Size = UDim2.new(1, -650, 1, -8),
+		Position = if narrow then UDim2.fromOffset(0, 108) else UDim2.fromOffset(650, 4),
+		Size = if narrow then UDim2.new(1, 0, 0, 36) else UDim2.new(1, -650, 1, -8),
 		TextSize = TS.Caption,
 	}, "dark")
 end
@@ -2720,55 +2770,110 @@ end)
 
 local TITLES = { lineup = "GENERALS / HEROES", detail = "HERO DETAIL", archive = "ARCHIVE" }
 
--- Phone layout: the panel becomes a tall 648px column inside the sheet. The lineup board sits on top with
--- the roster (two columns of cards, in its own ScrollingFrame) below it; the detail view stacks the hero
--- stage over the info page. The archive keeps its 1000px desktop page and pans.
+-- Phone layout: the panel becomes a 648px column inside the sheet, which is the only thing that scrolls.
+-- Lineup: the formation board on top, the whole roster (two columns of cards, as tall as it needs) below it.
+-- Detail: the hero stage over the info page. Archive: one narrow page, five portraits to a row.
+-- Every static button is given its phone size here; the rebuilt ones use touch() where they are made.
 local PHONE_WIDTH = 648
 local SECTION_HEIGHT = 544
 local SECTION_GAP = 12
+local PHONE_TAB_LIFT = Viewport.TOUCH_MIN - 34
 
-local function panelSize(): Vector2
-	if Viewport.isPhone() and view ~= "archive" then
-		-- The extra two gaps leave room for the taller Unlock / Recruit box at the foot of the detail view.
-		return Vector2.new(PHONE_WIDTH, HEADER_HEIGHT + SECTION_GAP * 5 + SECTION_HEIGHT * 2)
-	end
-	return PANEL_SIZE
+local function archiveGridHeight(): number
+	local rows = math.ceil(#HeroRoster.Heroes / ARCHIVE_COLUMNS)
+	return rows * (ARCHIVE_CELL.Y + ARCHIVE_GAP.Y) - ARCHIVE_GAP.Y
 end
 
 local function layoutPanel(): Vector2
-	local size = panelSize()
-	local stacked = size.X < PANEL_SIZE.X
+	local stacked = Viewport.isPhone()
+	local size = PANEL_SIZE
 	local second = SECTION_GAP * 2 + SECTION_HEIGHT
-	panel.Size = UDim2.fromOffset(size.X, size.Y)
+
+	-- Header and bonds popup.
 	walletLabel.Visible = not stacked
+	backButton.Size = UDim2.fromOffset(96, if stacked then Viewport.TOUCH_MIN else 34)
+	backButton.Position = UDim2.fromOffset(12, if stacked then 4 else 9)
+	bondsClose.Size = if stacked
+		then UDim2.fromOffset(Viewport.TOUCH_MIN, Viewport.TOUCH_MIN)
+		else UDim2.fromOffset(32, 32)
+	bondsClose.Position = if stacked then UDim2.new(1, -Viewport.TOUCH_MIN - 2, 0, 1) else UDim2.new(1, -40, 0, 7)
+
+	-- Lineup: taller team tabs above the board, a touch-height tool row and sect row above the roster.
+	local lift = if stacked then PHONE_TAB_LIFT else 0
+	local rowHeight = if stacked then Viewport.TOUCH_MIN else 34
+	local rowTop = if stacked then 8 else 10
+	teamTabs.Size = UDim2.new(1, 0, 0, 34 + lift)
+	teamTabs.Position = UDim2.fromOffset(0, -lift)
 	leftPanel.Position = if stacked
-		then UDim2.fromOffset((size.X - 476) / 2, SECTION_GAP)
+		then UDim2.fromOffset((PHONE_WIDTH - 476) / 2, SECTION_GAP + lift)
 		else UDim2.fromOffset(14, SECTION_GAP)
+	local rosterTop = second + lift
+	local rosterHeight = PHONE_ROSTER_TOP + rosterFlowHeight() + 10
 	rightPanel.Position = if stacked
-		then UDim2.fromOffset((size.X - 484) / 2, second)
+		then UDim2.fromOffset((PHONE_WIDTH - 484) / 2, rosterTop)
 		else UDim2.fromOffset(502, SECTION_GAP)
-	rosterLayout.FillDirectionMaxCells = if stacked then 2 else 0
-	rosterLayout.HorizontalAlignment = if stacked
-		then Enum.HorizontalAlignment.Center
-		else Enum.HorizontalAlignment.Left
+	rightPanel.Size = UDim2.fromOffset(484, if stacked then rosterHeight else SECTION_HEIGHT)
+	rosterFlow.Size = UDim2.new(1, -16, 0, rosterFlowHeight())
+	searchStrip.Size = UDim2.fromOffset(144, rowHeight)
+	searchStrip.Position = UDim2.fromOffset(10, rowTop)
+	ownedPill.Size = UDim2.fromOffset(98, rowHeight)
+	ownedPill.Position = UDim2.fromOffset(160, rowTop)
+	archiveButton.Size = UDim2.fromOffset(88, rowHeight)
+	archiveButton.Position = UDim2.fromOffset(264, rowTop)
+	recruitButton.Size = UDim2.fromOffset(116, rowHeight)
+	recruitButton.Position = UDim2.fromOffset(358, rowTop)
+	factionPills.Size = UDim2.new(1, -20, 0, if stacked then Viewport.TOUCH_MIN else 36)
+	factionPills.Position = UDim2.fromOffset(10, if stacked then 60 else 52)
+
+	-- Detail.
 	local stage = detailView:FindFirstChild("Stage")
 	if stage and stage:IsA("GuiObject") then
 		stage.Position = if stacked
-			then UDim2.fromOffset((size.X - 330) / 2, SECTION_GAP)
+			then UDim2.fromOffset((PHONE_WIDTH - 330) / 2, SECTION_GAP)
 			else UDim2.fromOffset(14, SECTION_GAP)
 	end
 	local info = detailView:FindFirstChild("Info")
 	if info and info:IsA("GuiObject") then
 		info.Position = if stacked
-			then UDim2.fromOffset((size.X - 630) / 2, second)
+			then UDim2.fromOffset((PHONE_WIDTH - 630) / 2, second)
 			else UDim2.fromOffset(356, SECTION_GAP)
 	end
+
+	-- Archive: on a phone the progress track and chest drop to a second row and the footer stacks.
+	local archiveWidth = if stacked then PHONE_WIDTH - 28 else 972
+	local gridTop = if stacked then 116 else 60
+	local gridHeight = if stacked then archiveGridHeight() else 380
+	local footerHeight = if stacked then 148 else 72
+	local archiveHeight = if stacked then gridTop + gridHeight + footerHeight + 36 else 544
+	archiveFrame.Size = UDim2.fromOffset(archiveWidth, archiveHeight)
+	archiveTrack.Position = if stacked then UDim2.fromOffset(14, 77) else UDim2.fromOffset(486, 20)
+	archiveTrack.Size = UDim2.fromOffset(if stacked then 380 else 270, 14)
+	chestButton.Position = if stacked then UDim2.fromOffset(410, 62) else UDim2.fromOffset(772, 6)
+	archiveGrid.Position = UDim2.fromOffset(14, gridTop)
+	archiveGrid.Size = UDim2.new(1, -28, 0, gridHeight)
+	archiveFooter.Position = UDim2.new(0, 14, 1, -footerHeight - 10)
+	archiveFooter.Size = UDim2.new(1, -28, 0, footerHeight)
+
+	if stacked then
+		local height: number
+		if view == "archive" then
+			height = SECTION_GAP * 2 + archiveHeight
+		elseif view == "detail" then
+			-- The extra gaps leave room for the taller tabs and Unlock / Recruit box at the foot of the info page.
+			height = SECTION_GAP * 6 + SECTION_HEIGHT * 2
+		else
+			height = rosterTop + rosterHeight + SECTION_GAP
+		end
+		size = Vector2.new(PHONE_WIDTH, HEADER_HEIGHT + height)
+	end
+	panel.Size = UDim2.fromOffset(size.X, size.Y)
 	return size
 end
 
-local sheet = Viewport.sheet({
+local sheet = PhoneSheet.attach({
 	panel = panel,
 	designSize = PANEL_SIZE,
+	title = "Heroes",
 	scale = panelScale,
 	hide = closeButton,
 	measure = function(): Vector2

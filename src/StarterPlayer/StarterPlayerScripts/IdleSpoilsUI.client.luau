@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
@@ -281,6 +282,11 @@ noticeText.TextWrapped = true
 
 local collectButton =
 	lacquerButton(body, "Collect", UDim2.fromOffset(170, 40), UDim2.new(0.5, -85, 1, -58), 24) :: TextButton
+Viewport.adapt(
+	collectButton,
+	{ Size = UDim2.fromOffset(170, 40), Position = UDim2.new(0.5, -85, 1, -58) },
+	{ Size = UDim2.fromOffset(170, Viewport.TOUCH_MIN), Position = UDim2.new(0.5, -85, 1, -60) }
+)
 
 -- State & rendering --------------------------------------------------------------------------------------
 
@@ -406,7 +412,7 @@ local function showChest()
 end
 PanelRouter.onChanged(showChest)
 Viewport.onChanged(showChest)
-Viewport.sheet({
+PhoneSheet.attach({
 	panel = panel,
 	designSize = Vector2.new(480, 400),
 	title = "Idle Spoils",
