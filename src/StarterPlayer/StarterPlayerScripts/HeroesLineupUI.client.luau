@@ -2325,15 +2325,22 @@ local function renderAscendPanel(parent: Instance, hero: Hero, state: HeroLineup
 		end).TextSize =
 			17
 	else
-		button(ascend, "UNLOCK", C.JadeButton, UDim2.new(1, -28, 0, 30), UDim2.fromOffset(14, 128), function()
+		-- Phone: both buttons touch-sized and 8px apart (the box grows to hold them), so a tap on Unlock
+		-- can never land on Recruit.
+		local phone = Viewport.isPhone()
+		if phone then
+			ascend.Size = UDim2.fromOffset(198, 232)
+		end
+		local unlockSize = if phone then UDim2.new(1, -28, 0, Viewport.TOUCH_MIN) else UDim2.new(1, -28, 0, 30)
+		button(ascend, "UNLOCK", C.JadeButton, unlockSize, UDim2.fromOffset(14, if phone then 126 else 128), function()
 			send(Actions.Unlock, hero.id)
 		end)
 		button(
 			ascend,
 			`Recruit · {HeroRoster.RECRUIT_GOLD_COST} Coins`,
 			C.Rosewood,
-			UDim2.new(1, -28, 0, 26),
-			UDim2.fromOffset(14, 164),
+			if phone then UDim2.new(1, -28, 0, Viewport.TOUCH_MIN) else UDim2.new(1, -28, 0, 26),
+			UDim2.fromOffset(14, if phone then 178 else 164),
 			function()
 				send(Actions.Recruit, "gold")
 			end
@@ -2719,7 +2726,8 @@ local SECTION_GAP = 12
 
 local function panelSize(): Vector2
 	if Viewport.isPhone() and view ~= "archive" then
-		return Vector2.new(PHONE_WIDTH, HEADER_HEIGHT + SECTION_GAP * 3 + SECTION_HEIGHT * 2)
+		-- The extra two gaps leave room for the taller Unlock / Recruit box at the foot of the detail view.
+		return Vector2.new(PHONE_WIDTH, HEADER_HEIGHT + SECTION_GAP * 5 + SECTION_HEIGHT * 2)
 	end
 	return PANEL_SIZE
 end

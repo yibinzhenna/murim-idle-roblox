@@ -335,6 +335,15 @@ local function render()
 		end)
 		take.Position = UDim2.new(1, -8, 0.72, 0)
 		take.TextTransparency = if held > 0 then 0 else 0.5
+		if Viewport.isPhone() then
+			-- Touch-sized and 8px apart, so Refine and Take cannot be confused.
+			local touch = Viewport.TOUCH_MIN
+			frame.Size = UDim2.new(frame.Size.X.Scale, frame.Size.X.Offset, 0, (touch + Viewport.GAP_MIN) * 2)
+			refine.Size = UDim2.fromOffset(72, touch)
+			refine.Position = UDim2.new(1, -8, 0.25, 0)
+			take.Size = UDim2.fromOffset(72, touch)
+			take.Position = UDim2.new(1, -8, 0.75, 0)
+		end
 	end
 end
 

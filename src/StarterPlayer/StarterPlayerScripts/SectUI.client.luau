@@ -240,6 +240,11 @@ local function placeButtons(row: Frame, buttons: { TextButton })
 		local y = if count == 1 then 0.5 else (index - 0.5) / count
 		b.Position = UDim2.new(1, -8, y, 0)
 		b.Size = if count == 1 then UDim2.fromOffset(84, 26) else UDim2.fromOffset(84, 21)
+		if Viewport.isPhone() then
+			-- Touch-sized and 8px apart: Train must never be mistaken for Release.
+			b.Size = UDim2.fromOffset(84, Viewport.TOUCH_MIN)
+			row.Size = UDim2.new(1, -6, 0, math.max(54, count * (Viewport.TOUCH_MIN + Viewport.GAP_MIN)))
+		end
 		b.Parent = row
 	end
 end
