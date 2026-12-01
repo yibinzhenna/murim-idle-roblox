@@ -51,7 +51,17 @@ local STAGE_OVERSCAN = 1.05 -- room for the shake without showing an edge
 -- TextSize tops out at 100, so the title is drawn at 100px and enlarged by its UIScale.
 local TITLE_SIZE = 100
 local TITLE_REST_SCALE = 1.35
-local TITLE_LATIN_SIZE = TextSize.ModalTitle
+local TITLE_LATIN_SIZE = 60
+local TITLE_TAGLINE_SIZE = 28
+-- Title card rows on the overlay, top to bottom: hanzi, Latin title, rule, tagline. Each row clears the next,
+-- and the tagline ends above the subtitle box.
+local TITLE_HANZI_Y = 140
+local TITLE_LATIN_Y = 276
+local TITLE_RULE_Y = 314
+local TITLE_TAGLINE_Y = 318 -- top edge
+local TITLE_SWASH = Vector2.new(760, 150)
+local SUBTITLE_HEIGHT = 120
+local SUBTITLE_FOOT = 62
 local SUBTITLE_SIZE = 24
 local SHOUT_SIZE = 46
 local SPEAKER_SIZE = TextSize.PlayerName
@@ -74,8 +84,8 @@ local CRIMSON_DEEP = Color3.fromRGB(60, 6, 12)
 local JADE_LIGHT = Color3.fromRGB(170, 232, 200)
 local EMBER = Color3.fromRGB(255, 170, 70)
 local TITLE_GOLD_TOP = Color3.fromRGB(255, 236, 170)
-local TITLE_GOLD_BOTTOM = Color3.fromRGB(196, 140, 48)
-local TITLE_SHADOW = Color3.fromRGB(20, 8, 6)
+local TITLE_GOLD = Color3.fromRGB(217, 169, 78) -- #D9A94E
+local TITLE_GOLD_BOTTOM = Color3.fromRGB(184, 128, 44)
 local SHOUT_COLOR = Color3.fromRGB(255, 222, 160)
 
 -- Decaying shake offsets as fractions of the strength (x, y).
@@ -112,8 +122,8 @@ type Scene = {
 	titleHolder: Frame,
 	titleScale: UIScale,
 	titleHanzi: TextLabel,
-	titleShadow: TextLabel,
 	titleLatin: TextLabel,
+	titleTagline: TextLabel,
 	titleRule: Frame,
 	subtitle: Frame,
 	speaker: TextLabel,
@@ -431,33 +441,12 @@ local function buildRebirth(scene: CanvasGroup): (Frame, Frame)
 	return beam, orb
 end
 
-local function buildTitleBackdrop(scene: CanvasGroup): (Frame, Frame)
+local function buildTitleBackdrop(scene: CanvasGroup): Frame
 	local backdrop = block(scene, 0, 0, STAGE.X, STAGE.Y, WHITE)
 	vertical(backdrop, Color3.fromRGB(30, 12, 10), Color3.fromRGB(5, 2, 2))
 	disc(scene, 640, 330, 900, Colors.Cinnabar, 0.9)
 	peak(scene, 200, 860, 620, SILHOUETTE, 0.2)
 	peak(scene, 1090, 880, 700, SILHOUETTE, 0.2)
-
-	-- The brush stroke the title lands on: wipes in from the left on the slam.
-	local swash: Frame = make("Frame", {
-		Name = "BrushStroke",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = px(170, 318),
-		Size = px(0, 188),
-		Rotation = -3,
-		BackgroundColor3 = Color3.fromRGB(104, 22, 18),
-		BorderSizePixel = 0,
-		ZIndex = 2,
-	}, scene)
-	make("UICorner", { CornerRadius = UDim.new(0, 60) }, swash)
-	make("UIGradient", {
-		Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.5),
-			NumberSequenceKeypoint.new(0.12, 0.08),
-			NumberSequenceKeypoint.new(0.7, 0.18),
-			NumberSequenceKeypoint.new(1, 0.92),
-		}),
-	}, swash)
 
 	local embers: Frame = make("Frame", {
 		Name = "Embers",
@@ -466,7 +455,7 @@ local function buildTitleBackdrop(scene: CanvasGroup): (Frame, Frame)
 		BorderSizePixel = 0,
 		ZIndex = 4,
 	}, scene)
-	return swash, embers
+	return embers
 end
 
 local function label(parent: Instance, name: string, props: { [string]: any }): TextLabel
@@ -484,56 +473,107 @@ local function label(parent: Instance, name: string, props: { [string]: any }): 
 	return text
 end
 
-local function buildOverlay(scene: Scene, overlay: Frame)
-	local holder: Frame = make("Frame", {
-		Name = "Title",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = px(OVERLAY.X / 2, 232),
-		Size = px(620, 150),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-	}, overlay)
-	scene.titleHolder = holder
-	scene.titleScale = make("UIScale", { Scale = TITLE_REST_SCALE }, holder)
+-- Shows or hides a label together with its outline. A UIStroke keeps drawing after TextTransparency reaches 1,
+-- which leaves a dark ghost of the words on screen, so the two always move as one.
+local function fadeText(text: TextLabel, seconds: number, shown: boolean)
+	local alpha = if shown then 0 else 1
+	local stroke = text:FindFirstChildOfClass("UIStroke")
+	if seconds <= 0 then
+		text.TextTransparency = alpha
+		if stroke then
+			stroke.Transparency = alpha
+		end
+		return
+	end
+	tween(text, seconds, { TextTransparency = alpha })
+	if stroke then
+		tween(stroke, seconds, { Transparency = alpha })
+	end
+end
 
-	-- Giant calligraphy: gold face over a dark drop shadow and a heavy ink outline.
-	scene.titleShadow = label(holder, "Shadow", {
-		Position = px(6, 8),
-		Size = UDim2.fromScale(1, 1),
-		Text = PrologueTimeline.TITLE_HANZI,
-		ZIndex = 1,
-	})
-	UITheme.applyHanzi(scene.titleShadow, TITLE_SIZE)
-	scene.titleShadow.TextColor3 = TITLE_SHADOW
-
-	scene.titleHanzi = label(holder, "Hanzi", {
-		Size = UDim2.fromScale(1, 1),
-		Text = PrologueTimeline.TITLE_HANZI,
-		ZIndex = 2,
-	})
-	UITheme.applyHanzi(scene.titleHanzi, TITLE_SIZE)
-	scene.titleHanzi.TextColor3 = WHITE
-	make(
-		"UIGradient",
-		{ Rotation = 90, Color = ColorSequence.new(TITLE_GOLD_TOP, TITLE_GOLD_BOTTOM) },
-		scene.titleHanzi
-	)
+-- Gold calligraphy face: white text under a pale-to-deep gold gradient, inside a heavy ink outline.
+local function gild(text: TextLabel, outline: number)
+	text.TextColor3 = WHITE
+	make("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, TITLE_GOLD_TOP),
+			ColorSequenceKeypoint.new(0.55, TITLE_GOLD),
+			ColorSequenceKeypoint.new(1, TITLE_GOLD_BOTTOM),
+		}),
+	}, text)
 	make("UIStroke", {
 		Name = "DarkStroke",
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
 		Color = MurimFrame.INK_STROKE,
-		Thickness = 5,
-		Transparency = 1,
+		Thickness = outline,
 		LineJoinMode = Enum.LineJoinMode.Round,
-	}, scene.titleHanzi)
+	}, text)
+end
+
+local function buildOverlay(scene: Scene, overlay: Frame)
+	local middle = OVERLAY.X / 2
+
+	-- The brush stroke the title lands on: wipes in from the left on the slam.
+	local swash: Frame = make("Frame", {
+		Name = "BrushStroke",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = px(middle - TITLE_SWASH.X / 2, TITLE_HANZI_Y + 6),
+		Size = px(0, TITLE_SWASH.Y),
+		Rotation = -3,
+		BackgroundColor3 = Color3.fromRGB(104, 22, 18),
+		BorderSizePixel = 0,
+	}, overlay)
+	make("UICorner", { CornerRadius = UDim.new(0, 48) }, swash)
+	make("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.5),
+			NumberSequenceKeypoint.new(0.12, 0.08),
+			NumberSequenceKeypoint.new(0.7, 0.18),
+			NumberSequenceKeypoint.new(1, 0.92),
+		}),
+	}, swash)
+	scene.swash = swash
+
+	-- The hero: giant gold hanzi in the sky above the mountains.
+	local holder: Frame = make("Frame", {
+		Name = "Title",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = px(middle, TITLE_HANZI_Y),
+		Size = px(620, 150),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+	}, overlay)
+	scene.titleHolder = holder
+	scene.titleScale = make("UIScale", { Scale = TITLE_REST_SCALE }, holder)
+	scene.titleHanzi = label(holder, "Hanzi", {
+		Size = UDim2.fromScale(1, 1),
+		Text = PrologueTimeline.TITLE_HANZI,
+	})
+	UITheme.applyHanzi(scene.titleHanzi, TITLE_SIZE)
+	gild(scene.titleHanzi, 5)
+
+	-- Its own row below: the Latin title in the brush display face, same gold.
+	scene.titleLatin = label(overlay, "Latin", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = px(middle, TITLE_LATIN_Y),
+		Size = px(900, 70),
+		Text = PrologueTimeline.TITLE_LATIN,
+		FontFace = Faces.Display,
+		TextSize = TITLE_LATIN_SIZE,
+		ZIndex = 2,
+	})
+	gild(scene.titleLatin, 4)
 
 	scene.titleRule = make("Frame", {
 		Name = "Rule",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = px(OVERLAY.X / 2, 346),
+		Position = px(middle, TITLE_RULE_Y),
 		Size = px(0, 2),
 		BackgroundColor3 = Colors.Gold,
 		BorderSizePixel = 0,
+		ZIndex = 2,
 	}, overlay)
 	make("UIGradient", {
 		Transparency = NumberSequence.new({
@@ -543,24 +583,27 @@ local function buildOverlay(scene: Scene, overlay: Frame)
 		}),
 	}, scene.titleRule)
 
-	scene.titleLatin = label(overlay, "Latin", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = px(OVERLAY.X / 2, 378),
-		Size = px(900, 44),
-		Text = `{PrologueTimeline.TITLE_LATIN}  ·  {PrologueTimeline.TITLE_TAGLINE}`,
+	-- Tagline: cream, on its own line under the rule.
+	scene.titleTagline = label(overlay, "Tagline", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = px(middle, TITLE_TAGLINE_Y),
+		Size = px(900, 36),
+		Text = PrologueTimeline.TITLE_TAGLINE,
 		FontFace = Faces.Title,
-		TextSize = TITLE_LATIN_SIZE,
+		TextSize = TITLE_TAGLINE_SIZE,
+		ZIndex = 2,
 	})
-	MurimFrame.textOn(scene.titleLatin, "dark", "accent")
+	MurimFrame.textOn(scene.titleTagline, "dark")
 
 	-- Subtitles sit just above the lower letterbox bar.
 	scene.subtitle = make("Frame", {
 		Name = "Subtitle",
 		AnchorPoint = Vector2.new(0.5, 1),
-		Position = px(OVERLAY.X / 2, OVERLAY.Y - 62),
-		Size = px(860, 120),
+		Position = px(middle, OVERLAY.Y - SUBTITLE_FOOT),
+		Size = px(860, SUBTITLE_HEIGHT),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
+		ZIndex = 2,
 	}, overlay)
 	scene.speaker = label(scene.subtitle, "Speaker", {
 		Size = UDim2.new(1, 0, 0, 26),
@@ -579,6 +622,11 @@ local function buildOverlay(scene: Scene, overlay: Frame)
 	})
 	MurimFrame.textOn(scene.line, "dark")
 	scene.lineScale = make("UIScale", { Scale = 1 }, scene.line)
+
+	-- Nothing is on screen until its cue.
+	for _, text in { scene.titleHanzi, scene.titleLatin, scene.titleTagline, scene.speaker, scene.line } do
+		fadeText(text, 0, false)
+	end
 end
 
 -- Design size of overlay text that must stay readable once the overlay's UIScale has shrunk it.
@@ -598,6 +646,7 @@ local function fit(scene: Scene)
 	if scene.line.TextSize < SHOUT_SIZE then
 		scene.line.TextSize = readable(scene, SUBTITLE_SIZE)
 	end
+	scene.titleTagline.TextSize = readable(scene, TITLE_TAGLINE_SIZE)
 end
 
 local function build(playerGui: Instance): Scene
@@ -641,7 +690,7 @@ local function build(playerGui: Instance): Scene
 	local rebirth = layer(stage, "Rebirth", 3)
 	local beam, orb = buildRebirth(rebirth)
 	local title = layer(stage, "TitleCard", 4)
-	local swash, embers = buildTitleBackdrop(title)
+	local embers = buildTitleBackdrop(title)
 
 	local flash: Frame = make("Frame", {
 		Name = "Flash",
@@ -706,7 +755,6 @@ local function build(playerGui: Instance): Scene
 		beam = beam,
 		orb = orb,
 		title = title,
-		swash = swash,
 		embers = embers,
 		flash = flash,
 		curtain = curtain,
@@ -773,6 +821,21 @@ local function shake(run: Run, pixels: number)
 	end
 end
 
+-- Fades the subtitle out and empties it, so no line outlives its cue or its beat.
+local function clearSubtitle(run: Run, seconds: number)
+	local scene = run.scene
+	run.subtitleToken += 1
+	local token = run.subtitleToken
+	fadeText(scene.speaker, seconds, false)
+	fadeText(scene.line, seconds, false)
+	later(run, seconds, function()
+		if run.subtitleToken == token then
+			scene.speaker.Text = ""
+			scene.line.Text = ""
+		end
+	end)
+end
+
 local function showSubtitle(run: Run, cue: PrologueTimeline.Cue)
 	local scene = run.scene
 	run.subtitleToken += 1
@@ -787,12 +850,11 @@ local function showSubtitle(run: Run, cue: PrologueTimeline.Cue)
 	if shout and not run.still then
 		tween(scene.lineScale, 0.22, { Scale = 1 }, Enum.EasingStyle.Back)
 	end
-	tween(scene.speaker, 0.25, { TextTransparency = 0 })
-	tween(scene.line, 0.25, { TextTransparency = 0 })
+	fadeText(scene.speaker, 0.25, true)
+	fadeText(scene.line, 0.25, true)
 	later(run, cue.hold or 2, function()
 		if run.subtitleToken == token then
-			tween(scene.speaker, 0.35, { TextTransparency = 1 })
-			tween(scene.line, 0.35, { TextTransparency = 1 })
+			clearSubtitle(run, PrologueTimeline.SUBTITLE_FADE)
 		end
 	end)
 end
@@ -1046,22 +1108,20 @@ local function titleSlam(run: Run)
 	local scene = run.scene
 	scene.title.GroupTransparency = 0
 	scene.rebirth.GroupTransparency = 1
-	local stroke = scene.titleHanzi:FindFirstChild("DarkStroke") :: UIStroke
+	-- The title owns the screen: whatever line was still up goes first.
+	clearSubtitle(run, 0)
+	local swashSize = px(TITLE_SWASH.X, TITLE_SWASH.Y)
 	if run.still then
-		tween(scene.titleHanzi, 0.7, { TextTransparency = 0 })
-		tween(scene.titleShadow, 0.7, { TextTransparency = 0.35 })
-		tween(stroke, 0.7, { Transparency = 0 })
-		tween(scene.swash, 0.7, { Size = px(940, 188) })
+		fadeText(scene.titleHanzi, 0.7, true)
+		tween(scene.swash, 0.7, { Size = swashSize })
 		return
 	end
 	scene.titleScale.Scale = TITLE_REST_SCALE * 3.2
 	tween(scene.titleScale, 0.2, { Scale = TITLE_REST_SCALE }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-	tween(scene.titleHanzi, 0.14, { TextTransparency = 0 })
-	tween(stroke, 0.14, { Transparency = 0 })
+	fadeText(scene.titleHanzi, 0.14, true)
 	later(run, 0.2, function()
 		-- Impact: the stroke wipes in under the glyphs, a gold flare and one ripple.
-		scene.titleShadow.TextTransparency = 0.35
-		tween(scene.swash, 0.28, { Size = px(940, 188) }, Enum.EasingStyle.Quint)
+		tween(scene.swash, 0.28, { Size = swashSize }, Enum.EasingStyle.Quint)
 		scene.flash.BackgroundColor3 = TITLE_GOLD_TOP
 		scene.flash.BackgroundTransparency = 0.45
 		tween(scene.flash, 0.5, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
@@ -1072,9 +1132,24 @@ local function titleSlam(run: Run)
 end
 
 local function titleLatin(run: Run)
+	fadeText(run.scene.titleLatin, 0.6, true)
+end
+
+local function titleTagline(run: Run)
 	local scene = run.scene
 	tween(scene.titleRule, 0.6, { Size = px(620, 2) }, Enum.EasingStyle.Quint)
-	tween(scene.titleLatin, 0.7, { TextTransparency = 0 })
+	fadeText(scene.titleTagline, 0.6, true)
+end
+
+-- The whole title card leaves before the handoff curtain, so nothing sits frozen under it.
+local function titleOut(run: Run)
+	local scene = run.scene
+	local seconds = PrologueTimeline.TITLE_FADE
+	for _, text in { scene.titleHanzi, scene.titleLatin, scene.titleTagline } do
+		fadeText(text, seconds, false)
+	end
+	tween(scene.titleRule, seconds, { BackgroundTransparency = 1 })
+	tween(scene.swash, seconds, { BackgroundTransparency = 1 })
 end
 
 local function embers(run: Run)
@@ -1122,6 +1197,8 @@ local EFFECTS: { [string]: (run: Run) -> () } = {
 	heartbeat = heartbeat,
 	titleSlam = titleSlam,
 	titleLatin = titleLatin,
+	titleTagline = titleTagline,
+	titleOut = titleOut,
 	embers = embers,
 	handoff = function(run)
 		tween(run.scene.curtain, 0.9, { BackgroundTransparency = 0 })
@@ -1141,6 +1218,10 @@ local BEAT_LAYERS: { [string]: { string } } = {
 local function enterBeat(run: Run, beat: string)
 	local scene = run.scene
 	scene.gui:SetAttribute("Beat", beat)
+	-- A new beat starts with a clean overlay: no line carries over from the one before.
+	if scene.line.Text ~= "" or scene.speaker.Text ~= "" then
+		clearSubtitle(run, 0.15)
+	end
 	local wanted = BEAT_LAYERS[beat]
 	if not wanted then
 		return

@@ -69,6 +69,13 @@ PrologueTimeline.TITLE_HANZI = "江湖傳說"
 PrologueTimeline.TITLE_LATIN = "JIANGHU LEGENDS"
 PrologueTimeline.TITLE_TAGLINE = "Idle Adventures"
 
+-- Every piece of text has its own window: a subtitle is on screen from its cue for `hold` seconds, then
+-- fades for SUBTITLE_FADE. The window must close before the next subtitle starts and before the beat ends;
+-- the title card (titleSlam, titleLatin, titleTagline) leaves on "titleOut" and is gone TITLE_FADE later,
+-- inside the title beat. tools/verify/prologue.luau checks all of it.
+PrologueTimeline.SUBTITLE_FADE = 0.3
+PrologueTimeline.TITLE_FADE = 0.6
+
 -- Sound hooks. Every name is an AudioConfig cue; the prologue ones ship with id "0" (silent) until a
 -- real asset id is pasted in AudioConfig or a Sound of that name is authored in SoundService.MurimAudio.
 PrologueTimeline.Sfx = {
@@ -106,17 +113,17 @@ PrologueTimeline.Beats = {
 			fx(0.9, "inkDrop"),
 			fx(1.4, "inkDrop"),
 			fx(1.8, "palace"),
-			say(2.2, 3, nil, "The Azure Dragon Dynasty. The night the Crown Prince comes of age."),
+			say(2.2, 2.9, nil, "The Azure Dragon Dynasty. The night the Crown Prince comes of age."),
 			fx(2.4, "lanterns"),
 		},
 	},
 	{
 		-- The throne room: a toast, a crimson flash, a shattered cup, a slow fall.
 		id = "betrayal",
-		duration = 8.6,
+		duration = 9.7,
 		cues = {
 			fx(0, "throne"),
-			say(0.4, 2.4, nil, "Nine hundred lanterns for Long Tianyu. His uncle pours the wine himself."),
+			say(0.4, 2.3, nil, "Nine hundred lanterns for Long Tianyu. His uncle pours the wine himself."),
 			say(3, 2.1, "Regent Long Zhenhai", "Drink, nephew. A throne is heavy. Let family carry it for you."),
 			fx(5.2, "cup"),
 			sfx(5.2, Sfx.CupShatter),
@@ -125,7 +132,7 @@ PrologueTimeline.Beats = {
 			shake(5.5, 6),
 			fx(5.7, "fall"),
 			say(5.9, 1.1, "Mei Lan", "YOUR HIGHNESS!", true),
-			say(7.05, 2.3, "Mei Lan", "Behind me, Tianyu. That is the only order I will ever give you."),
+			say(7.3, 2.1, "Mei Lan", "Behind me, Tianyu. That is the only order I will ever give you."),
 		},
 	},
 	{
@@ -137,7 +144,7 @@ PrologueTimeline.Beats = {
 			sfx(0, Sfx.PaperTear),
 			shake(0, 8),
 			fx(0.5, "crimsonSky"),
-			say(0.9, 2, nil, "The dragon died owing one life, and one promise."),
+			say(0.9, 1.8, nil, "The dragon died owing one life, and one promise."),
 		},
 	},
 	{
@@ -148,18 +155,19 @@ PrologueTimeline.Beats = {
 			fx(0, "jadeLight"),
 			fx(0.6, "heartbeat"),
 			sfx(0.6, Sfx.Heartbeat),
-			say(0.8, 1.9, nil, "Death is a door. Someone left it open."),
+			say(0.6, 1.7, nil, "Death is a door. Someone left it open."),
 			fx(1.6, "heartbeat"),
 			sfx(1.6, Sfx.Heartbeat),
 			fx(2.6, "heartbeat"),
 			sfx(2.6, Sfx.Heartbeat),
-			say(3, 1.9, nil, "Sixteen years later, a servant boy wakes with a name he cannot say."),
+			say(2.7, 1.9, nil, "Sixteen years later, a servant boy wakes with a name he cannot say."),
 			fx(3.4, "heartbeat"),
 			sfx(3.4, Sfx.Heartbeat),
 		},
 	},
 	{
-		-- 江湖傳說 slams in: gold on a dark stroke, shake, embers.
+		-- 江湖傳說 slams in (gold on a dark stroke, shake, embers), the Latin title and the tagline follow on
+		-- their own rows, and the whole card fades before the handoff.
 		id = "title",
 		duration = 5,
 		cues = {
@@ -168,6 +176,8 @@ PrologueTimeline.Beats = {
 			shake(0.2, 12),
 			fx(0.3, "embers"),
 			fx(0.9, "titleLatin"),
+			fx(1.5, "titleTagline"),
+			fx(4.2, "titleOut"),
 		},
 	},
 	{
