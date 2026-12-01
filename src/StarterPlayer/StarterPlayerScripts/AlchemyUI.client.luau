@@ -14,6 +14,7 @@ local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
 local PillConfig = require(ReplicatedStorage.Shared.PillConfig)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
@@ -102,6 +103,7 @@ end
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "AlchemyUI"
 screenGui.ResetOnSpawn = false
+screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 4
 screenGui.Parent = playerGui
@@ -118,6 +120,21 @@ panel.GroupTransparency = 1
 panel.Active = true
 panel.Parent = screenGui
 local backdrop = PanelRouter.backdrop(screenGui, 0.7)
+local sheet = Viewport.sheet({
+	panel = panel,
+	designSize = Vector2.new(360, 440),
+	title = "Alchemy Pavilion",
+	onClose = function()
+		PanelRouter.close("Alchemy")
+	end,
+})
+-- Inside the phone sheet the pavilion sits centred; on desktop it slides up from the dock corner.
+local function restPosition(shown: boolean): UDim2
+	if sheet.hosted() then
+		return UDim2.fromScale(0.5, 0.5)
+	end
+	return if shown then SHOWN_POSITION else HIDDEN_POSITION
+end
 corner(panel, UITheme.Sizes.CornerRadius)
 stroke(panel, Colors.GoldMuted, 0.2)
 
@@ -339,9 +356,9 @@ local function setOpen(open: boolean)
 	if open then
 		render()
 		send(Actions.Sync)
-		TweenService:Create(panel, FADE, { GroupTransparency = 0, Position = SHOWN_POSITION }):Play()
+		TweenService:Create(panel, FADE, { GroupTransparency = 0, Position = restPosition(true) }):Play()
 	else
-		TweenService:Create(panel, FADE, { GroupTransparency = 1, Position = HIDDEN_POSITION }):Play()
+		TweenService:Create(panel, FADE, { GroupTransparency = 1, Position = restPosition(false) }):Play()
 	end
 end
 

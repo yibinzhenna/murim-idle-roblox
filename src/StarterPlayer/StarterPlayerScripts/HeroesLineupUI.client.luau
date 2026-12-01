@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local BondConfig = require(ReplicatedStorage.BondConfig)
@@ -681,7 +682,7 @@ end
 local screenGui = new("ScreenGui", {
 	Name = "HeroesLineupUI",
 	ResetOnSpawn = false,
-	IgnoreGuiInset = true,
+	ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 	DisplayOrder = 6,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
@@ -705,6 +706,10 @@ local panelScale = new("UIScale", {}, panel)
 local function updateScale()
 	local camera = Workspace.CurrentCamera
 	if not camera then
+		return
+	end
+	if Viewport.isPhone() then
+		panelScale.Scale = 1
 		return
 	end
 	local viewport = camera.ViewportSize
@@ -1017,10 +1022,11 @@ label(bondsBox, "Active Bonds", {
 }, "parchment")
 local bondsButtonHolder = frame(bondsBox, {
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -10, 0, 5),
+	Position = UDim2.new(1, -10, 0, 2),
 	Size = UDim2.fromOffset(96, 30),
 	BackgroundTransparency = 1,
 })
+Viewport.touchRow(bondsButtonHolder, 30)
 inkRule(bondsBox, UDim2.fromOffset(10, 39), UDim2.new(1, -20, 0, 3))
 local bondPills = frame(bondsBox, {
 	Position = UDim2.fromOffset(10, 48),
@@ -1160,6 +1166,7 @@ new("UIListLayout", {
 local CARD_SIZE = Vector2.new(148, 214)
 local PORTRAIT_HEIGHT = 104
 local grid = new("ScrollingFrame", {
+	Name = "Roster",
 	Position = UDim2.fromOffset(8, 96),
 	Size = UDim2.new(1, -16, 1, -104),
 	BackgroundTransparency = 1,
@@ -1170,7 +1177,7 @@ local grid = new("ScrollingFrame", {
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 	ScrollingDirection = Enum.ScrollingDirection.Y,
 }, rightPanel)
-new("UIGridLayout", {
+local rosterLayout: UIGridLayout = new("UIGridLayout", {
 	CellSize = UDim2.fromOffset(CARD_SIZE.X, CARD_SIZE.Y),
 	CellPadding = UDim2.fromOffset(6, 8),
 	SortOrder = Enum.SortOrder.LayoutOrder,
@@ -2347,6 +2354,7 @@ local function renderDetail()
 	buildStage(detailView, hero, state ~= nil, if state then state.stars else 0)
 
 	local info = frame(detailView, {
+		Name = "Info",
 		Position = UDim2.fromOffset(356, 12),
 		Size = UDim2.fromOffset(630, 544),
 		BackgroundTransparency = 1,
@@ -2702,6 +2710,64 @@ end)
 
 local TITLES = { lineup = "GENERALS / HEROES", detail = "HERO DETAIL", archive = "ARCHIVE" }
 
+-- Phone layout: the panel becomes a tall 648px column inside the sheet. The lineup board sits on top with
+-- the roster (two columns of cards, in its own ScrollingFrame) below it; the detail view stacks the hero
+-- stage over the info page. The archive keeps its 1000px desktop page and pans.
+local PHONE_WIDTH = 648
+local SECTION_HEIGHT = 544
+local SECTION_GAP = 12
+
+local function panelSize(): Vector2
+	if Viewport.isPhone() and view ~= "archive" then
+		return Vector2.new(PHONE_WIDTH, HEADER_HEIGHT + SECTION_GAP * 3 + SECTION_HEIGHT * 2)
+	end
+	return PANEL_SIZE
+end
+
+local function layoutPanel(): Vector2
+	local size = panelSize()
+	local stacked = size.X < PANEL_SIZE.X
+	local second = SECTION_GAP * 2 + SECTION_HEIGHT
+	panel.Size = UDim2.fromOffset(size.X, size.Y)
+	walletLabel.Visible = not stacked
+	leftPanel.Position = if stacked
+		then UDim2.fromOffset((size.X - 476) / 2, SECTION_GAP)
+		else UDim2.fromOffset(14, SECTION_GAP)
+	rightPanel.Position = if stacked
+		then UDim2.fromOffset((size.X - 484) / 2, second)
+		else UDim2.fromOffset(502, SECTION_GAP)
+	rosterLayout.FillDirectionMaxCells = if stacked then 2 else 0
+	rosterLayout.HorizontalAlignment = if stacked
+		then Enum.HorizontalAlignment.Center
+		else Enum.HorizontalAlignment.Left
+	local stage = detailView:FindFirstChild("Stage")
+	if stage and stage:IsA("GuiObject") then
+		stage.Position = if stacked
+			then UDim2.fromOffset((size.X - 330) / 2, SECTION_GAP)
+			else UDim2.fromOffset(14, SECTION_GAP)
+	end
+	local info = detailView:FindFirstChild("Info")
+	if info and info:IsA("GuiObject") then
+		info.Position = if stacked
+			then UDim2.fromOffset((size.X - 630) / 2, second)
+			else UDim2.fromOffset(356, SECTION_GAP)
+	end
+	return size
+end
+
+local sheet = Viewport.sheet({
+	panel = panel,
+	designSize = PANEL_SIZE,
+	scale = panelScale,
+	hide = closeButton,
+	measure = function(): Vector2
+		return layoutPanel()
+	end,
+	onClose = function()
+		PanelRouter.close(PANEL_NAME)
+	end,
+})
+
 render = function()
 	if not isOpen then
 		return
@@ -2722,6 +2788,9 @@ render = function()
 	if bondsOverlay.Visible then
 		renderBondsPopup()
 	end
+	-- The view (and so the panel's phone size) may have changed, and renderDetail rebuilt its pieces.
+	layoutPanel()
+	sheet.refresh()
 end
 
 setOpen = function(open: boolean)

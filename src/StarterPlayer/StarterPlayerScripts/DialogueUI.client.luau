@@ -303,7 +303,7 @@ local function buildGui(): Refs
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "DialogueUI"
 	screenGui.ResetOnSpawn = false
-	screenGui.IgnoreGuiInset = true
+	screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	screenGui.DisplayOrder = 20
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Enabled = false
@@ -446,7 +446,7 @@ local function buildGui(): Refs
 	skipButton.Name = "SkipPrologueButton"
 	skipButton.AnchorPoint = Vector2.new(1, 0)
 	skipButton.Position = UDim2.new(1, -32, 0, 28)
-	skipButton.Size = UDim2.fromOffset(150, 32)
+	skipButton.Size = UDim2.fromOffset(150, 44)
 	skipButton.BackgroundColor3 = Colors.Lacquer
 	skipButton.BackgroundTransparency = 0.4
 	skipButton.Text = "Skip Prologue  ›"

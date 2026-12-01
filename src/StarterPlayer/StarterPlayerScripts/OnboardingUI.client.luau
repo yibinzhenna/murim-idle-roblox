@@ -5,7 +5,6 @@
 -- `OnboardingStep` attribute. The client only reports what it saw (never rewards), never writes ActivePanel and
 -- never touches the battle: the overlay sinks no input except its own two buttons.
 
-local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -18,6 +17,7 @@ local OnboardingConfig = require(ReplicatedStorage.Shared.OnboardingConfig)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 
 type Step = OnboardingConfig.Step
 
@@ -69,7 +69,7 @@ end
 
 local gui: ScreenGui = make("ScreenGui", {
 	Name = "Onboarding",
-	IgnoreGuiInset = true,
+	ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 	ResetOnSpawn = false,
 	DisplayOrder = 12,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
@@ -371,8 +371,18 @@ local function render()
 		return
 	end
 	folded = PanelRouter.current() ~= PanelRouter.NONE
-	scroll.Size = if folded then FOLDED_SIZE else SCROLL_SIZE
-	scroll.Position = if folded then UDim2.new(0.5, 0, 0, 10) else UDim2.new(0.5, 0, 0, 112)
+	-- On a phone the scroll sits between the shortened stage banner and the bottom bar, and its two buttons
+	-- are touch-sized.
+	local phone = Viewport.isPhone()
+	local buttonHeight = if phone then Viewport.TOUCH_MIN else 34
+	scroll.Size = if folded then FOLDED_SIZE elseif phone then UDim2.fromOffset(560, 170) else SCROLL_SIZE
+	scroll.Position = if folded
+		then UDim2.new(0.5, 0, 0, 10)
+		elseif phone then UDim2.new(0.5, 0, 0, 136)
+		else UDim2.new(0.5, 0, 0, 112)
+	primary.Size = UDim2.fromOffset(156, buttonHeight)
+	skipButton.Size = UDim2.fromOffset(124, if phone then Viewport.TOUCH_MIN else 30)
+	body.Size = UDim2.new(1, 0, 1, if phone then -98 else -88)
 	portraitFrame.Size = if folded then UDim2.fromOffset(64, 64) else UDim2.fromOffset(PORTRAIT, PORTRAIT)
 	portraitFrame.Position = if folded then UDim2.new(0, -18, 0.5, 0) else UDim2.new(0, -PORTRAIT // 3, 0.5, 0)
 	content.Position = if folded then UDim2.fromOffset(60, 12) else UDim2.fromOffset(PORTRAIT - PORTRAIT // 3 + 14, 20)
@@ -509,11 +519,8 @@ RunService.RenderStepped:Connect(function(dt: number)
 		arrow.Visible = false
 		return
 	end
-	local position = object.AbsolutePosition
-	local targetGui = object:FindFirstAncestorOfClass("ScreenGui")
-	if targetGui and not targetGui.IgnoreGuiInset then
-		position += GuiService:GetGuiInset()
-	end
+	-- Both positions are in the same screen space, whatever ScreenInsets either ScreenGui uses.
+	local position = object.AbsolutePosition - gui.AbsolutePosition
 	local size = object.AbsoluteSize
 	ring.Position = UDim2.fromOffset(position.X - RING_PAD, position.Y - RING_PAD)
 	ring.Size = UDim2.fromOffset(size.X + RING_PAD * 2, size.Y + RING_PAD * 2)

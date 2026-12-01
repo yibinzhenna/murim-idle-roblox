@@ -9,7 +9,9 @@
 	                  to a ModuleScript; no require cycles; client scripts must WaitForChild a sibling module
 	                  before requiring it (PlayerScripts children are not guaranteed to exist yet).
 	3. Toolchain      rojo build, stylua --check, selene, luau-lsp analyze: zero errors.
-	4. Boot smoke     tools/verify/smoke.luau against the built place.
+	4. Boot smoke     tools/verify/smoke.luau against the built place, then again at 844x390 (phone) and
+	                  1024x768 (tablet) with the layout checks on.
+	Also static: every ScreenGui sets ScreenInsets; full-bleed ones carry a comment saying why.
 
 	--strict fails when a tool is not installed instead of skipping it (CI uses this).
 ]]
@@ -460,6 +462,53 @@ for _, file in files do
 	end
 end
 
+-- Every ScreenGui states its ScreenInsets: DeviceSafeInsets / CoreUISafeInsets keep it clear of the notch, the
+-- home bar and Roblox's own buttons. Full bleed (None, or the legacy IgnoreGuiInset) needs a comment on the
+-- line above saying why.
+local screenGuiCount = 0
+for _, file in files do
+	if not isClientUi(file) then
+		continue
+	end
+	local lines = sources[file]
+	local rawLines = string.split(fs.readFile(file), "\n")
+	for lineNumber, line in lines do
+		local constructed = string.find(line, 'Instance%.new%(%s*"ScreenGui"%s*%)')
+			or string.find(line, '[%a_]+%(%s*"ScreenGui"%s*,')
+		if not constructed then
+			continue
+		end
+		screenGuiCount += 1
+		local found: string? = nil
+		local foundLine = lineNumber
+		for offset = 0, 12 do
+			local candidate = lines[lineNumber + offset]
+			if not candidate then
+				break
+			end
+			local value = string.match(candidate, "ScreenInsets%s*=%s*Enum%.ScreenInsets%.(%a+)")
+			if value then
+				found = value
+				foundLine = lineNumber + offset
+				break
+			elseif string.find(candidate, "IgnoreGuiInset%s*=%s*true") then
+				found = "IgnoreGuiInset"
+				foundLine = lineNumber + offset
+				break
+			end
+		end
+		if not found then
+			problem(file, lineNumber, "ScreenGui does not set ScreenInsets (use Enum.ScreenInsets.DeviceSafeInsets)")
+		elseif found == "None" or found == "IgnoreGuiInset" then
+			local above = rawLines[foundLine - 1] or ""
+			if not string.find(above, "^%s*%-%-") then
+				problem(file, foundLine, `full-bleed ScreenGui ({found}) needs a comment on the line above saying why`)
+			end
+		end
+	end
+end
+table.insert(toolRows, { "safe insets", `{screenGuiCount} ScreenGuis, all set ScreenInsets` })
+
 table.insert(toolRows, { "text sizes", `{textSizeChecks} literals, none under {MIN_TEXT_SIZE}px` })
 table.insert(toolRows, { "ink text", `{inkTextFiles} panel(s) checked, {inkTextChecks} ink-on-dark colours` })
 table.insert(toolRows, { "panel routing", `{routedPanels} panels registered, roots owned by PanelRouter` })
@@ -522,6 +571,20 @@ if not STATIC_ONLY then
 			"--skip-server=HeroLineupService",
 			"--skip-server=Gear",
 		}, lastLines(2))
+		-- Phone and tablet: nothing registered as a panel may leave the viewport, and on the phone every
+		-- button on screen is at least 44x44.
+		tool("smoke, phone 844x390", "lune", {
+			"run",
+			"tools/verify/smoke.luau",
+			BUILD_PATH,
+			"--viewport=844x390",
+		}, lastLines(3))
+		tool("smoke, tablet 1024x768", "lune", {
+			"run",
+			"tools/verify/smoke.luau",
+			BUILD_PATH,
+			"--viewport=1024x768",
+		}, lastLines(3))
 		fs.removeFile(BUILD_PATH)
 	end
 end

@@ -190,7 +190,7 @@ local function build(): Refs
 	local gui = new("ScreenGui", {
 		Name = "StorylineDialogue",
 		ResetOnSpawn = false,
-		IgnoreGuiInset = true,
+		ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 		DisplayOrder = 18,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Enabled = false,

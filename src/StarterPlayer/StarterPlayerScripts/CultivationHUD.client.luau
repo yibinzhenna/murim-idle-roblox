@@ -35,6 +35,7 @@ local function createHUD(): ScreenGui
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "CultivationHUD"
 	screenGui.ResetOnSpawn = false
+	screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 	local mainFrame = Instance.new("Frame")

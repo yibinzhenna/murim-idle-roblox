@@ -8,6 +8,7 @@ local Economy = require(ReplicatedStorage.Shared.Economy)
 local Gear = require(ReplicatedStorage.Shared.Gear)
 local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
@@ -222,6 +223,7 @@ end
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "StoryEconomyUI"
 screenGui.ResetOnSpawn = false
+screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 screenGui.DisplayOrder = 5
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
@@ -269,6 +271,14 @@ headerRule.BackgroundTransparency = 0.6
 local closeButton = button(panel, UITheme.Glyphs.Close, UDim2.fromOffset(30, 30), "ghost", function() end)
 closeButton.Position = UDim2.new(1, -30, 0, 0)
 MurimFrame.closeSeal(closeButton)
+Viewport.sheet({
+	panel = panel,
+	designSize = PANEL_SIZE,
+	hide = closeButton,
+	onClose = function()
+		PanelRouter.close()
+	end,
+})
 MurimFrame.dress(panel, { bleed = 16 })
 MurimFrame.shelf(headerTitle)
 headerTitle.Size = UDim2.new(0, 320, 0, 28)
@@ -342,6 +352,7 @@ end
 local gearPage = pages.Gear
 local characterTabs = frame(gearPage, UDim2.new(1, 0, 0, 40))
 listLayout(characterTabs, Enum.FillDirection.Horizontal, 8)
+Viewport.touchRow(characterTabs, 40)
 local gearInfo = label(gearPage, "", UDim2.new(1, -176, 0, 28), {
 	position = UDim2.fromOffset(0, 48),
 	textSize = 15,

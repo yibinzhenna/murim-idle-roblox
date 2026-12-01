@@ -14,6 +14,7 @@ local Economy = require(ReplicatedStorage.Shared.Economy)
 local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 local RebirthRemotes = require(ReplicatedStorage.RebirthRemotes)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
@@ -106,7 +107,7 @@ end
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "RebirthUI"
 screenGui.ResetOnSpawn = false
-screenGui.IgnoreGuiInset = true
+screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 6
 
@@ -158,6 +159,10 @@ local scrollScale = Instance.new("UIScale")
 scrollScale.Parent = scroll
 
 local function fitScale(): number
+	if Viewport.isPhone() then
+		-- The phone sheet shows the scroll at its design size and scrolls instead of shrinking it.
+		return 1
+	end
 	local camera = Workspace.CurrentCamera
 	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
 	return math.min(1, (viewport.Y - 32) / SCROLL_SIZE.Y, (viewport.X - 32) / SCROLL_SIZE.X)
@@ -455,6 +460,17 @@ watchViewport()
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
 
 screenGui.Parent = playerGui
+Viewport.sheet({
+	panel = scroll,
+	designSize = SCROLL_SIZE,
+	scale = scrollScale,
+	title = "Rebirth",
+	visibleFrom = shade,
+	hide = closeButton,
+	onClose = function()
+		PanelRouter.close(PANEL_NAME)
+	end,
+})
 render()
 PanelRouter.register(PANEL_NAME, {
 	roots = { shade },

@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
@@ -188,7 +189,7 @@ end
 local screenGui = new("ScreenGui", {
 	Name = "SummoningHallUI",
 	ResetOnSpawn = false,
-	IgnoreGuiInset = true,
+	ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 	DisplayOrder = 7,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
@@ -211,6 +212,10 @@ local panelScale = new("UIScale", {}, panel)
 local function updateScale()
 	local camera = Workspace.CurrentCamera
 	if not camera then
+		return
+	end
+	if Viewport.isPhone() then
+		panelScale.Scale = 1
 		return
 	end
 	local viewport = camera.ViewportSize
@@ -1104,6 +1109,16 @@ task.spawn(function()
 	end
 end)
 
+-- The altar is drawn 920px wide; a phone shows it at full size in a sheet that pans, rather than shrunk.
+Viewport.sheet({
+	panel = panel,
+	designSize = PANEL_SIZE,
+	scale = panelScale,
+	hide = closeButton,
+	onClose = function()
+		PanelRouter.close(PANEL_NAME)
+	end,
+})
 send(Actions.Sync)
 PanelRouter.register(PANEL_NAME, {
 	roots = { backdrop, panel },

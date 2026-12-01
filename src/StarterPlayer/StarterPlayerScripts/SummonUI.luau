@@ -91,6 +91,7 @@ local function createSummonPanel(): ScreenGui
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "SummonPanel"
 	screenGui.ResetOnSpawn = false
+	screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Enabled = false
 
@@ -238,7 +239,7 @@ local function createAnimationGui(): (ScreenGui, Frame, Frame)
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "SummonReveal"
 	screenGui.ResetOnSpawn = false
-	screenGui.IgnoreGuiInset = true
+	screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	screenGui.DisplayOrder = 30
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
