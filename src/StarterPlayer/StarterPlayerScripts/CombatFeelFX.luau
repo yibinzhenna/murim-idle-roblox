@@ -511,7 +511,8 @@ end
 local function buildTelegraph(parent: Frame, screen: Instance): Telegraph
 	local plate: CanvasGroup = make("CanvasGroup", {
 		Name = "ChargePlaque",
-		Size = UDim2.fromOffset(400, 84),
+		-- Three centred rows, so the longest boss technique name reads in full (checked by the smoke).
+		Size = UDim2.fromOffset(440, 114),
 		Position = BANNER_REST + UDim2.fromOffset(0, 104),
 		AnchorPoint = Vector2.new(0.5, 0),
 		BackgroundTransparency = 1,
@@ -535,11 +536,10 @@ local function buildTelegraph(parent: Frame, screen: Instance): Telegraph
 	make("UIStroke", { Color = Colors.InkStroke, Thickness = 2 }, title)
 	local hanzi: TextLabel = make("TextLabel", {
 		Name = "Hanzi",
-		Size = UDim2.new(0.5, -16, 0, 36),
+		Size = UDim2.new(1, -24, 0, 36),
 		Position = UDim2.fromOffset(12, 42),
 		BackgroundTransparency = 1,
 		Text = "",
-		TextXAlignment = Enum.TextXAlignment.Right,
 		ZIndex = 13,
 	}, plate)
 	UITheme.applyHanzi(hanzi, UITheme.TextSize.Hanzi)
@@ -547,14 +547,12 @@ local function buildTelegraph(parent: Frame, screen: Instance): Telegraph
 	make("UIStroke", { Color = Colors.InkStroke, Thickness = 2 }, hanzi)
 	local english: TextLabel = make("TextLabel", {
 		Name = "English",
-		Size = UDim2.new(0.5, -16, 0, 36),
-		Position = UDim2.new(0.5, 4, 0, 42),
+		Size = UDim2.new(1, -24, 0, 26),
+		Position = UDim2.fromOffset(12, 80),
 		BackgroundTransparency = 1,
 		Text = "",
 		TextSize = UITheme.TextSize.Button,
 		TextColor3 = Colors.TextGold,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextTruncate = Enum.TextTruncate.AtEnd,
 		FontFace = UITheme.Faces.Title,
 		ZIndex = 13,
 	}, plate)
