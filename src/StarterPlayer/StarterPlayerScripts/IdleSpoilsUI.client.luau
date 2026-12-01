@@ -9,7 +9,6 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local Workspace = game:GetService("Workspace")
 
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
@@ -152,8 +151,7 @@ local rootScale: UIScale = make("UIScale", {}, root)
 local placeChest: (scale: number) -> ()
 
 local function rescale()
-	local camera = Workspace.CurrentCamera
-	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local viewport = Viewport.size()
 	local scale = math.clamp(viewport.Y / REF_HEIGHT, 0.6, 2)
 	if viewport.X / scale < MIN_WIDTH then
 		scale = viewport.X / MIN_WIDTH
@@ -402,6 +400,12 @@ Viewport.onChanged(rescale)
 rescale()
 
 gui.Parent = playerGui
+-- The chest draws above the arena, so on a phone it would sit on top of whichever sheet is open.
+local function showChest()
+	chestButton.Visible = not (Viewport.isPhone() and PanelRouter.current() ~= PanelRouter.NONE)
+end
+PanelRouter.onChanged(showChest)
+Viewport.onChanged(showChest)
 Viewport.sheet({
 	panel = panel,
 	designSize = Vector2.new(480, 400),
