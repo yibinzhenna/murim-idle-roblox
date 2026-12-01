@@ -627,8 +627,7 @@ local dockBoard: Frame? = nil
 local dockWatching = false
 
 local function arenaScale(): number
-	local camera = workspace.CurrentCamera
-	local viewport = if camera then camera.ViewportSize else Vector2.new(ARENA_MIN_WIDTH, ARENA_REF_HEIGHT)
+	local viewport = Viewport.size()
 	local scale = math.clamp(viewport.Y / ARENA_REF_HEIGHT, 0.6, 2)
 	if viewport.X / scale < ARENA_MIN_WIDTH then
 		scale = viewport.X / ARENA_MIN_WIDTH

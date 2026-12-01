@@ -393,6 +393,10 @@ local function defaultValue(inst: any, name: string, member: any): any
 		-- Roblox's two top-left buttons end at x=108 (after the notch); the bar is TOPBAR tall.
 		return roblox.Rect.new(SAFE_SIDE + 108, 0, VIEW_W - SAFE_SIDE, TOPBAR)
 	end
+	if name == "ViewportSize" and LAYOUT then
+		-- Like Roblox, the camera reports the device safe area, not the whole screen.
+		return roblox.Vector2.new(VIEW_W - SAFE_SIDE * 2, VIEW_H - SAFE_BOTTOM)
+	end
 	if name == "ViewportSize" or (name == "AbsoluteSize" and classIsA(state.class, "LayerCollector")) then
 		return roblox.Vector2.new(VIEW_W, VIEW_H)
 	elseif name == "AbsoluteSize" then

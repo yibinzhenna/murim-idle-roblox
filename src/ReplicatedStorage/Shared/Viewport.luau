@@ -50,9 +50,45 @@ function Viewport.classify(size: Vector2): Class
 	return "desktop"
 end
 
+-- Two empty ScreenGuis measure the screen: one full bleed, one that Roblox lays out inside the device safe
+-- area. Their difference is the notch / home-bar insets, which no API reports directly. (The camera's
+-- ViewportSize is not used for this: on a notched device it describes the safe area, not the whole screen.)
+local fullProbe: ScreenGui? = nil
+local safeProbe: ScreenGui? = nil
+
+local function ensureProbes(): (ScreenGui?, ScreenGui?)
+	if fullProbe and safeProbe then
+		return fullProbe, safeProbe
+	end
+	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+	if not playerGui then
+		return nil, nil
+	end
+	local full = Instance.new("ScreenGui")
+	full.Name = "MurimFullScreen"
+	-- Full bleed on purpose: this empty probe only measures the whole screen.
+	full.ScreenInsets = Enum.ScreenInsets.None
+	full.ResetOnSpawn = false
+	full.DisplayOrder = -1
+	full.Parent = playerGui
+	local safe = Instance.new("ScreenGui")
+	safe.Name = "MurimSafeArea"
+	safe.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	safe.ResetOnSpawn = false
+	safe.DisplayOrder = -1
+	safe.Parent = playerGui
+	fullProbe, safeProbe = full, safe
+	return full, safe
+end
+
+-- The whole screen in pixels, notch and home bar included.
 function Viewport.size(): Vector2
-	local camera = Workspace.CurrentCamera
-	local size = if camera then camera.ViewportSize else Viewport.FALLBACK_SIZE
+	local full = ensureProbes()
+	local size = if full then full.AbsoluteSize else Vector2.zero
+	if size.X < 1 or size.Y < 1 then
+		local camera = Workspace.CurrentCamera
+		size = if camera then camera.ViewportSize else Viewport.FALLBACK_SIZE
+	end
 	if size.X < 1 or size.Y < 1 then
 		return Viewport.FALLBACK_SIZE
 	end
@@ -69,49 +105,26 @@ end
 
 -- Safe area ---------------------------------------------------------------------------------------------
 
--- An empty ScreenGui that Roblox lays out inside the device safe area; comparing it with the camera's
--- viewport gives the notch / home-bar insets, which no API reports directly.
-local probe: ScreenGui? = nil
-
-local function ensureProbe(): ScreenGui?
-	if probe then
-		return probe
-	end
-	local playerGui = player:FindFirstChildOfClass("PlayerGui")
-	if not playerGui then
-		return nil
-	end
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "MurimSafeArea"
-	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = -1
-	gui.Parent = playerGui
-	probe = gui
-	return gui
-end
-
 function Viewport.insets(): Insets
-	local gui = ensureProbe()
-	local size = Viewport.size()
-	if not gui then
-		return { left = 0, top = 0, right = 0, bottom = 0 }
+	local full, safe = ensureProbes()
+	local none = { left = 0, top = 0, right = 0, bottom = 0 }
+	if not (full and safe) then
+		return none
 	end
-	-- AbsolutePosition is measured from the corner under Roblox's top bar, so add that inset back.
-	local topLeft = GuiService:GetGuiInset()
-	local origin = gui.AbsolutePosition + topLeft
-	local safe = gui.AbsoluteSize
-	if safe.X < 1 or safe.Y < 1 then
-		return { left = 0, top = 0, right = 0, bottom = 0 }
+	local outer, inner = full.AbsoluteSize, safe.AbsoluteSize
+	if outer.X < 1 or outer.Y < 1 or inner.X < 1 or inner.Y < 1 then
+		return none
 	end
+	-- Both positions are in the same space, so their difference is the leading inset.
+	local origin = safe.AbsolutePosition - full.AbsolutePosition
 	local function clamp(value: number, limit: number): number
 		return math.clamp(math.round(value), 0, limit)
 	end
 	return {
-		left = clamp(origin.X, size.X * 0.2),
-		top = clamp(origin.Y, size.Y * 0.2),
-		right = clamp(size.X - origin.X - safe.X, size.X * 0.2),
-		bottom = clamp(size.Y - origin.Y - safe.Y, size.Y * 0.2),
+		left = clamp(origin.X, outer.X * 0.2),
+		top = clamp(origin.Y, outer.Y * 0.2),
+		right = clamp(outer.X - origin.X - inner.X, outer.X * 0.2),
+		bottom = clamp(outer.Y - origin.Y - inner.Y, outer.Y * 0.2),
 	}
 end
 
@@ -167,12 +180,14 @@ local function watch()
 	GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(publish)
 	task.spawn(function()
 		player:WaitForChild("PlayerGui")
-		local gui = ensureProbe()
-		if gui then
-			gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(publish)
-			gui:GetPropertyChangedSignal("AbsolutePosition"):Connect(publish)
-			publish()
+		local full, safe = ensureProbes()
+		if full and safe then
+			for _, gui in { full, safe } do
+				gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(publish)
+				gui:GetPropertyChangedSignal("AbsolutePosition"):Connect(publish)
+			end
 		end
+		publish()
 	end)
 	bindCamera()
 end
@@ -238,11 +253,37 @@ local function growButton(button: GuiButton, grown: { [GuiButton]: Grown })
 	end
 	local newWidth = if short then Viewport.TOUCH_MIN else width
 	local newHeight = if low then Viewport.TOUCH_MIN else height
-	grown[button] = { size = size, position = position }
-	button.Size = UDim2.new(size.X.Scale, newWidth, size.Y.Scale, newHeight)
 	local parent = button.Parent
 	local arranged = parent ~= nil
 		and (parent:FindFirstChildOfClass("UIListLayout") ~= nil or parent:FindFirstChildOfClass("UIGridLayout") ~= nil)
+	if parent and not arranged then
+		-- Never grow into a neighbouring button: a tap meant for one must not land on the other. Such a pair
+		-- stays as drawn (the phone smoke then reports it) and needs its own phone layout.
+		local drawn = button.AbsolutePosition
+		local corner = drawn - Vector2.new((newWidth - width) * 0.5, (newHeight - height) * 0.5)
+		for _, sibling in parent:GetChildren() do
+			if sibling ~= button and sibling:IsA("GuiButton") and sibling.Visible then
+				local other, otherSize = sibling.AbsolutePosition, sibling.AbsoluteSize
+				-- A button drawn on top of a larger one (the X on a lineup slot) is already an overlay.
+				local overlay = other.X <= drawn.X
+					and other.Y <= drawn.Y
+					and other.X + otherSize.X >= drawn.X + width
+					and other.Y + otherSize.Y >= drawn.Y + height
+				if overlay then
+					continue
+				end
+				local apart = corner.X + newWidth <= other.X
+					or other.X + otherSize.X <= corner.X
+					or corner.Y + newHeight <= other.Y
+					or other.Y + otherSize.Y <= corner.Y
+				if not apart then
+					return
+				end
+			end
+		end
+	end
+	grown[button] = { size = size, position = position }
+	button.Size = UDim2.new(size.X.Scale, newWidth, size.Y.Scale, newHeight)
 	if not arranged then
 		local anchor = button.AnchorPoint
 		button.Position = position

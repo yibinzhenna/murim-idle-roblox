@@ -194,6 +194,13 @@ do
 	end)
 end
 
+-- The HUD is composed for landscape; a portrait phone has no room for the bottom bar, so hold the screen in
+-- landscape (either way up).
+pcall(function(): any
+	playerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
+	return nil
+end)
+
 -- The game is a 2D idle battle with no player character to steer, so the mobile thumbstick and jump button
 -- would only cover the bottom corners of the HUD (and swallow taps there). Hide them.
 pcall(function(): any
@@ -242,8 +249,8 @@ root.Name = "Root"
 local rootScale: UIScale = make("UIScale", {}, root)
 
 local function rescale()
-	local camera = Workspace.CurrentCamera
-	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	-- The whole screen (this ScreenGui is full bleed), not the camera's safe-area ViewportSize.
+	local viewport = Viewport.size()
 	local scale = math.clamp(viewport.Y / REF_HEIGHT, 0.6, 2)
 	if viewport.X / scale < MIN_WIDTH then
 		scale = viewport.X / MIN_WIDTH
