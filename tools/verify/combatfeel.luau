@@ -211,6 +211,12 @@ for _, arena in { 2, 1, 0.75, 0.5, 0.42, 0.3 } do
 	check(pixels >= Feel.METER_MIN_SCREEN_PIXELS, `energy meter is {pixels}px on screen at arena scale {arena}`)
 end
 equal(Feel.meterHeight(1), Feel.METER_PIXELS, "desktop meter is thin")
+-- Boss telegraph: a full crimson pulse (two swells) stays under 3 Hz; the copy is what the plaque shows.
+check(1 / (Feel.TELEGRAPH_PULSE_SECONDS * 2) <= 3, "the telegraph pulses faster than 3 Hz")
+equal(Feel.TELEGRAPH.hanzi, "蓄勢", "telegraph hanzi")
+equal(Feel.SECOND_FORM.hanzi, "二重", "second form hanzi")
+equal(Feel.STAMPS.broken.hanzi, "破", "interrupt stamp hanzi")
+equal(Feel.STAMPS.broken.text, "Broken!", "interrupt stamp text")
 check(Feel.meterHeight(0 / 0) == Feel.METER_PIXELS and Feel.meterHeight(0) == Feel.METER_PIXELS, "meter guards")
 equal(Feel.STAMPS.wave.hanzi, "波", "wave stamp hanzi")
 equal(Feel.STAMPS.wave.text, "Wave Cleared", "wave stamp text")

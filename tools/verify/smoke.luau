@@ -2195,7 +2195,8 @@ else
 			hp = hp,
 			maxHp = hp,
 			isBoss = isBoss,
-			energy = if side == "ally" then 0.5 else nil,
+			energy = if side == "ally" then 0.5 else if isBoss then 0.2 else nil,
+			techniqueId = if isBoss then "iron_fang_gou" else nil,
 		}
 	end
 	local heroFx = { faction = "MountHua", heroId = "lin_mei", weapon = "sword", crit = true, ultimate = false }
@@ -2306,6 +2307,78 @@ else
 			return meter.Size.X.Scale == 1
 		end) then
 			problem = `Inner Energy meter not clamped to full: {meter.Size.X.Scale}`
+			continue
+		end
+		-- The boss drops into its second form and gathers force: the one-time banner, the warning plaque
+		-- naming its technique, and the vignette along the screen edges.
+		toClient(battleAction, {
+			id = id,
+			round = 2,
+			action = {
+				actor = "e2",
+				kind = "charge",
+				hits = {},
+				techniqueId = "iron_fang_gou",
+				charging = 1,
+				phase = 2,
+			},
+			fx = { faction = "Bandit", heroId = "", weapon = "sword", crit = false, ultimate = false },
+			energy = { a1 = 1, e2 = 1 },
+			charging = { e2 = 1 },
+		})
+		local plaque = findPath(field, "CombatFeel/ChargePlaque")
+		local vignette = findPath(playerGui, "MurimArena/Root/ChargeVignette")
+		local plaqueHanzi = plaque and findPath(plaque, "Hanzi")
+		local plaqueTitle = plaque and findPath(plaque, "Title")
+		local formHanzi = findPath(plate, "Hanzi")
+		if
+			not plaque
+			or not vignette
+			or not settled(function()
+				return plaque.Visible and vignette.Visible and plaqueHanzi.Text == "狼牙突"
+			end)
+			or plaqueHanzi.TextSize < 26
+			or plaqueTitle.TextSize < 26
+			or not string.find(plaqueTitle.Text, "蓄勢 · Gathering Force", 1, true)
+			or findPath(plaque, "English").TextSize < 15
+		then
+			problem =
+				`boss telegraph wrong: plaque {plaque and plaque.Visible}, hanzi {plaqueHanzi and plaqueHanzi.Text}`
+			continue
+		end
+		if not formHanzi or formHanzi.Text ~= "二重" or findPath(plate, "English").Text ~= "Second Form" then
+			problem = `second-form banner wrong: {formHanzi and formHanzi.Text}`
+			continue
+		end
+		-- A hero's stun breaks the cast: the plaque and vignette go, the "Broken!" stamp lands.
+		toClient(battleAction, {
+			id = id,
+			round = 2,
+			action = {
+				actor = "a1",
+				kind = "interrupt",
+				casterId = "a1",
+				techniqueId = "song_yuan",
+				results = { { targetId = "e2", damage = 10, hp = 890, stunTurns = 1, interrupt = true } },
+				hits = { { target = "e2", amount = 10, crit = false, hp = 890 } },
+			},
+			fx = { faction = "MountHua", heroId = "lin_mei", weapon = "sword", crit = false, ultimate = true },
+			energy = { a1 = 0, e2 = 0 },
+			charging = {},
+		})
+		local brokenText = findPath(field, "CombatFeel/ClearStamp/Text")
+		local brokenHanzi = findPath(field, "CombatFeel/ClearStamp/Hanzi")
+		if
+			not brokenText
+			or not settled(function()
+				return not plaque.Visible and not vignette.Visible and brokenText.Text == "Broken!"
+			end)
+			or brokenHanzi.Text ~= "破"
+			or brokenHanzi.TextSize < 26
+			or formHanzi.Text ~= "北斗陣"
+		then
+			problem =
+				`interrupt wrong: plaque {plaque.Visible}, stamp {brokenText and brokenText.Text}, banner {formHanzi.Text}`
 			continue
 		end
 		-- Hero signature technique that fells the boss (banner with its hanzi + killing blow). The

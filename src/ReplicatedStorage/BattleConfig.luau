@@ -38,13 +38,16 @@ export type Unit = {
 	def: number,
 	spd: number,
 	isBoss: boolean,
-	skill: string?,
 	actions: number,
 	-- Signature technique state (Shared/Techniques). Lives only for the battle; never saved.
 	energy: number,
 	shield: number,
 	stun: number,
 	stunGuard: number,
+	-- Bosses: turns left gathering force (0 = not charging), form (1, then 2 below half HP), rage spent.
+	charging: number,
+	phase: number,
+	raged: boolean,
 }
 
 export type DialogueLine = {
@@ -77,10 +80,13 @@ export type Hit = {
 
 export type Action = {
 	actor: string,
-	kind: "hit" | "heal" | "skill" | "technique",
-	skill: string?,
-	-- For "technique", `hits` holds only the damage dealt; `results` is everything the cast did.
+	-- "charge": a boss gathers force this turn (`charging` turns left, `phase` 2 when its second form began).
+	-- "interrupt": a technique whose stun broke a charging boss's cast (see `results[n].interrupt`).
+	kind: "hit" | "heal" | "technique" | "charge" | "interrupt",
+	-- For "technique" / "interrupt", `hits` holds only the damage dealt; `results` is everything the cast did.
 	hits: { Hit },
+	charging: number?,
+	phase: number?,
 	casterId: string?,
 	techniqueId: string?,
 	results: { Techniques.Result }?,
@@ -116,8 +122,6 @@ BattleConfig.DAMAGE_SCALE = 1.8
 BattleConfig.CRIT_CHANCE = 0.12
 BattleConfig.CRIT_MULTIPLIER = 1.5
 BattleConfig.SUPPORT_HEAL_THRESHOLD = 0.6
-BattleConfig.BOSS_SKILL_EVERY = 3
-BattleConfig.BOSS_SKILL_POWER = 0.6
 
 BattleConfig.LEVEL_STAT_GROWTH = 1.11
 BattleConfig.STAGE_ENEMY_GROWTH = 1.16
@@ -532,12 +536,14 @@ local function makeUnit(template: UnitTemplate, side: Side, slot: number, scale:
 		def = math.floor(template.def * scale),
 		spd = template.spd,
 		isBoss = isBoss,
-		skill = nil,
 		actions = 0,
 		energy = 0,
 		shield = 0,
 		stun = 0,
 		stunGuard = 0,
+		charging = 0,
+		phase = 1,
+		raged = false,
 	}
 end
 
@@ -570,9 +576,7 @@ end
 function BattleConfig.buildStoryEnemies(stage: number): { Unit }
 	local story = BattleConfig.getStoryStage(stage)
 	local scale = stageScale(stage)
-	local bossUnit = makeUnit(story.boss, "enemy", 1, scale, true)
-	bossUnit.skill = story.skill
-	local enemies = { bossUnit }
+	local enemies = { makeUnit(story.boss, "enemy", 1, scale, true) }
 	for index, mobId in story.minions do
 		table.insert(enemies, makeUnit(BattleConfig.Mobs[mobId], "enemy", index + 1, scale, false))
 	end
@@ -661,14 +665,14 @@ end
 
 -- Inner Energy only builds on units that have a technique to spend it on.
 local function charge(unit: Unit, amount: number)
-	if unit.hp > 0 and Techniques.get(unit.id) then
+	if unit.hp > 0 and Techniques.get(unit.id, unit.isBoss) then
 		unit.energy = Techniques.gain(unit.energy, amount)
 	end
 end
 
 -- Share of the unit's meter that is full (0..1); nil when it has no technique.
 function BattleConfig.energyRatio(unit: Unit): number?
-	local technique = Techniques.get(unit.id)
+	local technique = Techniques.get(unit.id, unit.isBoss)
 	return if technique then Techniques.ratio(unit.energy, technique.energyCost) else nil
 end
 
@@ -702,6 +706,7 @@ local function cast(
 	local allies = living(battle, actor.side) :: { any }
 	local results = Techniques.resolve(technique, actor, allies, foes :: { any }, random)
 	local hits: { Hit } = {}
+	local interrupted = false
 	for _, result in results do
 		local target = battle.byUid[result.targetId]
 		if result.damage then
@@ -716,12 +721,23 @@ local function cast(
 		end
 		if result.stunTurns and target.hp > 0 then
 			target.stun = result.stunTurns
+			if target.charging > 0 then
+				-- The stun breaks the cast: the force gathered is lost.
+				target.charging = 0
+				target.energy = 0
+				result.interrupt = true
+				interrupted = true
+			end
+		end
+		if result.rage and not target.raged then
+			target.raged = true
+			target.atk = math.floor(target.atk * result.rage)
 		end
 		result.hp = target.hp
 	end
 	return {
 		actor = actor.uid,
-		kind = "technique",
+		kind = if interrupted then "interrupt" else "technique",
 		hits = hits,
 		casterId = actor.uid,
 		techniqueId = actor.id,
@@ -748,8 +764,33 @@ function BattleConfig.act(battle: Battle, actor: Unit, random: () -> number): Ac
 	actor.stunGuard = math.max(0, actor.stunGuard - 1)
 	actor.actions += 1
 
-	local technique = Techniques.get(actor.id)
-	if technique and actor.energy >= technique.energyCost then
+	local technique = Techniques.get(actor.id, actor.isBoss)
+	if technique and technique.chargeTurns then
+		-- A boss gathers force for `chargeTurns` turns (attacking in none of them), then unleashes.
+		if actor.charging > 0 then
+			actor.charging -= 1
+			if actor.charging == 0 then
+				return cast(battle, actor, technique, foes, random)
+			end
+			return { actor = actor.uid, kind = "charge", hits = {}, techniqueId = actor.id, charging = actor.charging }
+		end
+		local secondForm = actor.phase == 1 and actor.hp < actor.maxHp * Techniques.PHASE_TWO_HP
+		if secondForm then
+			actor.phase = 2
+		end
+		if secondForm or actor.energy >= technique.energyCost then
+			actor.energy = technique.energyCost
+			actor.charging = technique.chargeTurns
+			return {
+				actor = actor.uid,
+				kind = "charge",
+				hits = {},
+				techniqueId = actor.id,
+				charging = actor.charging,
+				phase = if secondForm then 2 else nil,
+			}
+		end
+	elseif technique and actor.energy >= technique.energyCost then
 		return cast(battle, actor, technique, foes, random)
 	end
 	charge(actor, Techniques.ENERGY_PER_ATTACK)
@@ -773,14 +814,6 @@ function BattleConfig.act(battle: Battle, actor: Unit, random: () -> number): Ac
 				hits = { { target = wounded.uid, amount = amount, crit = false, hp = wounded.hp } },
 			}
 		end
-	end
-
-	if actor.isBoss and actor.actions % BattleConfig.BOSS_SKILL_EVERY == 0 then
-		local hits = {}
-		for _, foe in foes do
-			table.insert(hits, strike(actor, foe, random, BattleConfig.BOSS_SKILL_POWER))
-		end
-		return { actor = actor.uid, kind = "skill", skill = actor.skill, hits = hits }
 	end
 
 	return { actor = actor.uid, kind = "hit", hits = { strike(actor, pickTarget(actor, foes), random, 1) } }

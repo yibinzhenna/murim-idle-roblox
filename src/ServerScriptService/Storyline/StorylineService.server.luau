@@ -157,15 +157,12 @@ local function buildAllies(player: Player): { Unit }
 end
 
 local function buildEnemies(stageIndex: number): { Unit }
-	local stage = StorylineConfig.getStage(stageIndex) :: StorylineConfig.Stage
 	local enemies = BattleConfig.buildSquad(StorylineConfig.buildEnemyTemplates(stageIndex), 1)
 	for slot, unit in enemies do
 		unit.side = "enemy"
 		unit.uid = `e{slot}`
-		if slot == 1 then
-			unit.isBoss = true
-			unit.skill = stage.boss.skill
-		end
+		-- The boss's technique comes from Shared/Techniques.ByBoss, by its id.
+		unit.isBoss = slot == 1
 	end
 	return enemies
 end

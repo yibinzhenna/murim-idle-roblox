@@ -4,7 +4,8 @@
 	Combat feel for the Murim Arena, drawn from the rules in Shared/CombatFeel: the weight of a blow
 	(hit-stop, knockback, flash, shake), pooled floating damage numerals, the skill banner with its
 	ink-brush streak, the per-kind flourish of a signature technique, the ink wash of a fallen unit and
-	the wave-clear stamp.
+	the wave-clear stamp, and the telegraph of a boss gathering force (warning plaque, crimson meter pulse
+	and edge vignette).
 
 	MurimArenaUI calls in from its BattleAction / BattleEnd handlers; nothing here talks to the server.
 	Everything is built once in `mount` and reused, so a running fight creates no Instances. To remove the
@@ -50,6 +51,14 @@ type Banner = {
 }
 type Mark = { holder: Frame, scale: UIScale, ring: Frame, line: UIStroke, petals: Frame, glyph: TextLabel }
 type Arc = { frame: Frame, line: UIStroke, wipe: UIGradient }
+type Telegraph = {
+	plate: CanvasGroup,
+	scale: UIScale,
+	hanzi: TextLabel,
+	english: TextLabel,
+	vignette: Frame,
+	edges: { Frame },
+}
 type Stamp = { plate: CanvasGroup, scale: UIScale, hanzi: TextLabel, text: TextLabel }
 
 local Colors = UITheme.Colors
@@ -84,11 +93,14 @@ local BANNER_STYLES = {
 	},
 }
 -- Per-kind flourish of a signature technique. A strike has none: the banner and the blow carry it.
-local FLOURISH_STYLES: { [string]: { color: Color3, petals: boolean, glyph: string } } = {
-	heal = { color = rgb(143, 224, 164), petals = true, glyph = "" },
-	shield = { color = Colors.Gold, petals = false, glyph = "" },
-	stun = { color = rgb(168, 132, 214), petals = false, glyph = "雷" },
+local FLOURISH_STYLES: { [string]: { color: Color3, ring: boolean, petals: boolean, glyph: string } } = {
+	heal = { color = rgb(143, 224, 164), ring = false, petals = true, glyph = "" },
+	shield = { color = Colors.Gold, ring = true, petals = false, glyph = "" },
+	stun = { color = rgb(168, 132, 214), ring = true, petals = false, glyph = "雷" },
+	-- Shattered seal of a broken boss cast: the gold ring with its shards flying apart.
+	interrupt = { color = Colors.Gold, ring = true, petals = true, glyph = "" },
 }
+local TELEGRAPH_CRIMSON = rgb(196, 44, 40)
 local BANNER_REST = UDim2.new(0.5, 0, 0.05, 0)
 local STAMP_REST = UDim2.new(0.5, 0, 0.3, 0)
 local LOTUS_GLYPH = "蓮"
@@ -116,6 +128,9 @@ local markPool = CombatFeel.newPool(CombatFeel.MAX_FLOURISHES)
 local arc: Arc? = nil
 local arcToken = 0
 local lastFlourish = 0 / 0
+local telegraph: Telegraph? = nil
+local telegraphMeter: Frame? = nil
+local telegraphTweens: { Tween } = {}
 local stamp: Stamp? = nil
 local stampToken = 0
 -- Rest position of a figure that is being knocked back, so overlapping blows never drift it.
@@ -491,6 +506,91 @@ local function buildArc(parent: Frame): Arc
 	return { frame = frame, line = line, wipe = wipe }
 end
 
+-- Warning plaque shown while a boss gathers force, and the crimson vignette along the screen edges.
+-- `screen` is the full-screen arena root; the vignette sits under the HUD.
+local function buildTelegraph(parent: Frame, screen: Instance): Telegraph
+	local plate: CanvasGroup = make("CanvasGroup", {
+		Name = "ChargePlaque",
+		Size = UDim2.fromOffset(400, 84),
+		Position = BANNER_REST + UDim2.fromOffset(0, 104),
+		AnchorPoint = Vector2.new(0.5, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 12,
+	}, parent)
+	local scale: UIScale = make("UIScale", {}, plate)
+	round(plate, UDim.new(0, 8))
+	make("UIStroke", { Color = Colors.Gold, Thickness = 2.5 }, plate)
+	lacquer(plate, 11).Color = ColorSequence.new(Colors.CinnabarBright, rgb(112, 30, 26))
+	local title: TextLabel = make("TextLabel", {
+		Name = "Title",
+		Size = UDim2.new(1, -24, 0, 36),
+		Position = UDim2.fromOffset(12, 6),
+		BackgroundTransparency = 1,
+		Text = `{CombatFeel.TELEGRAPH.hanzi} · {CombatFeel.TELEGRAPH.text}`,
+		ZIndex = 13,
+	}, plate)
+	UITheme.applyHanzi(title, UITheme.TextSize.HanziMin)
+	make("UIStroke", { Color = Colors.InkStroke, Thickness = 2 }, title)
+	local hanzi: TextLabel = make("TextLabel", {
+		Name = "Hanzi",
+		Size = UDim2.new(0.5, -16, 0, 36),
+		Position = UDim2.fromOffset(12, 42),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextXAlignment = Enum.TextXAlignment.Right,
+		ZIndex = 13,
+	}, plate)
+	UITheme.applyHanzi(hanzi, UITheme.TextSize.Hanzi)
+	hanzi.TextColor3 = Colors.TextGold
+	make("UIStroke", { Color = Colors.InkStroke, Thickness = 2 }, hanzi)
+	local english: TextLabel = make("TextLabel", {
+		Name = "English",
+		Size = UDim2.new(0.5, -16, 0, 36),
+		Position = UDim2.new(0.5, 4, 0, 42),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextSize = UITheme.TextSize.Button,
+		TextColor3 = Colors.TextGold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		FontFace = UITheme.Faces.Title,
+		ZIndex = 13,
+	}, plate)
+	make("UIStroke", { Color = Colors.InkStroke, Thickness = 1.5 }, english)
+
+	local vignette: Frame = make("Frame", {
+		Name = "ChargeVignette",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 6,
+	}, screen)
+	local edges: { Frame } = {}
+	-- Left, right, top, bottom: the gradient fades each band toward the middle of the screen.
+	local sizes =
+		{ UDim2.fromScale(0.1, 1), UDim2.fromScale(0.1, 1), UDim2.fromScale(1, 0.12), UDim2.fromScale(1, 0.12) }
+	local spots = { UDim2.fromScale(0, 0), UDim2.fromScale(0.9, 0), UDim2.fromScale(0, 0), UDim2.fromScale(0, 0.88) }
+	for index, rotation in { 0, 180, 90, 270 } do
+		local edge: Frame = make("Frame", {
+			Name = `Edge{index}`,
+			Size = sizes[index],
+			Position = spots[index],
+			BackgroundColor3 = TELEGRAPH_CRIMSON,
+			BorderSizePixel = 0,
+			ZIndex = 6,
+		}, vignette)
+		make("UIGradient", {
+			Rotation = rotation,
+			Transparency = NumberSequence.new(0.55, 1),
+		}, edge)
+		edges[index] = edge
+	end
+	return { plate = plate, scale = scale, hanzi = hanzi, english = english, vignette = vignette, edges = edges }
+end
+
 local function buildStamp(parent: Frame): Stamp
 	local plate: CanvasGroup = make("CanvasGroup", {
 		Name = "ClearStamp",
@@ -550,6 +650,9 @@ function CombatFeelFX.mount(field: Frame, figHeight: number, scale: UIScale?)
 	if layer then
 		layer:Destroy()
 	end
+	if telegraph then
+		telegraph.vignette:Destroy()
+	end
 	figureHeight = figHeight
 	arenaScale = scale
 	local created: Frame = make("Frame", {
@@ -579,6 +682,7 @@ function CombatFeelFX.mount(field: Frame, figHeight: number, scale: UIScale?)
 		marks[slot] = buildMark(created)
 	end
 	arc = buildArc(created)
+	telegraph = buildTelegraph(created, field.Parent or field)
 	banner = buildBanner(created)
 	stamp = buildStamp(created)
 end
@@ -633,6 +737,7 @@ function CombatFeelFX.clear()
 	if arc then
 		arc.frame.Visible = false
 	end
+	CombatFeelFX.telegraph(nil)
 end
 
 -- Floating numeral over the unit standing at `at`. `key` (the unit's uid) groups a burst on one target so
@@ -863,7 +968,7 @@ function CombatFeelFX.flourish(kind: string, targets: { UDim2 }, facing: number)
 		end
 		local mark = marks[slot]
 		mark.holder.Position = body(at)
-		mark.ring.Visible = not look.petals
+		mark.ring.Visible = look.ring
 		mark.line.Color = look.color
 		mark.line.Transparency = 0.1
 		mark.petals.Visible = look.petals
@@ -871,6 +976,7 @@ function CombatFeelFX.flourish(kind: string, targets: { UDim2 }, facing: number)
 		mark.glyph.TextColor3 = Colors.HanziCream
 		mark.glyph.TextTransparency = 0
 		for _, petal in mark.petals:GetChildren() do
+			(petal :: Frame).BackgroundColor3 = look.color;
 			(petal :: Frame).BackgroundTransparency = 0.45
 			tween(petal, duration, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		end
@@ -886,6 +992,54 @@ function CombatFeelFX.flourish(kind: string, targets: { UDim2 }, facing: number)
 				mark.holder.Visible = false
 			end
 		end)
+	end
+end
+
+-- A boss gathers force: the warning plaque names the technique that is coming, the boss's Inner Energy
+-- `meter` turns crimson and the screen edges take a crimson vignette; meter and vignette swell slowly
+-- (still under ReduceMotion). Pass nil when the cast lands, is broken, or the boss falls.
+function CombatFeelFX.telegraph(technique: { hanzi: string, english: string }?, meter: Frame?)
+	for _, running in telegraphTweens do
+		running:Cancel()
+	end
+	table.clear(telegraphTweens)
+	local previous = telegraphMeter
+	if previous and previous.Parent then
+		previous.BackgroundTransparency = 0
+	end
+	telegraphMeter = nil
+	local parts = telegraph
+	if not parts then
+		return
+	end
+	local show = technique ~= nil and parts.plate.Parent ~= nil and gateOpen()
+	parts.plate.Visible = show
+	parts.vignette.Visible = show
+	if not show or not technique then
+		return
+	end
+	parts.hanzi.Text = technique.hanzi
+	parts.english.Text = technique.english
+	local arena = arenaScale
+	parts.scale.Scale = CombatFeel.textScale(if arena then arena.Scale else 1, false)
+	local pulsing: { Frame } = table.clone(parts.edges)
+	if meter then
+		meter.BackgroundColor3 = TELEGRAPH_CRIMSON
+		telegraphMeter = meter
+		table.insert(pulsing, meter)
+	end
+	for _, piece in pulsing do
+		piece.BackgroundTransparency = 0
+	end
+	if reducedMotion() then
+		return
+	end
+	local swell =
+		TweenInfo.new(CombatFeel.TELEGRAPH_PULSE_SECONDS, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+	for _, piece in pulsing do
+		local running = TweenService:Create(piece, swell, { BackgroundTransparency = 0.5 })
+		table.insert(telegraphTweens, running)
+		running:Play()
 	end
 end
 
@@ -924,7 +1078,7 @@ function CombatFeelFX.dissolve(figure: CanvasGroup, scale: UIScale?, at: UDim2, 
 end
 
 -- Gold stamp for a cleared idle wave ("wave", with the gong) or a won story stage ("stage").
-function CombatFeelFX.stamp(kind: "wave" | "stage")
+function CombatFeelFX.stamp(kind: "wave" | "stage" | "broken")
 	local parts = stamp
 	if not parts or not parts.plate.Parent or not gateOpen() then
 		return
