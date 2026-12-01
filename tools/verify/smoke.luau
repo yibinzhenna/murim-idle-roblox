@@ -2577,6 +2577,10 @@ do
 	if not config then
 		fail(where, "StorylineConfig could not be required")
 	else
+		local bossSprites: any = nil
+		asClient(function()
+			bossSprites = requireModule(METHODS.FindFirstChild(shared, "BossSprites"))
+		end)
 		local act = config.getAct(1)
 		local chapters = {}
 		for _, episode in config.Episodes do
@@ -2604,7 +2608,11 @@ do
 				fail(where, `{source}: bad side "{line.side}"`)
 			elseif #line.text == 0 or #line.text > 150 then
 				fail(where, `{source}: line of {#line.text} characters will not fit the scroll: {line.text}`)
-			elseif line.portrait ~= nil and config.Portraits[line.portrait] == nil then
+			elseif
+				line.portrait ~= nil
+				and config.Portraits[line.portrait] == nil
+				and not bossSprites.has(line.portrait)
+			then
 				fail(where, `{source}: unknown portrait key "{line.portrait}"`)
 			end
 		end
@@ -2750,7 +2758,7 @@ do
 			end
 		end
 
-		-- Boss entrance: each named Act I boss has a pixel sprite and a hanzi epithet; the act boss gets petals,
+		-- Boss entrance: every Storyline boss has its own pixel sprite and hanzi epithet; each act's final boss gets a flourish,
 		-- and a tap ends the entrance early.
 		where = "boss entrance"
 		local spritesModule = findPath(game, "ReplicatedStorage/Shared/BossSprites")
@@ -2760,21 +2768,38 @@ do
 			sprites = requireModule(spritesModule)
 			heroSprites = requireModule(findPath(game, "ReplicatedStorage/HeroSpriteAssets"))
 		end)
-		local own = { steward_gou = true, zhao_kun = true, tie_heng = true, bai_wuchen = true }
-		for index = act.firstStage, act.lastStage do
-			local boss = config.getStage(index).boss
-			if not own[boss.id] then
-				continue
+		-- Every Storyline boss, in every act, wears its own sprite: keyed by its boss id, shared with no other
+		-- boss, never an uploaded hero sprite, and spoken with in dialogue under that same face.
+		local bossCount = 0
+		for index = 1, #config.Stages do
+			local stage = config.getStage(index)
+			local boss = stage.boss
+			bossCount += 1
+			if type(boss.hanzi) ~= "string" or boss.hanzi == "" then
+				fail(where, `{boss.id} has no hanzi epithet`)
 			end
-			own[boss.id] = nil
-			if not boss.hanzi or not boss.portrait or not sprites.has(boss.portrait) then
-				fail(where, `{boss.id} has no pixel sprite or hanzi epithet of its own`)
-			elseif heroSprites.GetExactSprite(boss.sprite) ~= nil then
-				fail(where, `{boss.id} still borrows the uploaded "{boss.sprite}" sprite`)
+			if not sprites.has(boss.id) then
+				fail(where, `{boss.id} has no BossSprites entry of its own`)
+			elseif boss.portrait ~= boss.id or boss.sprite ~= boss.id then
+				fail(where, `{boss.id} points at "{boss.portrait}" / "{boss.sprite}" instead of its own sprite`)
+			end
+			if heroSprites.GetExactSprite(boss.sprite) ~= nil or heroSprites.GetExactSprite(boss.portrait) ~= nil then
+				fail(where, `{boss.id} still borrows an uploaded hero sprite`)
+			end
+			if not entrance.has(boss) then
+				fail(where, `{boss.id} gets no boss entrance`)
+			end
+			local versus = config.getVersusLine(stage)
+			if versus.side == "enemy" and versus.portrait ~= boss.id then
+				fail(where, `{boss.id} speaks under the "{versus.portrait}" portrait`)
 			end
 		end
-		for id in own do
-			fail(where, `{id} is not the boss of any Act I stage`)
+		local spriteCount = 0
+		for _ in sprites.Sprites do
+			spriteCount += 1
+		end
+		if spriteCount ~= bossCount then
+			fail(where, `{spriteCount} boss sprites for {bossCount} Storyline bosses: a sprite is shared or unused`)
 		end
 		for key, sprite in sprites.Sprites do
 			if #sprite.rows ~= sprites.HEIGHT then
@@ -2791,13 +2816,41 @@ do
 				end
 			end
 		end
+		-- Each act's final boss lands with a flourish of their own.
+		for actNumber, piece in { "Petal", "Leaf", "Mist" } do
+			local finalBoss = config.getStage(config.getAct(actNumber).lastStage).boss
+			local finished: boolean? = nil
+			spawnIn(clientCtx, function()
+				finished = entrance.play(finalBoss)
+			end)
+			local shown = waitUntil(1, function()
+				local layer = findPath(playerGui, "BossEntrance/Stage/Flourish")
+				return if layer and #S[layer].children > 0 then layer else nil
+			end)
+			if not shown then
+				fail(where, `{finalBoss.id}'s entrance has no flourish`)
+			elseif S[S[shown].children[1]].name ~= piece then
+				fail(where, `{finalBoss.id}'s flourish is "{S[S[shown].children[1]].name}", expected "{piece}"`)
+			elseif #S[shown].children > 20 then
+				fail(
+					where,
+					`{finalBoss.id}'s flourish uses {#S[shown].children} instances, over the mobile budget of 20`
+				)
+			end
+			if actNumber > 1 then
+				press(METHODS.FindFirstChild(METHODS.FindFirstChild(playerGui, "BossEntrance"), "SkipCatcher"))
+			end
+			waitUntil(4, function()
+				return finished ~= nil
+			end)
+		end
 		local rival = config.getStage(act.lastStage).boss
 		local wasSkipped: boolean? = nil
 		spawnIn(clientCtx, function()
 			wasSkipped = entrance.play(rival)
 		end)
 		local petals = waitUntil(1, function()
-			local layer = findPath(playerGui, "BossEntrance/Stage/Petals")
+			local layer = findPath(playerGui, "BossEntrance/Stage/Flourish")
 			return if layer and #S[layer].children > 0 then layer else nil
 		end)
 		local plate = findPath(playerGui, "BossEntrance/Stage/NamePlate")

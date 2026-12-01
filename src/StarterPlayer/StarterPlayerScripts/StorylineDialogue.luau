@@ -255,11 +255,15 @@ local function fillPortrait(holder: Frame, line: Line, faceLeft: boolean)
 		drawSilhouette(holder, line.portrait, placeholder, faceLeft)
 		return
 	end
-	local sprite = HeroSpriteAssets.CreateSpriteLabel(line.sprite or line.speaker, line.faction, {
-		flipX = faceLeft,
-		size = UDim2.fromScale(1, 1),
-		parent = holder :: Instance,
-	})
+	-- Hero sprites are for allies and narrators only: a foe without art of their own gets the seal below,
+	-- never one of the player's disciples.
+	local sprite = if line.side == "enemy"
+		then nil
+		else HeroSpriteAssets.CreateSpriteLabel(line.sprite or line.speaker, line.faction, {
+			flipX = faceLeft,
+			size = UDim2.fromScale(1, 1),
+			parent = holder :: Instance,
+		})
 	if sprite then
 		return
 	end
