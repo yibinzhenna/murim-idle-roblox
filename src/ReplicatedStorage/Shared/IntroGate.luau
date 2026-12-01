@@ -8,6 +8,8 @@
 
 	Inputs:  STORY_DONE_ATTRIBUTE  set once by DialogueUI when its opening scene has nothing left to show.
 	         OnboardingConfig.ATTRIBUTE  server-owned step; 0 is the welcome scroll, anything later is play.
+	         ABORTED_ATTRIBUTE  set by DialogueUI when the intro broke and was cleared away; opens the gate
+	         by itself, so a failed intro never leaves the player in silence.
 	Output:  ATTRIBUTE on the local Player, kept current by IntroGate.watch (AudioManager starts it).
 ]]
 
@@ -17,6 +19,7 @@ local IntroGate = {}
 
 IntroGate.ATTRIBUTE = "MurimIntroFinished"
 IntroGate.STORY_DONE_ATTRIBUTE = "MurimStoryIntroDone"
+IntroGate.ABORTED_ATTRIBUTE = "MurimIntroAborted"
 -- First onboarding step that is play rather than Elder Shen's welcome scroll.
 IntroGate.FIRST_PLAY_STEP = 1
 
@@ -31,15 +34,17 @@ end
 -- Client only. Publishes ATTRIBUTE now and whenever an input changes.
 function IntroGate.watch(player: Player)
 	local function update()
-		local finished = IntroGate.isFinished(
-			player:GetAttribute(IntroGate.STORY_DONE_ATTRIBUTE),
-			player:GetAttribute(OnboardingConfig.ATTRIBUTE)
-		)
+		local finished = player:GetAttribute(IntroGate.ABORTED_ATTRIBUTE) == true
+			or IntroGate.isFinished(
+				player:GetAttribute(IntroGate.STORY_DONE_ATTRIBUTE),
+				player:GetAttribute(OnboardingConfig.ATTRIBUTE)
+			)
 		if IntroGate.isOpen(player) ~= finished then
 			player:SetAttribute(IntroGate.ATTRIBUTE, finished)
 		end
 	end
 	player:GetAttributeChangedSignal(IntroGate.STORY_DONE_ATTRIBUTE):Connect(update)
+	player:GetAttributeChangedSignal(IntroGate.ABORTED_ATTRIBUTE):Connect(update)
 	player:GetAttributeChangedSignal(OnboardingConfig.ATTRIBUTE):Connect(update)
 	update()
 end

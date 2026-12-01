@@ -785,12 +785,56 @@ local function onSummonResult(result: Summons.SummonResult)
 	task.spawn(hideAll, ui)
 end
 
+-- The opening scene covers the whole screen, so a fault in it must not strand the player behind it: the
+-- scene is taken down, the HUD underneath is playable, and the intro gate opens. Nothing is reported to
+-- the server, so the intro is offered again on the next join.
+local function abandonIntro(message: string)
+	warn(`DialogueUI: the opening scene failed and was closed.\n{message}`)
+	phase = "done"
+	local ui = refs
+	refs = nil
+	if ui then
+		pcall(function()
+			ui.screenGui:Destroy()
+			ui.skip.destroy()
+			return nil
+		end)
+	end
+	player:SetAttribute(IntroGate.STORY_DONE_ATTRIBUTE, true)
+	player:SetAttribute(IntroGate.ABORTED_ATTRIBUTE, true)
+end
+
 local function onSummonAnimationClosed(isTutorial: boolean)
 	local ui = refs
 	if not ui or not isTutorial or phase ~= "revealing" then
 		return
 	end
-	task.spawn(runPostSummon, ui)
+	task.spawn(function()
+		local ok, message = xpcall(function()
+			runPostSummon(ui)
+			return nil
+		end, debug.traceback)
+		if not ok then
+			abandonIntro(tostring(message))
+		end
+	end)
+end
+
+local function guarded(scene: (ui: Refs) -> ())
+	local ok, message = xpcall(function()
+		scene(getRefs())
+		return nil
+	end, debug.traceback)
+	if not ok then
+		abandonIntro(tostring(message))
+	end
+end
+
+local function runTutorialOnly(ui: Refs)
+	showScene(ui)
+	ui.chapterCard.GroupTransparency = 1
+	task.spawn(showDialogue, ui)
+	runTutorialPrompt(ui)
 end
 
 local function onStateSync(state: { prologueCompleted: boolean, tutorialSummonClaimed: boolean })
@@ -800,14 +844,10 @@ local function onStateSync(state: { prologueCompleted: boolean, tutorialSummonCl
 	end
 
 	if not state.prologueCompleted then
-		local ui = getRefs()
-		task.spawn(runPrologue, ui)
+		phase = "prologue"
+		task.spawn(guarded, runPrologue)
 	elseif not state.tutorialSummonClaimed then
-		local ui = getRefs()
-		showScene(ui)
-		ui.chapterCard.GroupTransparency = 1
-		task.spawn(showDialogue, ui)
-		runTutorialPrompt(ui)
+		guarded(runTutorialOnly)
 	else
 		phase = "done"
 		player:SetAttribute(IntroGate.STORY_DONE_ATTRIBUTE, true)

@@ -41,6 +41,8 @@ export type Options = {
 PrologueCinematic.GUI_NAME = "PrologueCinematic"
 PrologueCinematic.SKIP_GUI_NAME = "PrologueSkip"
 PrologueCinematic.DISPLAY_ORDER = 30
+-- Failsafe: the film never holds the screen longer than this, whatever went wrong with its clock.
+PrologueCinematic.MAX_SECONDS = PrologueTimeline.TOTAL_SECONDS + 6
 
 -- Scene art is laid out on a 1280x720 stage scaled to cover the screen; text sits on a 960x540 overlay
 -- scaled to fit inside it, so no subtitle or title is ever cropped on a narrow phone.
@@ -1256,14 +1258,18 @@ function PrologueCinematic.isPlaying(): boolean
 	return playing
 end
 
-function PrologueCinematic.play(options: Options?): boolean
-	if playing then
-		return false
-	end
-	playing = true
+type Session = {
+	scene: Scene?,
+	run: Run?,
+	skip: SkipPlaque.Plaque?,
+	stepper: RBXScriptConnection?,
+}
 
-	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+-- Builds the film and yields until it ends. Everything it creates is recorded on `session` first, so
+-- PrologueCinematic.play can take it all down again even when a line in here throws.
+local function film(session: Session, playerGui: Instance): boolean
 	local scene = build(playerGui)
+	session.scene = scene
 	local run: Run = {
 		scene = scene,
 		still = CombatVFX.isReducedMotion(),
@@ -1271,18 +1277,20 @@ function PrologueCinematic.play(options: Options?): boolean
 		subtitleToken = 0,
 		heartbeats = 0,
 	}
+	session.run = run
 	local machine = PrologueTimeline.new(run.still)
 	local finished = false
 	local inkDrops = 0
 
+	-- The end of the film is read from the machine before any drawing, so an effect that throws can
+	-- cost its own frame but never the "done" that lets go of the screen.
 	local function handle(events: { PrologueTimeline.Event })
+		finished = finished or machine.status == "done"
 		for _, event in events do
 			if event.kind == "cue" and event.cue then
 				inkDrops = runCue(run, event.cue, inkDrops)
 			elseif event.kind == "beat" and event.beat then
 				enterBeat(run, event.beat)
-			elseif event.kind == "done" then
-				finished = true
 			end
 		end
 	end
@@ -1294,42 +1302,86 @@ function PrologueCinematic.play(options: Options?): boolean
 			handle(PrologueTimeline.skip(machine))
 		end,
 	})
+	session.skip = skip
 	skip.setVisible(true)
 
-	local stepper = RunService.Heartbeat:Connect(function(dt: number)
+	session.stepper = RunService.Heartbeat:Connect(function(dt: number)
 		if not finished then
 			handle(PrologueTimeline.step(machine, dt))
 		end
 	end)
-	while not finished do
+	-- Second layer: whatever happens to the clock above, the film ends by MAX_SECONDS.
+	local started = os.clock()
+	while not finished and os.clock() - started < PrologueCinematic.MAX_SECONDS do
 		task.wait()
 	end
-	stepper:Disconnect()
-	skip.destroy()
+	return machine.skipped
+end
 
-	-- Cover the film (a skip lands mid-scene), stop every pending effect, then lift the curtain on
-	-- whatever the caller has put underneath.
-	local skipped = machine.skipped
-	if skipped then
+-- Lifts the curtain on whatever the caller has put underneath, then removes the film.
+local function lift(scene: Scene, covered: boolean)
+	if not covered then
+		-- A skip (or a fault) lands mid-scene: cover the film first.
 		tween(scene.curtain, 0.25, { BackgroundTransparency = 0 })
 		task.wait(0.25)
-	end
-	run.alive = false
-	for _, connection in scene.connections do
-		connection:Disconnect()
 	end
 	for _, child in scene.gui:GetChildren() do
 		if child ~= scene.curtain then
 			child:Destroy()
 		end
 	end
+end
+
+function PrologueCinematic.play(options: Options?): boolean
+	if playing then
+		return false
+	end
+	playing = true
+
+	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+	local session: Session = {}
+	local ok, result = xpcall(film, debug.traceback, session, playerGui)
+	if not ok then
+		warn(`PrologueCinematic: the film stopped early and was cleared.\n{result}`)
+	end
+	local skipped = ok and result == true
+
+	-- Cleanup runs however the film ended (played through, skipped, timed out or threw): stop every
+	-- pending effect, hand the screen to the caller, and leave nothing of the film in PlayerGui.
+	local scene, run = session.scene, session.run
+	if run then
+		run.alive = false
+	end
+	if session.stepper then
+		session.stepper:Disconnect()
+	end
+	if session.skip then
+		session.skip.destroy()
+	end
+	local lifted = false
+	if scene then
+		for _, connection in scene.connections do
+			connection:Disconnect()
+		end
+		lifted = pcall(lift, scene, ok and not skipped)
+	end
 	if options and options.onHandoff then
 		task.spawn(options.onHandoff)
 	end
-	tween(scene.curtain, 0.7, { BackgroundTransparency = 1 })
-	task.delay(0.75, function()
-		scene.gui:Destroy()
-	end)
+	if scene and lifted then
+		tween(scene.curtain, 0.7, { BackgroundTransparency = 1 })
+		task.delay(0.75, function()
+			scene.gui:Destroy()
+		end)
+	end
+	if not lifted then
+		for _, name in { PrologueCinematic.GUI_NAME, PrologueCinematic.SKIP_GUI_NAME } do
+			local stray = playerGui:FindFirstChild(name)
+			if stray then
+				stray:Destroy()
+			end
+		end
+	end
 	playing = false
 	return skipped
 end

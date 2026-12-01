@@ -5,65 +5,9 @@
 
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
-      "Shared": {
-        "$path": "src/ReplicatedStorage/Shared"
-      },
-      "HeroRoster": {
-        "$path": "src/ReplicatedStorage/HeroRoster.luau"
-      },
-      "BondConfig": {
-        "$path": "src/ReplicatedStorage/BondConfig.luau"
-      },
-      "HeroUpgradeConfig": {
-        "$path": "src/ReplicatedStorage/HeroUpgradeConfig.luau"
-      },
-      "HeroLineupRemotes": {
-        "$path": "src/ReplicatedStorage/HeroLineupRemotes.luau"
-      },
+      "$path": "src/ReplicatedStorage",
       "Remotes": {
         "$className": "Folder"
-      },
-      "BattleConfig": {
-        "$path": "src/ReplicatedStorage/BattleConfig.luau"
-      },
-      "BattleRemotes": {
-        "$path": "src/ReplicatedStorage/BattleRemotes.luau"
-      },
-      "AudioConfig": {
-        "$path": "src/ReplicatedStorage/AudioConfig.luau"
-      },
-      "CombatVFXConfig": {
-        "$path": "src/ReplicatedStorage/CombatVFXConfig.luau"
-      },
-      "HeroSpriteAssets": {
-        "$path": "src/ReplicatedStorage/HeroSpriteAssets.luau"
-      },
-      "GearConfig": {
-        "$path": "src/ReplicatedStorage/GearConfig.luau"
-      },
-      "GearRemotes": {
-        "$path": "src/ReplicatedStorage/GearRemotes.luau"
-      },
-      "EconomyConfig": {
-        "$path": "src/ReplicatedStorage/EconomyConfig.luau"
-      },
-      "StageConfig": {
-        "$path": "src/ReplicatedStorage/StageConfig.luau"
-      },
-      "StageRemotes": {
-        "$path": "src/ReplicatedStorage/StageRemotes.luau"
-      },
-      "BountyConfig": {
-        "$path": "src/ReplicatedStorage/BountyConfig.luau"
-      },
-      "BountyRemotes": {
-        "$path": "src/ReplicatedStorage/BountyRemotes.luau"
-      },
-      "RebirthConfig": {
-        "$path": "src/ReplicatedStorage/RebirthConfig.luau"
-      },
-      "RebirthRemotes": {
-        "$path": "src/ReplicatedStorage/RebirthRemotes.luau"
       }
     },
 
