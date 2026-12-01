@@ -572,11 +572,11 @@ local function buildToggle()
 	local arenaRoot = if arena then arena:FindFirstChild("Root") else nil
 	local parent: Instance = if arenaRoot and arenaRoot:IsA("Frame") then arenaRoot else fallbackRoot()
 
-	-- Same row as the arena's Skip / Speed controls (x 104..240), left of the bottom nav.
+	-- Same row as the arena's Skip / Speed controls (x 124..284), left of the bottom nav (x 463 at 1280 wide).
 	local holder = Instance.new("Frame")
 	holder.Name = "AudioToggle"
 	holder.AnchorPoint = Vector2.new(0, 1)
-	holder.Position = UDim2.new(0, 254, 1, -58)
+	holder.Position = UDim2.new(0, 296, 1, -58)
 	holder.Size = UDim2.fromOffset(104, 30)
 	holder.BackgroundTransparency = 1
 	holder.ZIndex = 45

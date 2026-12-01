@@ -1676,9 +1676,7 @@ end)
 battleNav.Activated:Connect(function()
 	PanelRouter.close()
 end)
-heroesNav.Activated:Connect(function()
-	PanelRouter.toggle("Heroes")
-end)
+PanelRouter.opener(heroesNav, "Heroes")
 
 local storylineButton: TextButton = make("TextButton", {
 	Size = UDim2.fromOffset(300, 40),
@@ -1696,9 +1694,7 @@ storylineButton.Activated:Connect(function()
 	PanelRouter.toggle("Storyline")
 end)
 
-summonButton.Activated:Connect(function()
-	PanelRouter.toggle("SummoningHall")
-end)
+PanelRouter.opener(summonButton, "SummoningHall")
 
 PanelRouter.onChanged(function(panel: string)
 	highlightNav(if navButtons[panel] then panel else "Battle")
