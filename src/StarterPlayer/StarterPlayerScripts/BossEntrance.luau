@@ -2,7 +2,8 @@
 
 -- Boss entrance for Storyline boss stages: the screen dims, a crimson-lacquer nameplate slams down with the
 -- boss's hanzi epithet, name and title under their pixel sprite, and the arena gives one small shake.
--- Bai Wuchen also scatters blood-lotus petals. About two seconds; a tap anywhere skips it.
+-- Each act's final boss adds a flourish of their own: blood-lotus petals for Bai Wuchen, drifting bamboo
+-- leaves for Yan Wuying, violet poison mist for Tang Ruo. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -38,8 +39,12 @@ local HANZI_MIN_RENDERED = TextSize.HanziMin
 local PETALS = 14
 local PETAL_SECONDS = 1.1
 local PETAL_COLORS = { Color3.fromRGB(176, 34, 44), Color3.fromRGB(226, 92, 100) }
--- Bosses whose entrance ends in a blood-lotus petal burst.
-local PETAL_BOSSES: { [string]: boolean } = { bai_wuchen = true }
+local LEAVES = 12
+local LEAF_SECONDS = 1.3
+local LEAF_COLORS = { Color3.fromRGB(74, 150, 108), Color3.fromRGB(150, 214, 168) }
+local MIST_PUFFS = 6
+local MIST_SECONDS = 1.4
+local MIST_COLORS = { Color3.fromRGB(124, 74, 156), Color3.fromRGB(190, 150, 214) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -48,7 +53,7 @@ type Refs = {
 	sprite: Frame,
 	plate: CanvasGroup,
 	plateScale: UIScale,
-	petals: Frame,
+	flourish: Frame,
 	hanzi: TextLabel,
 	name: TextLabel,
 	title: TextLabel,
@@ -131,8 +136,8 @@ local function build(): Refs
 		Position = UDim2.fromOffset(plateLeft + PLATE_SIZE.X - SPRITE_SIZE.X - 12, PLATE_TOP + 6 - SPRITE_SIZE.Y),
 		BackgroundTransparency = 1,
 	}, stage)
-	local petals = new("Frame", {
-		Name = "Petals",
+	local flourish = new("Frame", {
+		Name = "Flourish",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 	}, stage)
@@ -163,7 +168,7 @@ local function build(): Refs
 		sprite = sprite,
 		plate = plate,
 		plateScale = plateScale,
-		petals = petals,
+		flourish = flourish,
 		hanzi = hanzi,
 		name = name,
 		title = title,
@@ -197,7 +202,7 @@ local function petalBurst(ui: Refs, still: boolean)
 			BackgroundColor3 = PETAL_COLORS[index % #PETAL_COLORS + 1],
 			BackgroundTransparency = 0.1,
 			BorderSizePixel = 0,
-		}, ui.petals)
+		}, ui.flourish)
 		new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, petal)
 		tween(petal, PETAL_SECONDS, {
 			Position = UDim2.fromOffset(rest.X, rest.Y + (if still then 0 else 30)),
@@ -206,6 +211,80 @@ local function petalBurst(ui: Refs, still: boolean)
 		}, Enum.EasingStyle.Quad)
 	end
 end
+
+-- One rounded flourish piece that moves from `start` to `rest` while it fades out. Under reduced motion the
+-- caller passes `start == rest`, so it only fades.
+local function drift(
+	ui: Refs,
+	name: string,
+	size: Vector2,
+	color: Color3,
+	transparency: number,
+	start: Vector2,
+	rest: Vector2,
+	rotation: number,
+	spin: number,
+	seconds: number
+)
+	local piece = new("Frame", {
+		Name = name,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(size.X, size.Y),
+		Position = UDim2.fromOffset(start.X, start.Y),
+		Rotation = rotation,
+		BackgroundColor3 = color,
+		BackgroundTransparency = transparency,
+		BorderSizePixel = 0,
+	}, ui.flourish)
+	new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, piece)
+	tween(piece, seconds, {
+		Position = UDim2.fromOffset(rest.X, rest.Y),
+		Rotation = rotation + spin,
+		BackgroundTransparency = 1,
+	})
+end
+
+-- Bamboo leaves slant down across the stage on one breeze and fade.
+local function leafDrift(ui: Refs, still: boolean)
+	for index = 1, LEAVES do
+		local rest = Vector2.new(170 + index * 56, 330 + (index % 4) * 44)
+		local start = if still then rest else rest - Vector2.new(90, 150 + (index % 3) * 30)
+		local color = LEAF_COLORS[index % #LEAF_COLORS + 1]
+		drift(
+			ui,
+			"Leaf",
+			Vector2.new(20, 6),
+			color,
+			0.1,
+			start,
+			rest,
+			20 + index * 29,
+			if still then 0 else 110,
+			LEAF_SECONDS
+		)
+	end
+end
+
+-- Low violet mist rolls outward along the top and bottom edges of the plate and thins away.
+local function poisonMist(ui: Refs, still: boolean)
+	for index = 1, MIST_PUFFS do
+		local side = if index % 2 == 0 then 1 else -1
+		local rest = Vector2.new(
+			STAGE_SIZE.X / 2 + (index - 3.5) * 130,
+			PLATE_TOP + PLATE_SIZE.Y / 2 + side * (PLATE_SIZE.Y / 2 + 6)
+		)
+		local start = if still then rest else Vector2.new((rest.X + STAGE_SIZE.X / 2) / 2, rest.Y)
+		local color = MIST_COLORS[index % #MIST_COLORS + 1]
+		drift(ui, "Mist", Vector2.new(230, 64), color, 0.7, start, rest, 0, 0, MIST_SECONDS)
+	end
+end
+
+-- The signature flourish of each act's final boss, played as the plate lands.
+local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
+	bai_wuchen = petalBurst,
+	yan_wuying = leafDrift,
+	matriarch_tang_ruo = poisonMist,
+}
 
 -- Waits `duration` seconds, or less if the player taps to skip.
 local function hold(duration: number)
@@ -239,8 +318,8 @@ function BossEntrance.play(boss: StorylineConfig.Boss): boolean
 	ui.name.Text = boss.name
 	ui.title.Text = boss.title
 	ui.sprite:ClearAllChildren()
-	ui.petals:ClearAllChildren()
-	BossSprites.render(boss.portrait or boss.id, ui.sprite, { flipX = true })
+	ui.flourish:ClearAllChildren()
+	BossSprites.render(boss.id, ui.sprite, { flipX = true })
 	ui.gui:SetAttribute("Boss", boss.id)
 	ui.plate.GroupTransparency = 1
 	ui.plateScale.Scale = if still then 1 else 1.6
@@ -254,8 +333,9 @@ function BossEntrance.play(boss: StorylineConfig.Boss): boolean
 		-- The plate lands: CombatVFX.shake nudges the arena behind the dim and skips itself under reduced motion.
 		CombatVFX.shake(CombatVFXConfig.Timing.SHAKE_BOSS_PIXELS)
 		AudioConfig.cue("gong")
-		if PETAL_BOSSES[boss.id] then
-			petalBurst(ui, still)
+		local flourish = FLOURISHES[boss.id]
+		if flourish then
+			flourish(ui, still)
 		end
 		hold(HOLD_SECONDS)
 	end
@@ -265,7 +345,7 @@ function BossEntrance.play(boss: StorylineConfig.Boss): boolean
 	task.wait(FADE_SECONDS)
 	ui.gui.Enabled = false
 	ui.sprite:ClearAllChildren()
-	ui.petals:ClearAllChildren()
+	ui.flourish:ClearAllChildren()
 	playing = false
 	return skipped
 end

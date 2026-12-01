@@ -99,15 +99,11 @@ StorylineActI.act = {
 	lastStage = 10,
 }
 
--- Portrait keys. The four bosses are drawn from Shared/BossSprites pixel data under the same key; the rest
--- are placeholders (an ink silhouette in the speaker's colour with their seal glyph) until art exists.
+-- Placeholder portraits for speakers with no art yet: an ink silhouette in the speaker's colour with their
+-- seal glyph. Bosses are not listed here: each is drawn from Shared/BossSprites under its own id.
 StorylineActI.portraits = {
 	ah_yu = { glyph = "龍", tint = Color3.fromRGB(75, 122, 99) },
 	mei_lan = { glyph = "蘭", tint = Color3.fromRGB(98, 128, 168) },
-	steward_gou = { glyph = "貪", tint = Color3.fromRGB(206, 160, 52) },
-	zhao_kun = { glyph = "霸", tint = Color3.fromRGB(150, 110, 52) },
-	tie_heng = { glyph = "刑", tint = Color3.fromRGB(92, 88, 96) },
-	bai_wuchen = { glyph = "蓮", tint = Color3.fromRGB(158, 47, 38) },
 } :: { [string]: Portrait }
 
 local function yu(text: string): Line
@@ -142,8 +138,8 @@ local function boss(
 	atk: number,
 	def: number,
 	spd: number,
-	portrait: string?,
-	hanzi: string?
+	portrait: string,
+	hanzi: string
 ): Boss
 	return {
 		id = id,
@@ -192,27 +188,31 @@ local DING = boss(
 	"ding_the_elder",
 	"Ding the Elder",
 	"Zhao Kun's Left Fist",
-	"general_wei",
+	"ding_the_elder",
 	"bandit",
 	"saber",
 	"Borrowed Courage",
 	1050,
 	44,
 	12,
-	98
+	98,
+	"ding_the_elder",
+	"爪牙"
 )
 local MA = boss(
 	"warden_ma",
 	"Warden Ma",
 	"Keeper of the Spirit Well",
-	"tang_yu",
+	"warden_ma",
 	"ink",
 	"sword",
 	"Still Water Cut",
 	1150,
 	50,
 	12,
-	108
+	108,
+	"warden_ma",
+	"靜水"
 )
 -- The sect bully.
 local ZHAO_KUN = boss(
@@ -234,14 +234,16 @@ local HE = boss(
 	"proctor_he",
 	"Proctor He",
 	"Keeper of the Outer Trial",
-	"general_wei",
+	"proctor_he",
 	"gold",
 	"guandao",
 	"Ninety-Nine Steps",
 	1500,
 	58,
 	20,
-	86
+	86,
+	"proctor_he",
+	"考官"
 )
 -- The outer-sect enforcer.
 local TIE_HENG = boss(
@@ -263,40 +265,46 @@ local RUO = boss(
 	"attendant_ruo",
 	"Crimson Attendant Ruo",
 	"Bai Wuchen's Shadow",
-	"tang_yu",
+	"attendant_ruo",
 	"ink",
 	"saber",
 	"Snuffed Lantern",
 	1500,
 	68,
 	14,
-	124
+	124,
+	"attendant_ruo",
+	"影侍"
 )
 local KUN = boss(
 	"deacon_kun",
 	"Deacon Kun",
 	"Seller of Fallen Banners",
-	"general_wei",
+	"deacon_kun",
 	"gold",
 	"staff",
 	"Banner Toll",
 	1800,
 	62,
 	24,
-	84
+	84,
+	"deacon_kun",
+	"叛徒"
 )
 local YAN = boss(
 	"lotus_shadow_yan",
 	"Lotus Shadow Yan",
 	"Blade Sent for the Witness",
-	"tang_yu",
+	"lotus_shadow_yan",
 	"violet",
 	"fan",
 	"Tolling Petals",
 	1700,
 	72,
 	16,
-	118
+	118,
+	"lotus_shadow_yan",
+	"蓮影"
 )
 -- The act boss, and the rival who keeps coming back.
 local BAI_WUCHEN = boss(
