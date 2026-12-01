@@ -2373,40 +2373,133 @@ else
 	if not lastState then
 		fail("breakthrough fx", "no StateSync arrived to base a breakthrough on")
 	else
-		local function breakthrough()
+		-- BreakthroughCinematic: the Heavenly Tribulation cinematic (BreakthroughCinematicFX) plays on a realm
+		-- increase; BreakthroughFX's older ink moment must stay out of its way.
+		local where = "breakthrough fx"
+		local gateBefore = S[player].attrs[INTRO_FINISHED]
+		local function cinematic(): any
+			return findPath(playerGui, "BreakthroughCinematic")
+		end
+		local function playing(): boolean
+			local gui = cinematic()
+			return gui ~= nil and gui.Enabled == true
+		end
+		local function breakthrough(toIndex: number)
 			local low, high = copyAcrossBoundary(lastState), copyAcrossBoundary(lastState)
-			low.realmIndex, low.realmName = 1, "Qi Condensation"
-			high.realmIndex, high.realmName = 7, "Heavenly Tribulation"
+			low.realmIndex, low.realmName = toIndex - 1, "Before"
+			high.realmIndex, high.realmName = toIndex, "After"
 			toClient(stateSync, low)
 			ltask.wait(0.01)
 			toClient(stateSync, high)
-			ltask.wait(0.03)
-			return findPath(playerGui, "BreakthroughFX/Moment")
+			waitUntil(1, playing)
 		end
-		local moment = breakthrough()
-		local hanzi = moment and findPath(moment, "Content/RealmTitle/Hanzi")
-		local english = moment and findPath(moment, "Content/RealmTitle/RealmName")
-		if not moment then
-			fail("breakthrough fx", "no cinematic appeared for a realm increase")
-		elseif not hanzi or hanzi.Text ~= "渡劫" or hanzi.TextSize < 72 then
-			fail("breakthrough fx", `realm hanzi wrong: {hanzi and hanzi.Text} at {hanzi and hanzi.TextSize}px`)
-		elseif not english or english.Text ~= "Heavenly Tribulation" or english.TextSize ~= 28 then
-			fail("breakthrough fx", `realm name wrong: {english and english.Text} at {english and english.TextSize}px`)
-		elseif not findPath(moment, "Content/LightningFlash") then
-			fail("breakthrough fx", "Heavenly Tribulation has no lightning layer")
+		local function tap()
+			local catcher = findPath(playerGui, "BreakthroughCinematic/Skip")
+			if catcher then
+				asClient(function()
+					fireIfExists(catcher, "Activated", nil, 1)
+				end)
+			end
+		end
+		local function visibleSegments(): number
+			local total = 0
+			local bolt = findPath(playerGui, "BreakthroughCinematic/Content/Stage/Bolt")
+			for _, segment in if bolt then METHODS.GetChildren(bolt) else {} do
+				if segment.Visible then
+					total += 1
+				end
+			end
+			return total
+		end
+		local realmsModule = findPath(METHODS.GetService(game, "ReplicatedStorage"), "Shared/Realms")
+		local realms: any = nil
+		asClient(function()
+			realms = realmsModule and requireModule(realmsModule)
+		end)
+		mutedRemotes[stateSync] = true
+		METHODS.SetAttribute(player, "ReduceMotion", nil)
+
+		-- Before the intro gate opens nothing plays at all.
+		METHODS.SetAttribute(player, INTRO_FINISHED, nil)
+		breakthrough(2)
+		if playing() or findPath(playerGui, "BreakthroughFX/Moment") then
+			fail(where, "a breakthrough cinematic played before the intro gate opened")
+		end
+		METHODS.SetAttribute(player, INTRO_FINISHED, true)
+
+		if not realms then
+			fail(where, "Shared.Realms is missing")
 		else
-			-- Tap to skip: the input-catching layer must be gone right after.
-			press(moment)
-			if findPath(playerGui, "BreakthroughFX/Moment") then
-				fail("breakthrough fx", "cinematic still on screen after a tap to skip")
-			end
-			-- Left alone, it must remove itself in about three seconds of game time.
-			breakthrough()
-			ltask.wait(3.4 / TIME_SCALE)
-			if findPath(playerGui, "BreakthroughFX/Moment") then
-				fail("breakthrough fx", "cinematic still blocking input 3.4s after it began")
+			local top = #realms
+			breakthrough(top)
+			-- A tap in the first 1.5s is ignored.
+			tap()
+			local gui = cinematic()
+			local seal = gui and findPath(gui, "Content/Stage/Safe/SealHanzi")
+			local english = gui and findPath(gui, "Content/Stage/Safe/Plaque/Face/RealmName")
+			local gain = gui and findPath(gui, "Content/Stage/Safe/Plaque/Face/Gain/Value")
+			local wantGain = `{realms[top - 1].passiveQiPerSec} → {realms[top].passiveQiPerSec}`
+			local instances = gui and #METHODS.GetDescendants(gui)
+			if not playing() then
+				fail(where, "no cinematic appeared for a realm increase (or an early tap skipped it)")
+			elseif findPath(playerGui, "BreakthroughFX/Moment") then
+				fail(where, "the old ink moment played together with the cinematic")
+			elseif not seal or seal.Text ~= realms[top].hanzi or seal.TextSize < 60 then
+				fail(where, `seal hanzi wrong: {seal and seal.Text} at {seal and seal.TextSize}px`)
+			elseif not english or english.Text ~= realms[top].name or english.TextSize < 15 then
+				fail(where, `realm name wrong: {english and english.Text} at {english and english.TextSize}px`)
+			elseif not gain or gain.Text ~= wantGain or gain.TextSize < 15 then
+				fail(where, `stat gain wrong: "{gain and gain.Text}" (want "{wantGain}") at {gain and gain.TextSize}px`)
+			else
+				local struck = waitUntil(3, function()
+					return visibleSegments() > 0
+				end)
+				if not struck then
+					fail(where, "no lightning bolt was drawn")
+				end
+				-- After 1.5s a tap anywhere skips, and the layer stops taking input.
+				ltask.wait(1 / TIME_SCALE)
+				tap()
+				if not waitUntil(1, function()
+					return not playing()
+				end) then
+					fail(where, "cinematic still on screen after a tap to skip")
+				end
+				-- Left alone it ends by itself within its six seconds, and a replay builds nothing new.
+				breakthrough(top)
+				if not waitUntil(7, function()
+					return not playing()
+				end) then
+					fail(where, "cinematic still blocking input 7s after it began")
+				elseif #METHODS.GetDescendants(gui) ~= instances then
+					fail(where, `a replay changed the Instance count ({instances} -> {#METHODS.GetDescendants(gui)})`)
+				end
+
+				-- ReduceMotion: seal and plaque only. No bolt, no flash, no shake.
+				METHODS.SetAttribute(player, "ReduceMotion", true)
+				breakthrough(top)
+				local flash = findPath(gui, "Content/Flash")
+				local stage = findPath(gui, "Content/Stage")
+				local calm = true
+				local shown = waitUntil(3, function()
+					if visibleSegments() > 0 or flash.BackgroundTransparency < 1 or stage.Position.X.Offset ~= 0 then
+						calm = false
+					end
+					return seal.TextTransparency == 0
+				end)
+				if not playing() or not shown then
+					fail(where, "ReduceMotion: the seal never appeared")
+				elseif not calm then
+					fail(where, "ReduceMotion: lightning, a flash or a shake played")
+				end
+				waitUntil(7, function()
+					return not playing()
+				end)
+				METHODS.SetAttribute(player, "ReduceMotion", nil)
 			end
 		end
+		METHODS.SetAttribute(player, INTRO_FINISHED, gateBefore)
+		mutedRemotes[stateSync] = nil
 	end
 end
 

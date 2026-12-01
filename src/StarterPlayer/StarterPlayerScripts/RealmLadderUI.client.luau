@@ -77,8 +77,8 @@ local LIGHTNING_EVERY = 3.5
 local LIGHTNING_JITTER = 1.5
 local CLIMB_SECONDS = 0.9
 local FADE_SECONDS = 0.25
--- Longest the climb waits for BreakthroughFX's full-screen cinematic to clear before it plays anyway.
-local CINEMATIC_WAIT = 4
+-- Longest the climb waits for the full-screen breakthrough cinematic to clear before it plays anyway.
+local CINEMATIC_WAIT = 7
 
 local realmCount = #Realms
 local realmIndex = 1
@@ -749,13 +749,16 @@ local function setOpen(open: boolean)
 	task.defer(scrollToRung, realmIndex, false)
 end
 
--- BreakthroughFX covers the screen for about three seconds on the same sync; the climb waits for it.
+-- The breakthrough cinematic covers the screen for a few seconds on the same sync; the climb waits for it.
 local function waitForCinematic()
 	local deadline = os.clock() + CINEMATIC_WAIT
 	task.wait(0.1)
 	while os.clock() < deadline do
 		local fx = playerGui:FindFirstChild("BreakthroughFX")
-		if not (fx and fx:FindFirstChild("Moment")) then
+		-- BreakthroughCinematic: its ScreenGui is enabled only while it plays.
+		local cinematic = playerGui:FindFirstChild("BreakthroughCinematic")
+		local playing = cinematic ~= nil and cinematic:IsA("ScreenGui") and cinematic.Enabled
+		if not playing and not (fx and fx:FindFirstChild("Moment")) then
 			return
 		end
 		task.wait(0.1)
