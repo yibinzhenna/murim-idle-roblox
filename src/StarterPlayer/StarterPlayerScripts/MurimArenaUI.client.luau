@@ -22,6 +22,8 @@ local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 
 script.Parent:WaitForChild("CombatVFX") -- sibling modules may be cloned after this script starts
 local CombatVFX = require(script.Parent.CombatVFX)
+script.Parent:WaitForChild("ArenaScenery")
+local ArenaScenery = require(script.Parent.ArenaScenery)
 
 type UnitSnapshot = BattleRemotes.UnitSnapshot
 type DialogueLine = BattleConfig.DialogueLine
@@ -244,53 +246,11 @@ end
 local WALL_HEIGHT = 0.36
 local NAV_HEIGHT = 118
 
-local function buildFloor()
-	local floor = frame(root, UDim2.fromScale(1, 1 - WALL_HEIGHT), UDim2.fromScale(0, WALL_HEIGHT), C.Grout)
-	floor.Name = "Floor"
-	local columns, rows = 14, 7
-	for row = 0, rows - 1 do
-		for column = 0, columns - 1 do
-			local tile = frame(
-				floor,
-				UDim2.new(1 / columns, -2, 1 / rows, -2),
-				UDim2.new(column / columns, 1, row / rows, 1),
-				if (row + column) % 2 == 0 then C.FloorA else C.FloorB
-			)
-			tile.Name = "Tile"
-		end
-	end
-	-- Lacquer-and-gold courtyard border so the sprites read against a framed stone yard.
-	local border = frame(floor, UDim2.new(1, -28, 1, -18), UDim2.fromOffset(14, 10), nil, 2)
-	border.Name = "CourtyardBorder"
-	stroke(border, C.Espresso, 4, 0.35)
-	local trim = frame(border, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), nil, 2)
-	stroke(trim, C.Trim, 1.5, 0.45)
-	local shade = frame(floor, UDim2.new(1, 0, 0, 70), UDim2.new(), C.Espresso, 2)
-	make("UIGradient", {
-		Rotation = 90,
-		Transparency = NumberSequence.new(0.55, 1),
-	}, shade)
-end
-
-local function buildShoji(parent: Instance, centerX: number)
-	local window = frame(parent, UDim2.fromOffset(150, 112), UDim2.new(centerX, -75, 1, -150), C.Shoji, 2)
-	window.Name = "Shoji"
-	stroke(window, C.Espresso, 4)
-	for i = 1, 3 do
-		frame(window, UDim2.new(0, 3, 1, 0), UDim2.new(i / 4, -1, 0, 0), C.Lattice, 3)
-	end
-	for i = 1, 2 do
-		frame(window, UDim2.new(1, 0, 0, 3), UDim2.new(0, 0, i / 3, -1), C.Lattice, 3)
-	end
-	local sill = frame(window, UDim2.new(1, 16, 0, 8), UDim2.new(0, -8, 1, 2), C.Espresso, 3)
-	round(sill, 2)
-end
-
 local BANNERS = {
 	{ x = 0.25, color = FACTIONS.jade.robe, glyph = "武" },
 	{ x = 0.75, color = FACTIONS.azure.robe, glyph = "義" },
-	{ x = 0.04, color = hex("#B8873A"), glyph = "龍" },
-	{ x = 0.96, color = FACTIONS.crimson.robe, glyph = "劍" },
+	{ x = 0.17, color = hex("#B8873A"), glyph = "龍" },
+	{ x = 0.83, color = FACTIONS.crimson.robe, glyph = "劍" },
 }
 
 local function buildBanner(parent: Instance, spec: { x: number, color: Color3, glyph: string })
@@ -309,24 +269,15 @@ local function buildBanner(parent: Instance, spec: { x: number, color: Color3, g
 	round(rod, 3)
 end
 
-local function buildWall()
-	local wall = frame(root, UDim2.fromScale(1, WALL_HEIGHT), UDim2.new(), C.Wall)
-	wall.Name = "PalaceWall"
-	local eave = frame(wall, UDim2.new(1, 0, 0, 18), UDim2.new(), C.Espresso, 2)
-	frame(eave, UDim2.new(1, 0, 0, 2), UDim2.new(0, 0, 1, -2), C.Trim, 3)
-	local base = frame(wall, UDim2.new(1, 0, 0, 22), UDim2.new(0, 0, 1, -22), C.WallDark, 2)
-	frame(base, UDim2.new(1, 0, 0, 2), UDim2.new(), C.Trim, 3).BackgroundTransparency = 0.4
-	frame(wall, UDim2.new(1, 0, 0, 8), UDim2.new(0, 0, 1, 0), C.Step, 2)
-	for _, x in { 0.12, 0.38, 0.62, 0.88 } do
-		buildShoji(wall, x)
-	end
+local scenery = ArenaScenery.build(root, WALL_HEIGHT)
+do
+	local hall = root:FindFirstChild("PalaceWall") :: Frame
+	local banners = frame(hall, UDim2.fromScale(1, 1), UDim2.new(), nil, 7)
+	banners.Name = "Banners"
 	for _, spec in BANNERS do
-		buildBanner(wall, spec)
+		buildBanner(banners, spec)
 	end
 end
-
-buildFloor()
-buildWall()
 
 local field = frame(root, UDim2.new(1, 0, 1 - WALL_HEIGHT - 0.02, -NAV_HEIGHT), UDim2.fromScale(0, WALL_HEIGHT + 0.02))
 field.Name = "Field"
@@ -1540,6 +1491,7 @@ local function onStart(payload: BattleRemotes.StartPayload)
 			bossName.Text = unit.name
 		end
 	end
+	scenery.setBossWave(bossUid ~= nil)
 	current = {
 		id = payload.id,
 		mode = payload.mode,
@@ -1647,6 +1599,7 @@ local function onEnd(payload: BattleRemotes.EndPayload)
 	if payload.levelUp then
 		task.delay(0.6, function()
 			toast(`Squad Lv {payload.levelUp}`, C.Jade)
+			scenery.sparkle(UDim2.new(0, 170, 0, 60))
 		end)
 	end
 	local line = payload.line
