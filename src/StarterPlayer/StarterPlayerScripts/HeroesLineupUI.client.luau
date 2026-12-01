@@ -1313,8 +1313,11 @@ local function renderSlots()
 				holder,
 				UITheme.Glyphs.Close,
 				C.Cinnabar,
-				UDim2.fromOffset(28, 28),
-				UDim2.new(1, -28, 0, 0),
+				-- Touch-sized on a phone; it sits on the slot's own corner, clear of the neighbouring slots.
+				if Viewport.isPhone()
+					then UDim2.fromOffset(Viewport.TOUCH_MIN, Viewport.TOUCH_MIN)
+					else UDim2.fromOffset(28, 28),
+				if Viewport.isPhone() then UDim2.new(1, -Viewport.TOUCH_MIN, 0, 0) else UDim2.new(1, -28, 0, 0),
 				function()
 					send(Actions.RemoveSlot, slot)
 				end
