@@ -15,6 +15,8 @@ local Workspace = game:GetService("Workspace")
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
@@ -193,6 +195,20 @@ do
 	end)
 end
 
+-- The HUD is composed for landscape; a portrait phone has no room for the bottom bar, so hold the screen in
+-- landscape (either way up).
+pcall(function(): any
+	playerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
+	return nil
+end)
+
+-- The game is a 2D idle battle with no player character to steer, so the mobile thumbstick and jump button
+-- would only cover the bottom corners of the HUD (and swallow taps there). Hide them.
+pcall(function(): any
+	GuiService.TouchControlsEnabled = false
+	return nil
+end)
+
 task.spawn(function()
 	for _ = 1, 10 do
 		local ok = pcall(function()
@@ -221,7 +237,9 @@ Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(lockCamera)
 
 local gui: ScreenGui = make("ScreenGui", {
 	Name = "MurimArena",
-	IgnoreGuiInset = true,
+	-- Full bleed on purpose: the courtyard is painted under the notch and the home bar. Everything tappable
+	-- is kept inside the safe area by layoutChrome (Viewport.insets / Viewport.topbar).
+	ScreenInsets = Enum.ScreenInsets.None,
 	ResetOnSpawn = false,
 	DisplayOrder = 1,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
@@ -232,8 +250,8 @@ root.Name = "Root"
 local rootScale: UIScale = make("UIScale", {}, root)
 
 local function rescale()
-	local camera = Workspace.CurrentCamera
-	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	-- The whole screen (this ScreenGui is full bleed), not the camera's safe-area ViewportSize.
+	local viewport = Viewport.size()
 	local scale = math.clamp(viewport.Y / REF_HEIGHT, 0.6, 2)
 	if viewport.X / scale < MIN_WIDTH then
 		scale = viewport.X / MIN_WIDTH
@@ -565,14 +583,13 @@ do
 	end
 end
 
--- Keep the badge right of Roblox's top-left menu buttons (TopbarInset is in screen pixels).
-local function placeBadge()
-	local insetRight = GuiService.TopbarInset.Min.X / rootScale.Scale
-	playerBadge.Position = UDim2.fromOffset(math.max(BADGE_MIN_X, insetRight + 12), 12)
+-- HUD chrome is drawn in arena units; on a phone each piece carries the inverse of the arena scale so its
+-- text renders at its design size, and layoutChrome (below the bottom nav) re-arranges the pieces to fit.
+local chromeScales: { UIScale } = {}
+local function chrome(piece: GuiObject)
+	table.insert(chromeScales, make("UIScale", {}, piece))
 end
-placeBadge()
-rootScale:GetPropertyChangedSignal("Scale"):Connect(placeBadge)
-GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(placeBadge)
+chrome(playerBadge)
 
 local avatarRing = frame(playerBadge, UDim2.fromOffset(64, 64), UDim2.new(), C.Espresso, 31)
 round(avatarRing)
@@ -623,6 +640,7 @@ local cpValue =
 outline(cpValue)
 
 local ribbon = frame(playerBadge, UDim2.fromOffset(264, 26), UDim2.fromOffset(4, 70), C.Parchment, 31)
+ribbon.Name = "Ribbon"
 round(ribbon, 4)
 stroke(ribbon, C.Espresso, 1.5)
 local ribbonText = label(
@@ -658,9 +676,12 @@ end
 -- Currency pills
 
 local wallet = frame(root, UDim2.fromOffset(440, 40), UDim2.new(1, -14, 0, 14))
+chrome(wallet)
+wallet.Name = "Wallet"
 wallet.AnchorPoint = Vector2.new(1, 0)
 wallet.ZIndex = 30
-make("UIListLayout", {
+local walletPills: { Frame } = {}
+local walletList: UIListLayout = make("UIListLayout", {
 	FillDirection = Enum.FillDirection.Horizontal,
 	HorizontalAlignment = Enum.HorizontalAlignment.Right,
 	Padding = UDim.new(0, 14),
@@ -697,6 +718,7 @@ end
 local function currencyPill(order: number, icon: (Instance, number) -> ()): TextLabel
 	local pill = frame(wallet, UDim2.fromOffset(132, 36), UDim2.new(), C.Espresso, 31)
 	pill.LayoutOrder = order
+	table.insert(walletPills, pill)
 	pill.BackgroundColor3 = Color3.new(1, 1, 1)
 	round(pill, 8)
 	stroke(pill, C.Trim, 2)
@@ -722,7 +744,9 @@ local scrollValue = currencyPill(3, scrollIcon)
 
 -- Stage panel (idle) / VS header (story)
 
-local stagePanel = frame(root, UDim2.fromOffset(400, 176), UDim2.new(0.5, -200, 0, 8))
+local stagePanel = frame(root, UDim2.fromOffset(400, 176), UDim2.new(0.5, 0, 0, 8))
+chrome(stagePanel)
+stagePanel.AnchorPoint = Vector2.new(0.5, 0)
 stagePanel.Name = "StagePanel"
 stagePanel.ZIndex = 30
 
@@ -761,14 +785,18 @@ local stageTitle =
 	label(plaque, "Stage 1", UDim2.fromScale(1, 1), UDim2.new(), TextSize.StageTitle, C.Cream, TITLE_FONT, 3)
 outline(stageTitle)
 
+-- Pieces of the idle header a phone drops to keep the banner short.
+local stageExtras: { GuiObject } = {}
 local function stageNode(x: number): TextLabel
 	local node = frame(idleHeader, UDim2.fromOffset(30, 30), UDim2.new(0.5, x - 15, 0, 46), C.Espresso, 3)
+	table.insert(stageExtras, node)
 	round(node)
 	stroke(node, C.Trim, 1.5)
 	return label(node, "1", UDim2.fromScale(1, 1), UDim2.new(), TextSize.Bar, C.Cream, NUMBER_FONT, 4)
 end
 
 local progressTrack = frame(idleHeader, UDim2.fromOffset(250, 10), UDim2.new(0.5, -125, 0, 56), C.Espresso, 2)
+table.insert(stageExtras, progressTrack)
 round(progressTrack)
 stroke(progressTrack, C.Trim, 1)
 local progressFill = frame(progressTrack, UDim2.fromScale(0, 1), UDim2.new(), C.Coin, 3)
@@ -795,6 +823,7 @@ local waveText = label(waveBar, "Wave 1/5", UDim2.fromScale(1, 1), UDim2.new(), 
 outline(waveText)
 
 local rewardPill = frame(idleHeader, UDim2.fromOffset(104, 28), UDim2.new(0.5, 80, 0, 83), C.Parchment, 2)
+table.insert(stageExtras, rewardPill)
 round(rewardPill)
 stroke(rewardPill, C.Espresso, 1.5)
 coinIcon(rewardPill, 3)
@@ -811,6 +840,7 @@ local rewardCaption = label(
 	3
 )
 outline(rewardCaption)
+table.insert(stageExtras, rewardCaption)
 
 -- VS header
 local function vsBar(x: number, color: Color3, align: Enum.TextXAlignment): (Frame, TextLabel, TextLabel)
@@ -845,6 +875,7 @@ local vsStageText =
 outline(vsStageText)
 
 local challengeButton: TextButton = make("TextButton", {
+	Name = "ChallengeBoss",
 	Size = UDim2.fromOffset(190, 34),
 	Position = UDim2.new(0.5, -95, 0, 138),
 	BackgroundColor3 = C.Crimson,
@@ -871,6 +902,7 @@ local function toast(text: string, color: Color3?)
 	round(box, 6)
 	stroke(box, C.Espresso, 2)
 	make("UIPadding", { PaddingLeft = UDim.new(0, 18), PaddingRight = UDim.new(0, 18) }, box)
+	make("UIScale", { Scale = if Viewport.isPhone() then 1 / rootScale.Scale else 1 }, box)
 	local text_ = label(box, text, UDim2.fromScale(0, 1), UDim2.new(), 18, color or C.Espresso, TITLE_FONT, 42)
 	text_.AutomaticSize = Enum.AutomaticSize.X
 	box.Position = UDim2.new(0.5, 0, 0.3, 12)
@@ -1068,7 +1100,9 @@ end
 
 -- Dialogue overlay ----------------------------------------------------------------------------------
 
-local dialogue = frame(root, UDim2.fromOffset(760, 124), UDim2.new(0.5, -380, 1, -NAV_HEIGHT - 132))
+local dialogue = frame(root, UDim2.fromOffset(760, 124), UDim2.new(0.5, 0, 1, -NAV_HEIGHT - 8))
+dialogue.AnchorPoint = Vector2.new(0.5, 1)
+local dialogueScale: UIScale = make("UIScale", {}, dialogue)
 dialogue.Name = "Dialogue"
 dialogue.ZIndex = 50
 dialogue.Visible = false
@@ -1228,6 +1262,8 @@ dialogueButton.Activated:Connect(advanceDialogue)
 -- Skip / speed controls (bottom-left strip below the field, beside Summon) ------------------------
 
 local controls = frame(root, UDim2.fromOffset(170, 36), UDim2.new(0, 124, 1, -58))
+chrome(controls)
+controls.Name = "Controls"
 controls.AnchorPoint = Vector2.new(0, 1)
 controls.ZIndex = 45
 make("UIListLayout", {
@@ -1251,7 +1287,9 @@ local function controlButton(text: string): TextButton
 end
 
 local skipButton = controlButton("Skip")
+skipButton.Name = "Skip"
 local speedButton = controlButton("1x")
+speedButton.Name = "Speed"
 
 skipButton.Activated:Connect(function()
 	if activeDialogue then
@@ -1261,12 +1299,42 @@ end)
 
 -- Bottom navigation ---------------------------------------------------------------------------------
 
-local nav = frame(root, UDim2.fromOffset(354, 116), UDim2.new(0.5, -177, 1, -122))
+local nav = frame(root, UDim2.fromOffset(354, 116), UDim2.new(0.5, 0, 1, -6))
+chrome(nav)
+nav.AnchorPoint = Vector2.new(0.5, 1)
 nav.Name = "BottomNav"
 nav.ZIndex = 45
 
+-- Phone face of a bottom-bar button: the dock's lacquer plaque (sheen, brass rim, carved inner line, dark
+-- bottom bevel) with the seal glyph over its caption, at least 44px in both directions.
+local PHONE_NAV_HEIGHT = 52
+local PLAQUE_REST, PLAQUE_LIT = UITheme.Colors.LacquerHover, UITheme.Colors.Cinnabar
+local function phonePlaque(button: TextButton, glyph: string, caption: string): Frame
+	local face = frame(button, UDim2.fromScale(1, 1), UDim2.new(), PLAQUE_REST, 47)
+	face.Name = "PhoneFace"
+	face.Visible = false
+	MurimFrame.plaque(face, PLAQUE_REST)
+	local bevel = frame(
+		face,
+		UDim2.new(1, -2, 0, MurimFrame.BEVEL_HEIGHT),
+		UDim2.new(0, 1, 1, -MurimFrame.BEVEL_HEIGHT),
+		Color3.new(0, 0, 0),
+		47
+	)
+	bevel.Name = "BevelEdge"
+	bevel.BackgroundTransparency = 0.55
+	local seal = label(face, glyph, UDim2.new(1, 0, 0, 30), UDim2.fromOffset(0, 1), TextSize.HanziMin, C.Cream, nil, 48)
+	UITheme.applyHanzi(seal, TextSize.HanziMin)
+	local name =
+		label(face, caption, UDim2.new(1, 0, 0, 18), UDim2.new(0, 0, 1, -22), TextSize.Caption, C.Cream, BOLD_FONT, 48)
+	MurimFrame.inkStroke(name)
+	return face
+end
+
 type NavButton = {
 	button: TextButton,
+	face: Frame,
+	phoneFace: Frame,
 	plate: Frame,
 	caption: TextLabel,
 	scale: UIScale,
@@ -1285,13 +1353,17 @@ local function medallion(name: string, glyph: string, index: number): TextButton
 		ZIndex = 46,
 	}, nav)
 	local scale: UIScale = make("UIScale", {}, button)
-	local glow = frame(button, UDim2.fromOffset(96, 96), UDim2.new(0.5, -48, 0, -6), hex("#E0452C"), 46)
+	local phoneFace = phonePlaque(button, glyph, name)
+	-- Everything below is the desktop medallion; a phone shows the plaque instead.
+	local face = frame(button, UDim2.fromOffset(104, 116), UDim2.new())
+	face.Name = "Medallion"
+	local glow = frame(face, UDim2.fromOffset(96, 96), UDim2.new(0.5, -48, 0, -6), hex("#E0452C"), 46)
 	glow.Name = "CinnabarGlow"
 	glow.BackgroundTransparency = 1
 	round(glow)
 	local glowStroke = stroke(glow, hex("#FF6A3D"), 3)
 	glowStroke.Transparency = 1
-	local ring = frame(button, UDim2.fromOffset(84, 84), UDim2.new(0.5, -42, 0, 0), Color3.new(1, 1, 1), 47)
+	local ring = frame(face, UDim2.fromOffset(84, 84), UDim2.new(0.5, -42, 0, 0), Color3.new(1, 1, 1), 47)
 	round(ring)
 	stroke(ring, C.Espresso, 2)
 	-- Cast bronze: bright rim at the top, dark patina at the foot.
@@ -1306,15 +1378,23 @@ local function medallion(name: string, glyph: string, index: number): TextButton
 	UITheme.applyHanzi(glyphText, TextSize.HanziSeal)
 	-- Cloth tab hanging from the medallion on two cords.
 	for _, x in { -30, 30 } do
-		frame(button, UDim2.fromOffset(2, 10), UDim2.new(0.5, x - 1, 0, 80), C.Trim, 46)
+		frame(face, UDim2.fromOffset(2, 10), UDim2.new(0.5, x - 1, 0, 80), C.Trim, 46)
 	end
-	local plate = frame(button, UDim2.fromOffset(100, 28), UDim2.new(0.5, -50, 0, 87), C.Parchment, 50)
+	local plate = frame(face, UDim2.fromOffset(100, 28), UDim2.new(0.5, -50, 0, 87), C.Parchment, 50)
 	round(plate, 3)
 	stroke(plate, C.Espresso, 1.5)
 	frame(plate, UDim2.new(1, -8, 0, 2), UDim2.fromOffset(4, 3), C.Trim, 51).BackgroundTransparency = 0.3
 	local caption = label(plate, name, UDim2.fromScale(1, 1), UDim2.new(), TextSize.NavLabel, C.Espresso, BOLD_FONT, 51)
-	navButtons[name] =
-		{ button = button, plate = plate, caption = caption, scale = scale, glow = glow, glowStroke = glowStroke }
+	navButtons[name] = {
+		button = button,
+		face = face,
+		phoneFace = phoneFace,
+		plate = plate,
+		caption = caption,
+		scale = scale,
+		glow = glow,
+		glowStroke = glowStroke,
+	}
 	return button
 end
 
@@ -1328,10 +1408,23 @@ local function highlightNav(active: string)
 		tween(entry.scale, 0.15, { Scale = if on then 1.08 else 1 })
 		tween(entry.glow, 0.2, { BackgroundTransparency = if on then 0.55 else 1 })
 		tween(entry.glowStroke, 0.2, { Transparency = if on then 0 else 1 })
+		entry.phoneFace.BackgroundColor3 = if on then PLAQUE_LIT else PLAQUE_REST
 		entry.plate.BackgroundColor3 = if on then C.Crimson else C.Parchment
 		entry.caption.TextColor3 = if on then C.Cream else C.Espresso
 	end
 end
+
+-- Phone only: the eight dock plaques fold away behind this button and fan out above the bar when it is tapped.
+local moreNav: TextButton = make("TextButton", {
+	Name = "More",
+	Size = UDim2.fromOffset(84, PHONE_NAV_HEIGHT),
+	BackgroundTransparency = 1,
+	Text = "",
+	Visible = false,
+	ZIndex = 46,
+}, nav)
+local moreFace = phonePlaque(moreNav, "更多", "More")
+moreFace.Visible = true
 
 local summonButton: TextButton = make("TextButton", {
 	Name = "Summon",
@@ -1342,6 +1435,8 @@ local summonButton: TextButton = make("TextButton", {
 	Text = "",
 	ZIndex = 45,
 }, root)
+chrome(summonButton)
+local summonPhoneFace = phonePlaque(summonButton, "召", "Summon")
 local summonFrame = frame(summonButton, UDim2.fromOffset(70, 70), UDim2.fromOffset(13, 0), C.Parchment, 46)
 round(summonFrame, 6)
 stroke(summonFrame, C.Espresso, 3)
@@ -1364,6 +1459,178 @@ local summonPlate = frame(summonButton, UDim2.fromOffset(96, 28), UDim2.fromOffs
 round(summonPlate)
 stroke(summonPlate, C.Trim, 1.5)
 label(summonPlate, "Summon", UDim2.fromScale(1, 1), UDim2.new(), TextSize.NavLabel, C.Cream, BOLD_FONT, 49)
+
+-- Responsive HUD layout -------------------------------------------------------------------------------
+-- Desktop and tablet keep the 1280x720 composition, pushed in by the device safe insets. A phone gets the
+-- same pieces at their design text size, re-arranged: the stage banner (shortened) on the top row between
+-- Roblox's buttons, the name board and the wallet on a second row, and one bottom bar holding Skip / Speed,
+-- the five nav plaques (Summon, Battle, Heroes, Story, More) and the sound toggles.
+
+local PHONE_CONTROL = Vector2.new(56, Viewport.TOUCH_MIN)
+local audioScale: UIScale? = nil
+
+local function layoutChrome()
+	local scale = rootScale.Scale
+	local phone = Viewport.isPhone()
+	-- One rendered pixel in arena units, and the factor that undoes the arena scale on phone chrome.
+	local unit = 1 / scale
+	local k = if phone then unit else 1
+	local insets = Viewport.insets()
+	local left, top, right, bottom = insets.left * unit, insets.top * unit, insets.right * unit, insets.bottom * unit
+	local topbar = Viewport.topbar()
+	for _, chromeScale in chromeScales do
+		chromeScale.Scale = k
+	end
+	local gap = Viewport.GAP_MIN
+	-- Phones under 800px wide (667x375) get slimmer wallet plaques and a narrower Challenge button so the
+	-- second row never reaches under the stage banner.
+	local narrow = Viewport.size().X < 800
+	local pillWidth = if narrow then 80 else 88
+
+	-- Name board
+	avatarRing.Visible = not phone
+	ribbon.Visible = not phone
+	if phone then
+		playerBadge.Size = UDim2.fromOffset(184, 58)
+		nameLabel.Position = UDim2.fromOffset(6, 0)
+		nameLabel.Size = UDim2.fromOffset(172, 24)
+		cpBar.Position = UDim2.fromOffset(14, 28)
+		cpBar.Size = UDim2.fromOffset(164, 30)
+	else
+		playerBadge.Size = UDim2.fromOffset(280, 92)
+		nameLabel.Position = UDim2.fromOffset(74, 0)
+		nameLabel.Size = UDim2.fromOffset(220, 24)
+		cpBar.Position = UDim2.fromOffset(74, 28)
+		cpBar.Size = UDim2.fromOffset(190, 30)
+	end
+	-- Second row on a phone: under Roblox's top bar, name board left and wallet right.
+	local rowTwo = insets.top + math.max(Viewport.SHEET_HEADER, topbar.Height) + gap
+	if phone then
+		playerBadge.Position = UDim2.fromOffset(left + (gap + 8) * unit, rowTwo * unit)
+	else
+		-- Keep the badge right of Roblox's top-left menu buttons (TopbarInset is in screen pixels).
+		playerBadge.Position = UDim2.fromOffset(math.max(BADGE_MIN_X + left, topbar.Min.X * unit + 12), 12 + top)
+	end
+
+	-- Wallet: three icon + number plaques
+	for _, pill in walletPills do
+		pill.Size = UDim2.fromOffset(if phone then pillWidth else 132, 36)
+	end
+	walletList.Padding = UDim.new(0, if phone then 10 else 14)
+	if phone then
+		wallet.Size = UDim2.fromOffset(pillWidth * 3 + 20, 40)
+		wallet.Position = UDim2.new(1, -(right + gap * unit), 0, rowTwo * unit)
+	else
+		wallet.Size = UDim2.fromOffset(440, 40)
+		wallet.Position = UDim2.new(1, -14 - right, 0, 14 + top)
+	end
+
+	-- Stage banner
+	for _, extra in stageExtras do
+		extra.Visible = not phone
+	end
+	stagePanel.Position = UDim2.new(0.5, 0, 0, top + (if phone then 4 * unit else 8))
+	if phone then
+		stagePanel.Size = UDim2.fromOffset(400, 128)
+		waveBar.Position = UDim2.new(0.5, -119, 0, 48)
+		local challengeWidth = if narrow then 130 else 160
+		challengeButton.Size = UDim2.fromOffset(challengeWidth, Viewport.TOUCH_MIN)
+		challengeButton.Position = UDim2.new(0.5, -challengeWidth / 2, 0, 82)
+	else
+		stagePanel.Size = UDim2.fromOffset(400, 176)
+		waveBar.Position = UDim2.new(0.5, -170, 0, 84)
+		challengeButton.Size = UDim2.fromOffset(190, 34)
+		challengeButton.Position = UDim2.new(0.5, -95, 0, 138)
+	end
+
+	-- Bottom bar
+	local audioNode = root:FindFirstChild("AudioToggle")
+	local audio: Frame? = if audioNode and audioNode:IsA("Frame") then audioNode else nil
+	if audio then
+		local held = audioScale or audio:FindFirstChildOfClass("UIScale") or make("UIScale", {}, audio)
+		audioScale = held
+		held.Scale = k
+	end
+	for name, entry in navButtons do
+		entry.face.Visible = not phone
+		entry.phoneFace.Visible = phone
+		local index = if name == "Battle" then 1 elseif name == "Heroes" then 2 else 3
+		if not phone then
+			entry.button.Size = UDim2.fromOffset(104, 116)
+			entry.button.Position = UDim2.fromOffset((index - 1) * 125, 0)
+		end
+	end
+	moreNav.Visible = phone
+	summonPhoneFace.Visible = phone
+	summonFrame.Visible = not phone
+	summonPlate.Visible = not phone
+	for _, button in { skipButton, speedButton } do
+		button.Size = if phone then UDim2.fromOffset(PHONE_CONTROL.X, PHONE_CONTROL.Y) else UDim2.fromOffset(76, 36)
+	end
+
+	if phone then
+		local viewport = Viewport.size()
+		local barBottom = (insets.bottom + 6) * unit
+		local controlsWidth = PHONE_CONTROL.X * 2 + gap
+		local audioWidth = if audio then 48 * 2 + gap else 0
+		local x0 = insets.left + gap
+		local x1 = viewport.X - insets.right - gap
+		controls.Size = UDim2.fromOffset(controlsWidth, PHONE_CONTROL.Y)
+		controls.Position = UDim2.new(0, x0 * unit, 1, -barBottom - 4 * unit)
+		if audio then
+			audio.AnchorPoint = Vector2.new(1, 1)
+			audio.Size = UDim2.fromOffset(audioWidth, Viewport.TOUCH_MIN)
+			audio.Position = UDim2.new(1, -(insets.right + gap) * unit, 1, -barBottom - 4 * unit)
+		end
+		-- Five plaques share what is left between the two control groups.
+		local from = x0 + controlsWidth + gap * 2
+		local to = x1 - audioWidth - (if audio then gap * 2 else 0)
+		local plaqueWidth = math.clamp(math.floor((to - from - gap * 4) / 5), Viewport.TOUCH_MIN, 92)
+		local cluster = plaqueWidth * 5 + gap * 4
+		local start = math.max(from, (from + to - cluster) / 2)
+		summonButton.Size = UDim2.fromOffset(plaqueWidth, PHONE_NAV_HEIGHT)
+		summonButton.Position = UDim2.new(0, start * unit, 1, -barBottom)
+		local order = { "Battle", "Heroes", "Story" }
+		for index, name in order do
+			local entry = navButtons[name]
+			entry.button.Size = UDim2.fromOffset(plaqueWidth, PHONE_NAV_HEIGHT)
+			entry.button.Position = UDim2.fromOffset((index - 1) * (plaqueWidth + gap), 0)
+		end
+		moreNav.Size = UDim2.fromOffset(plaqueWidth, PHONE_NAV_HEIGHT)
+		moreNav.Position = UDim2.fromOffset(3 * (plaqueWidth + gap), 0)
+		local navWidth = plaqueWidth * 4 + gap * 3
+		nav.Size = UDim2.fromOffset(navWidth, PHONE_NAV_HEIGHT)
+		nav.Position = UDim2.new(0, (start + plaqueWidth + gap + navWidth / 2) * unit, 1, -barBottom)
+		-- In-arena dialogue sits just above the bar, as wide as the safe area allows.
+		dialogueScale.Scale = k * math.min(1, (x1 - x0) / 760)
+		dialogue.Position = UDim2.new(0.5, 0, 1, -barBottom - (PHONE_NAV_HEIGHT + gap) * unit)
+	else
+		controls.Size = UDim2.fromOffset(170, 36)
+		controls.Position = UDim2.new(0, 124 + left, 1, -58 - bottom)
+		if audio then
+			audio.AnchorPoint = Vector2.new(0, 1)
+			audio.Size = UDim2.fromOffset(104, 30)
+			audio.Position = UDim2.new(0, 296 + left, 1, -58 - bottom)
+		end
+		summonButton.Size = UDim2.fromOffset(96, 102)
+		summonButton.Position = UDim2.new(0, 16 + left, 1, -12 - bottom)
+		nav.Size = UDim2.fromOffset(354, 116)
+		nav.Position = UDim2.new(0.5, 0, 1, -6 - bottom)
+		dialogueScale.Scale = 1
+		dialogue.Position = UDim2.new(0.5, 0, 1, -NAV_HEIGHT - 8 - bottom)
+		MurimFrame.setDockOpen(false)
+	end
+end
+
+moreNav.Activated:Connect(function()
+	MurimFrame.setDockOpen(not MurimFrame.isDockOpen())
+	moreFace.BackgroundColor3 = if MurimFrame.isDockOpen() then PLAQUE_LIT else PLAQUE_REST
+end)
+root.ChildAdded:Connect(function(child: Instance)
+	if child.Name == "AudioToggle" then
+		layoutChrome()
+	end
+end)
 
 -- Story stage selector ------------------------------------------------------------------------------
 
@@ -1394,8 +1661,9 @@ local modalTitleText =
 outline(modalTitleText, C.CrimsonDeep)
 
 local closeModal: TextButton = make("TextButton", {
-	Size = UDim2.fromOffset(40, 40),
-	Position = UDim2.new(1, -28, 0, -12),
+	Name = "Close",
+	Size = UDim2.fromOffset(Viewport.TOUCH_MIN, Viewport.TOUCH_MIN),
+	Position = UDim2.new(1, -30, 0, -14),
 	BackgroundColor3 = C.Espresso,
 	Text = UITheme.Glyphs.Close,
 	TextColor3 = C.Cream,
@@ -1521,8 +1789,9 @@ local function ensureStageRow(index: number): StageRow
 	)
 	status.TextXAlignment = Enum.TextXAlignment.Left
 	local button: TextButton = make("TextButton", {
-		Size = UDim2.fromOffset(112, 38),
-		Position = UDim2.new(1, -122, 0.5, -19),
+		Size = UDim2.fromOffset(112, if Viewport.isPhone() then Viewport.TOUCH_MIN else 38),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(1, -122, 0.5, 0),
 		BackgroundColor3 = C.Crimson,
 		Text = "Challenge",
 		TextColor3 = C.Cream,
@@ -1870,6 +2139,11 @@ local tabGroove = frame(storylineButton, UDim2.new(1, -8, 1, -8), UDim2.fromOffs
 round(tabGroove, 4)
 stroke(tabGroove, C.Espresso, 1, 0.3)
 MurimFrame.inkDivider(modal, UDim2.new(0, 28, 0, 79), UDim2.new(1, -56, 0, 3), 66)
+Viewport.adapt(
+	storylineButton,
+	{ Size = UDim2.fromOffset(300, 40), Position = UDim2.new(0.5, -150, 0, 36) },
+	{ Size = UDim2.fromOffset(300, Viewport.TOUCH_MIN), Position = UDim2.new(0.5, -150, 0, 32) }
+)
 storylineButton.Activated:Connect(function()
 	PanelRouter.toggle("Storyline")
 end)
@@ -1878,21 +2152,33 @@ PanelRouter.opener(summonButton, "SummoningHall")
 
 PanelRouter.onChanged(function(panel: string)
 	highlightNav(if navButtons[panel] then panel else "Battle")
+	-- A plaque was chosen (or the panel closed): fold the phone fan-out away again.
+	MurimFrame.setDockOpen(false)
+	moreFace.BackgroundColor3 = PLAQUE_REST
 end)
 highlightNav("Battle")
 
-local function watchViewport()
-	rescale()
-	local camera = Workspace.CurrentCamera
-	if camera then
-		camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
-	end
-end
-watchViewport()
-Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
-
 -- Render the courtyard first; BattleRemotes.get waits on the server's remotes folder.
 gui.Parent = playerGui
+
+-- On a phone the Story Stages scroll opens as a near-fullscreen sheet under the unscaled ScreenGui.
+PhoneSheet.attach({
+	panel = modal,
+	designSize = Vector2.new(700, 540),
+	title = "Story Stages",
+	visibleFrom = modalShade,
+	host = gui,
+	onClose = function()
+		PanelRouter.close("Story")
+	end,
+})
+
+local function relayout()
+	rescale()
+	layoutChrome()
+end
+Viewport.onChanged(relayout)
+relayout()
 
 BattleRemotes.get(BattleRemotes.BattleStart).OnClientEvent:Connect(onStart)
 BattleRemotes.get(BattleRemotes.BattleRound).OnClientEvent:Connect(onRound)

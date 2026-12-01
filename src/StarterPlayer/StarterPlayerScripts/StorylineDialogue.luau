@@ -9,10 +9,10 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
-local Workspace = game:GetService("Workspace")
 
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
 script.Parent:WaitForChild("SkipPlaque") -- sibling modules may be cloned after this module is required
@@ -44,7 +44,8 @@ local SANS_BOLD = UITheme.Faces.Button
 local TextSize = UITheme.TextSize
 
 local STAGE_SIZE = Vector2.new(960, 600)
-local BOX_SIZE = Vector2.new(800, 176)
+-- A phone's parchment is taller: its body text is drawn larger (see rescale) and still has to hold four lines.
+local BOX_SIZE = Vector2.new(800, if Viewport.isPhone() then 220 else 176)
 local BOX_BOTTOM = 24
 local PORTRAIT = 164
 local PORTRAIT_WIDTH = 150
@@ -123,10 +124,17 @@ local function tween(instance: Instance, goal: { [string]: any })
 	TweenService:Create(instance, FADE, goal):Play()
 end
 
+-- The 960x600 stage is scaled to fit, which is about 0.63 on a phone. The parchment body and the speaker's
+-- nameplate are drawn larger there so they still land at 17px and 15px on screen.
+local BODY_MIN_RENDERED = TextSize.Body
+local SPEAKER_MIN_RENDERED = TextSize.Caption
+
 local function rescale(ui: Refs)
-	local camera = Workspace.CurrentCamera
-	local viewport = if camera then camera.ViewportSize else STAGE_SIZE
-	ui.scale.Scale = math.clamp(math.min(viewport.X / STAGE_SIZE.X, viewport.Y / STAGE_SIZE.Y), 0.5, 1.25)
+	local viewport = Viewport.safeSize()
+	local scale = math.clamp(math.min(viewport.X / STAGE_SIZE.X, viewport.Y / STAGE_SIZE.Y), 0.5, 1.25)
+	ui.scale.Scale = scale
+	ui.body.TextSize = math.max(TextSize.Heading, math.ceil(BODY_MIN_RENDERED / scale))
+	ui.nameLabel.TextSize = math.max(TextSize.Button, math.ceil(SPEAKER_MIN_RENDERED / scale))
 end
 
 local function finishTyping(ui: Refs)
@@ -271,7 +279,7 @@ local function build(): Refs
 	local gui = new("ScreenGui", {
 		Name = "StorylineDialogue",
 		ResetOnSpawn = false,
-		IgnoreGuiInset = true,
+		ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 		DisplayOrder = 18,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Enabled = false,
@@ -478,12 +486,9 @@ local function build(): Refs
 		end
 	end)
 
-	local camera = Workspace.CurrentCamera
-	if camera then
-		camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
-			rescale(ui)
-		end)
-	end
+	Viewport.onChanged(function()
+		rescale(ui)
+	end)
 	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 	return ui
 end

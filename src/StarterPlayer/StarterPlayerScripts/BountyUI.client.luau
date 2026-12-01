@@ -14,6 +14,8 @@ local Workspace = game:GetService("Workspace")
 local BountyConfig = require(ReplicatedStorage.BountyConfig)
 local BountyRemotes = require(ReplicatedStorage.BountyRemotes)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
@@ -141,7 +143,7 @@ end
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "BountyUI"
 screenGui.ResetOnSpawn = false
-screenGui.IgnoreGuiInset = true
+screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 6
 
@@ -193,6 +195,10 @@ local scrollScale = Instance.new("UIScale")
 scrollScale.Parent = scroll
 
 local function fitScale(): number
+	if Viewport.isPhone() then
+		-- The phone sheet shows the scroll at its design size and scrolls instead of shrinking it.
+		return 1
+	end
 	local camera = Workspace.CurrentCamera
 	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
 	return math.min(1, (viewport.Y - 32) / SCROLL_SIZE.Y, (viewport.X - 32) / SCROLL_SIZE.X)
@@ -296,6 +302,11 @@ for index, bounty in BountyConfig.Bounties do
 	corner(fill, 4)
 
 	local button, buttonStroke = claimButton(row, UDim2.fromOffset(88, 30), UDim2.new(1, -98, 0.5, -15))
+	Viewport.adapt(
+		button,
+		{ Size = UDim2.fromOffset(88, 30), Position = UDim2.new(1, -98, 0.5, -15) },
+		{ Size = UDim2.fromOffset(88, Viewport.TOUCH_MIN), Position = UDim2.new(1, -98, 0.5, -Viewport.TOUCH_MIN / 2) }
+	)
 	button.Activated:Connect(function()
 		local s = snapshot
 		if s and BountyConfig.isBountyClaimable(BountyRemotes.toSaveData(s), bounty) then
@@ -364,13 +375,16 @@ for index, chest in BountyConfig.Chests do
 		TextColor3 = CRIMSON_DEEP,
 		TextSize = 17,
 	})
-	label(card, BountyConfig.formatReward(chest.reward), {
+	local reward = label(card, BountyConfig.formatReward(chest.reward), {
 		Position = UDim2.fromOffset(10, 32),
 		Size = UDim2.new(1, -20, 0, 16),
 		TextColor3 = CRIMSON,
 		TextSize = 15,
 	})
 	local button, buttonStroke = claimButton(card, UDim2.fromOffset(70, 24), UDim2.new(1, -78, 0, 6))
+	-- Phone: the claim seal fills the card's height, so the reward line stops short of it.
+	Viewport.adapt(button, { Size = UDim2.fromOffset(70, 24) }, { Size = UDim2.fromOffset(70, Viewport.TOUCH_MIN) })
+	Viewport.adapt(reward, { Size = UDim2.new(1, -20, 0, 16) }, { Size = UDim2.new(1, -96, 0, 16) })
 	button.TextSize = 15
 	button.Activated:Connect(function()
 		local s = snapshot
@@ -512,6 +526,17 @@ watchViewport()
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
 
 screenGui.Parent = playerGui
+PhoneSheet.attach({
+	panel = scroll,
+	designSize = SCROLL_SIZE,
+	scale = scrollScale,
+	title = "Daily Bounties",
+	visibleFrom = shade,
+	hide = closeButton,
+	onClose = function()
+		PanelRouter.close(PANEL_NAME)
+	end,
+})
 render()
 PanelRouter.register(PANEL_NAME, {
 	roots = { shade },

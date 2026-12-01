@@ -8,6 +8,8 @@ local Economy = require(ReplicatedStorage.Shared.Economy)
 local Gear = require(ReplicatedStorage.Shared.Gear)
 local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
@@ -222,6 +224,7 @@ end
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "StoryEconomyUI"
 screenGui.ResetOnSpawn = false
+screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 screenGui.DisplayOrder = 5
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
@@ -269,6 +272,15 @@ headerRule.BackgroundTransparency = 0.6
 local closeButton = button(panel, UITheme.Glyphs.Close, UDim2.fromOffset(30, 30), "ghost", function() end)
 closeButton.Position = UDim2.new(1, -30, 0, 0)
 MurimFrame.closeSeal(closeButton)
+PhoneSheet.attach({
+	panel = panel,
+	designSize = PANEL_SIZE,
+	title = "Gear & Shop",
+	hide = closeButton,
+	onClose = function()
+		PanelRouter.close()
+	end,
+})
 MurimFrame.dress(panel, { bleed = 16 })
 MurimFrame.shelf(headerTitle)
 headerTitle.Size = UDim2.new(0, 320, 0, 28)
@@ -342,6 +354,7 @@ end
 local gearPage = pages.Gear
 local characterTabs = frame(gearPage, UDim2.new(1, 0, 0, 40))
 listLayout(characterTabs, Enum.FillDirection.Horizontal, 8)
+Viewport.touchRow(characterTabs, 40)
 local gearInfo = label(gearPage, "", UDim2.new(1, -176, 0, 28), {
 	position = UDim2.fromOffset(0, 48),
 	textSize = 15,
@@ -353,7 +366,11 @@ scrollToggle = button(gearPage, "", UDim2.fromOffset(168, 28), "ghost", function
 	useScroll = not useScroll
 	renderGear()
 end)
-scrollToggle.Position = UDim2.new(1, -168, 0, 48)
+Viewport.adapt(
+	scrollToggle,
+	{ Size = UDim2.fromOffset(168, 28), Position = UDim2.new(1, -168, 0, 48) },
+	{ Size = UDim2.fromOffset(168, Viewport.TOUCH_MIN), Position = UDim2.new(1, -168, 0, 38) }
+)
 scrollToggle.TextSize = 15
 
 local gearGrid = frame(gearPage, UDim2.new(1, 0, 1, -86), UDim2.fromOffset(0, 86))
@@ -459,7 +476,8 @@ renderGear = function()
 			actionText = `{verb}  ·  {formatNumber(cost)} Coins`
 			style = if state.coins >= cost then "primary" else "disabled"
 		end
-		local upgrade = button(card, actionText, UDim2.new(1, 0, 0, 30), style, function()
+		local upgradeHeight = if Viewport.isPhone() then Viewport.TOUCH_MIN else 30
+		local upgrade = button(card, actionText, UDim2.new(1, 0, 0, upgradeHeight), style, function()
 			fire(StoryEconomyNet.UpgradeGear, selectedCharacterId, slotId, useScroll)
 		end)
 		upgrade.AnchorPoint = Vector2.new(0, 1)
@@ -527,7 +545,7 @@ local function renderShop()
 			local buy = button(
 				card,
 				`{item.gemCost} Gems`,
-				UDim2.new(1, 0, 0, 30),
+				UDim2.new(1, 0, 0, if Viewport.isPhone() then Viewport.TOUCH_MIN else 30),
 				if affordable then "primary" else "disabled",
 				function()
 					fire(StoryEconomyNet.BuyShopItem, item.id)

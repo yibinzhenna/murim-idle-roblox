@@ -10,6 +10,8 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
@@ -143,7 +145,7 @@ end
 local gui = new("ScreenGui", {
 	Name = "StorylineScroll",
 	ResetOnSpawn = false,
-	IgnoreGuiInset = true,
+	ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 	DisplayOrder = 8,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 })
@@ -222,9 +224,10 @@ new("Frame", {
 -- Act selector tabs.
 local tabBar = new("Frame", {
 	Size = UDim2.new(1, -44, 0, 32),
-	Position = UDim2.fromOffset(22, 106),
+	Position = UDim2.fromOffset(22, 102),
 	BackgroundTransparency = 1,
 }, body)
+Viewport.touchRow(tabBar, 32)
 new("UIListLayout", {
 	FillDirection = Enum.FillDirection.Horizontal,
 	Padding = UDim.new(0, 8),
@@ -331,8 +334,9 @@ for _, episode in StorylineConfig.Episodes do
 			FontFace = SANS_BOLD,
 		})
 		local button: TextButton = new("TextButton", {
-			Size = UDim2.fromOffset(108, 36),
-			Position = UDim2.new(1, -120, 0.5, -18),
+			Size = UDim2.fromOffset(108, if Viewport.isPhone() then Viewport.TOUCH_MIN else 36),
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(1, -120, 0.5, 0),
 			FontFace = SANS_BOLD,
 			TextSize = 16,
 		}, row)
@@ -396,6 +400,10 @@ local function showNotice(message: string)
 end
 
 local function rescale()
+	if Viewport.isPhone() then
+		panelScale.Scale = 1
+		return
+	end
 	local camera = Workspace.CurrentCamera
 	local viewport = if camera then camera.ViewportSize else PANEL_SIZE
 	panelScale.Scale = math.clamp(math.min(viewport.X / (PANEL_SIZE.X + 40), viewport.Y / (PANEL_SIZE.Y + 40)), 0.5, 1)
@@ -526,6 +534,16 @@ Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
 
 render()
 gui.Parent = playerGui
+PhoneSheet.attach({
+	panel = panel,
+	designSize = PANEL_SIZE,
+	scale = panelScale,
+	title = "Storyline",
+	hide = closeButton,
+	onClose = function()
+		PanelRouter.close(PANEL_NAME)
+	end,
+})
 send(Actions.Sync)
 PanelRouter.register(PANEL_NAME, {
 	roots = { shade, panel },

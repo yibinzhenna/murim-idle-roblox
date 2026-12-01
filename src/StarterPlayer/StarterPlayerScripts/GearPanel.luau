@@ -8,6 +8,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local EconomyConfig = require(ReplicatedStorage.EconomyConfig)
@@ -158,7 +160,7 @@ end
 local screenGui = new("ScreenGui", {
 	Name = "GearPanel",
 	ResetOnSpawn = false,
-	IgnoreGuiInset = true,
+	ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 	DisplayOrder = 7,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	Enabled = false,
@@ -351,11 +353,21 @@ end
 
 local function updateScale()
 	local camera = Workspace.CurrentCamera
-	if camera then
+	if Viewport.isPhone() then
+		panelScale.Scale = 1
+	elseif camera then
 		local viewport = camera.ViewportSize
 		panelScale.Scale = math.min(1, (viewport.X - 24) / PANEL_SIZE.X, (viewport.Y - 24) / PANEL_SIZE.Y)
 	end
 end
+PhoneSheet.attach({
+	panel = panel,
+	designSize = PANEL_SIZE,
+	scale = panelScale,
+	title = "Armory",
+	hide = closeButton,
+	onClose = GearPanel.close,
+})
 updateScale()
 local camera = Workspace.CurrentCamera
 if camera then

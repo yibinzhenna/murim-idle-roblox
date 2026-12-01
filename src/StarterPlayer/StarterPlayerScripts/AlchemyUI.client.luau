@@ -14,6 +14,8 @@ local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
 local PillConfig = require(ReplicatedStorage.Shared.PillConfig)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
@@ -102,6 +104,7 @@ end
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "AlchemyUI"
 screenGui.ResetOnSpawn = false
+screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 4
 screenGui.Parent = playerGui
@@ -118,6 +121,21 @@ panel.GroupTransparency = 1
 panel.Active = true
 panel.Parent = screenGui
 local backdrop = PanelRouter.backdrop(screenGui, 0.7)
+local sheet = PhoneSheet.attach({
+	panel = panel,
+	designSize = Vector2.new(360, 440),
+	title = "Alchemy Pavilion",
+	onClose = function()
+		PanelRouter.close("Alchemy")
+	end,
+})
+-- Inside the phone sheet the pavilion sits centred; on desktop it slides up from the dock corner.
+local function restPosition(shown: boolean): UDim2
+	if sheet.hosted() then
+		return UDim2.fromScale(0.5, 0.5)
+	end
+	return if shown then SHOWN_POSITION else HIDDEN_POSITION
+end
 corner(panel, UITheme.Sizes.CornerRadius)
 stroke(panel, Colors.GoldMuted, 0.2)
 
@@ -318,6 +336,15 @@ local function render()
 		end)
 		take.Position = UDim2.new(1, -8, 0.72, 0)
 		take.TextTransparency = if held > 0 then 0 else 0.5
+		if Viewport.isPhone() then
+			-- Touch-sized and 8px apart, so Refine and Take cannot be confused.
+			local touch = Viewport.TOUCH_MIN
+			frame.Size = UDim2.new(frame.Size.X.Scale, frame.Size.X.Offset, 0, (touch + Viewport.GAP_MIN) * 2)
+			refine.Size = UDim2.fromOffset(72, touch)
+			refine.Position = UDim2.new(1, -8, 0.25, 0)
+			take.Size = UDim2.fromOffset(72, touch)
+			take.Position = UDim2.new(1, -8, 0.75, 0)
+		end
 	end
 end
 
@@ -339,9 +366,9 @@ local function setOpen(open: boolean)
 	if open then
 		render()
 		send(Actions.Sync)
-		TweenService:Create(panel, FADE, { GroupTransparency = 0, Position = SHOWN_POSITION }):Play()
+		TweenService:Create(panel, FADE, { GroupTransparency = 0, Position = restPosition(true) }):Play()
 	else
-		TweenService:Create(panel, FADE, { GroupTransparency = 1, Position = HIDDEN_POSITION }):Play()
+		TweenService:Create(panel, FADE, { GroupTransparency = 1, Position = restPosition(false) }):Play()
 	end
 end
 

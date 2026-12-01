@@ -22,6 +22,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
@@ -539,7 +540,7 @@ end
 local function fallbackRoot(): Frame
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "MurimAudioToggle"
-	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	gui.ResetOnSpawn = false
 	gui.DisplayOrder = 1
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -587,6 +588,17 @@ local function buildToggle()
 	layout.Parent = holder
 	toggleButton(holder, "SFX", SFX_MUTED, 46)
 	toggleButton(holder, "BGM", BGM_MUTED, 46)
+	-- Touch-sized on a phone; the arena's layoutChrome places the holder in the bottom bar.
+	local function fit()
+		local height = if Viewport.isPhone() then Viewport.TOUCH_MIN else 30
+		for _, child in holder:GetChildren() do
+			if child:IsA("GuiButton") then
+				child.Size = UDim2.fromOffset(48, height)
+			end
+		end
+	end
+	Viewport.onChanged(fit)
+	fit()
 	holder.Parent = parent
 end
 

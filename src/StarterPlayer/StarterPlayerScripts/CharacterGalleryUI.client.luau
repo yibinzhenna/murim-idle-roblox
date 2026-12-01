@@ -13,6 +13,8 @@ local Workspace = game:GetService("Workspace")
 local CharacterArt = require(ReplicatedStorage.Shared.CharacterArt)
 local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
@@ -130,6 +132,7 @@ end
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "CharacterCodex"
 screenGui.ResetOnSpawn = false
+screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 4
 
@@ -319,6 +322,15 @@ end
 local rippleButton = newButton("InkRipple", detail, UDim2.fromOffset(16, 474), UDim2.fromOffset(104, 32), "Ink Ripple")
 local mistButton = newButton("JadeMist", detail, UDim2.fromOffset(128, 474), UDim2.fromOffset(104, 32), "Jade Mist")
 local sealButton = newButton("SealReveal", detail, UDim2.fromOffset(240, 474), UDim2.fromOffset(104, 32), "Seal Reveal")
+-- Phone: touch-sized, still 8px apart, raised so they stay inside the detail card.
+for index, effectButton in { rippleButton, mistButton, sealButton } do
+	local x = 16 + (index - 1) * 112
+	Viewport.adapt(
+		effectButton,
+		{ Size = UDim2.fromOffset(104, 32), Position = UDim2.fromOffset(x, 474) },
+		{ Size = UDim2.fromOffset(104, Viewport.TOUCH_MIN), Position = UDim2.fromOffset(x, 466) }
+	)
+end
 
 -- Behaviour -------------------------------------------------------------------------------------
 
@@ -424,6 +436,9 @@ sealButton.Activated:Connect(function()
 end)
 
 local function fitScale(): number
+	if Viewport.isPhone() then
+		return 1
+	end
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return 1
@@ -431,6 +446,29 @@ local function fitScale(): number
 	local viewport = camera.ViewportSize
 	return math.min(1, (viewport.X * 0.94) / PANEL_SIZE.X, (viewport.Y * 0.88) / PANEL_SIZE.Y)
 end
+
+-- On a phone the scroll narrows to the sheet (the gallery column gives up the width, the detail page keeps
+-- its 360px) instead of shrinking; text stays at its design size and the sheet scrolls vertically.
+PhoneSheet.attach({
+	panel = panel,
+	designSize = PANEL_SIZE,
+	scale = panelScale,
+	title = "Codex",
+	hide = closeButton,
+	measure = function(window: Vector2): Vector2
+		local width = PANEL_SIZE.X
+		if Viewport.isPhone() then
+			width = math.clamp(window.X - Viewport.GAP_MIN * 2, 620, PANEL_SIZE.X)
+		end
+		panel.Size = UDim2.fromOffset(width, PANEL_SIZE.Y)
+		grid.Size = UDim2.fromOffset(width - 424, 524)
+		detail.Position = UDim2.fromOffset(width - 384, 76)
+		return Vector2.new(width, PANEL_SIZE.Y)
+	end,
+	onClose = function()
+		PanelRouter.close("Codex")
+	end,
+})
 
 local isOpen = false
 

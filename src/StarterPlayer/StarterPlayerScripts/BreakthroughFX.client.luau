@@ -109,7 +109,7 @@ local function getScreenGui(): ScreenGui
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "BreakthroughFX"
 	gui.ResetOnSpawn = false
-	gui.IgnoreGuiInset = true
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	gui.DisplayOrder = 20
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = playerGui

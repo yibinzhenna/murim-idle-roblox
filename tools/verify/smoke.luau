@@ -30,8 +30,24 @@ for _, arg in process.args do
 		SKIP_SERVER[name] = true
 	end
 end
+-- `--viewport=844x390` boots at that screen size and turns on the layout pass: AbsoluteSize / AbsolutePosition
+-- are then resolved from Size, Position, AnchorPoint and UIScale, and the phone / tablet layout is checked.
+local VIEW_W, VIEW_H = 1280, 720
+local LAYOUT = false
+for _, arg in process.args do
+	local w, h = string.match(arg, "^%-%-viewport=(%d+)x(%d+)$")
+	if w and h then
+		VIEW_W, VIEW_H = tonumber(w) :: number, tonumber(h) :: number
+		LAYOUT = true
+	end
+end
+local PHONE = math.min(VIEW_W, VIEW_H) <= 500
+-- Faked device insets: a notched phone in landscape (iPhone 14: 47px each side, 21px home bar).
+local SAFE_SIDE = if PHONE and VIEW_W >= 800 then 47 else 0
+local SAFE_BOTTOM = if PHONE and VIEW_W >= 800 then 21 else 0
+local TOPBAR = 36
 if not placePath then
-	print("usage: lune run tools/verify/smoke.luau <place.rbxl> [-v]")
+	print("usage: lune run tools/verify/smoke.luau <place.rbxl> [-v] [--viewport=WxH]")
 	process.exit(2)
 end
 
@@ -57,6 +73,8 @@ type Failure = { where: string, message: string }
 local failures: { Failure } = {}
 local seenFailures: { [string]: boolean } = {}
 local notes: { string } = {}
+-- Boxes and rendered text sizes recorded for the layout report (--viewport runs).
+local measurements: { string } = {}
 local stubbed: { [string]: boolean } = {}
 
 local function fail(where: string, message: string)
@@ -284,10 +302,105 @@ local ZERO: { [string]: () -> any } = {
 	end,
 }
 
+-- Layout pass (only with --viewport) ------------------------------------------------------------------
+-- A deliberately small model of Roblox's layout: UDim2 size and position against the parent, AnchorPoint,
+-- UIScale (own and inherited) and UIGridLayout cell sizes. Children of list / grid layouts get the right
+-- size but their parent's position. It is enough to prove "fits the screen" and "big enough to tap".
+
+type Box = { x: number, y: number, w: number, h: number, scale: number }
+
+local layoutOf: (inst: any) -> Box
+
+local function childOfClass(inst: any, className: string): any
+	for _, child in S[inst].children do
+		if S[child].class == className then
+			return child
+		end
+	end
+	return nil
+end
+
+function layoutOf(inst: any): Box
+	local state = S[inst]
+	if classIsA(state.class, "LayerCollector") then
+		local insets = state.props.ScreenInsets
+		local name = if insets ~= nil then insets.Name else "CoreUISafeInsets"
+		if state.props.IgnoreGuiInset == true and insets == nil then
+			name = "DeviceSafeInsets"
+		end
+		if name == "None" then
+			return { x = 0, y = 0, w = VIEW_W, h = VIEW_H, scale = 1 }
+		end
+		local top = if name == "CoreUISafeInsets" then TOPBAR else 0
+		return {
+			x = SAFE_SIDE,
+			y = top,
+			w = VIEW_W - SAFE_SIDE * 2,
+			h = VIEW_H - top - SAFE_BOTTOM,
+			scale = 1,
+		}
+	end
+	local parent = state.parent
+	if not parent or not (classIsA(S[parent].class, "GuiBase2d")) then
+		return { x = 0, y = 0, w = VIEW_W, h = VIEW_H, scale = 1 }
+	end
+	local outer = layoutOf(parent)
+	if not classIsA(state.class, "GuiObject") then
+		return outer
+	end
+	local own = childOfClass(inst, "UIScale")
+	local ownScale = if own then own.Scale else 1
+	local size = inst.Size
+	local grid = childOfClass(parent, "UIGridLayout")
+	if grid then
+		size = grid.CellSize
+	end
+	local w = (size.X.Scale * outer.w + size.X.Offset * outer.scale) * ownScale
+	local h = (size.Y.Scale * outer.h + size.Y.Offset * outer.scale) * ownScale
+	local automatic = inst.AutomaticSize
+	local autoName = if automatic then automatic.Name else "None"
+	if (autoName == "X" or autoName == "XY") and w <= 0 then
+		w = 200 * outer.scale * ownScale
+	end
+	if (autoName == "Y" or autoName == "XY") and h <= 0 then
+		h = 60 * outer.scale * ownScale
+	end
+	local limit = childOfClass(inst, "UISizeConstraint")
+	if limit then
+		local min, max = limit.MinSize, limit.MaxSize
+		local total = outer.scale * ownScale
+		w = math.clamp(w, min.X * total, math.max(min.X * total, max.X * total))
+		h = math.clamp(h, min.Y * total, math.max(min.Y * total, max.Y * total))
+	end
+	local x, y = outer.x, outer.y
+	if not (grid or childOfClass(parent, "UIListLayout")) then
+		local position, anchor = inst.Position, inst.AnchorPoint
+		x = outer.x + position.X.Scale * outer.w + position.X.Offset * outer.scale - anchor.X * w
+		y = outer.y + position.Y.Scale * outer.h + position.Y.Offset * outer.scale - anchor.Y * h
+	end
+	return { x = x, y = y, w = w, h = h, scale = outer.scale * ownScale }
+end
+
 local function defaultValue(inst: any, name: string, member: any): any
 	local state = S[inst]
+	if LAYOUT and (name == "AbsoluteSize" or name == "AbsolutePosition") and classIsA(state.class, "GuiBase2d") then
+		local box = layoutOf(inst)
+		if name == "AbsoluteSize" then
+			return roblox.Vector2.new(box.w, box.h)
+		end
+		-- Like Roblox, positions are measured from the corner under the top bar.
+		return roblox.Vector2.new(box.x, box.y - TOPBAR)
+	end
+	if name == "TopbarInset" then
+		-- Roblox's two top-left buttons end at x=108 (after the notch); the bar is TOPBAR tall.
+		return roblox.Rect.new(SAFE_SIDE + 108, 0, VIEW_W - SAFE_SIDE, TOPBAR)
+	end
+	if name == "ViewportSize" and LAYOUT then
+		-- Like Roblox, the camera reports the device safe area, not the whole screen.
+		return roblox.Vector2.new(VIEW_W - SAFE_SIDE * 2, VIEW_H - SAFE_BOTTOM)
+	end
 	if name == "ViewportSize" or (name == "AbsoluteSize" and classIsA(state.class, "LayerCollector")) then
-		return roblox.Vector2.new(1280, 720)
+		return roblox.Vector2.new(VIEW_W, VIEW_H)
 	elseif name == "AbsoluteSize" then
 		return roblox.Vector2.new(200, 60)
 	elseif name == "TextBounds" then
@@ -834,7 +947,7 @@ function METHODS.GenerateGUID()
 end
 
 function METHODS.GetGuiInset()
-	return roblox.Vector2.new(0, 36), roblox.Vector2.new(0, 0)
+	return roblox.Vector2.new(0, TOPBAR), roblox.Vector2.new(0, 0)
 end
 
 function METHODS.SetCoreGuiEnabled(_, coreType, enabled)
@@ -1382,6 +1495,28 @@ end
 
 -- 2b. Prologue cinematic: a new player gets the film once, a tap on the Skip plaque does nothing, the
 -- title lands, and the film removes itself and hands the screen to Elder Shen's dialogue.
+-- On-screen size of a label's text: its TextSize times every UIScale above it.
+local function renderedText(label: any): number
+	return label.TextSize * layoutOf(label).scale
+end
+
+local function measureText(where: string, what: string, label: any, minimum: number)
+	local size = renderedText(label)
+	table.insert(
+		measurements,
+		string.format(
+			"%-34s TextSize %d renders at %.1fpx (minimum %d)",
+			`{where}: {what}`,
+			label.TextSize,
+			size,
+			minimum
+		)
+	)
+	if size < minimum - 0.05 then
+		fail(where, string.format("%s renders at %.1fpx, under %dpx", what, size, minimum))
+	end
+end
+
 phase("prologue cinematic")
 local function childPath(rootInst: any, path: string): any
 	local node = rootInst
@@ -1484,6 +1619,14 @@ do
 			fail(where, "no subtitle was ever shown")
 		elseif line.TextSize < 18 then
 			fail(where, `subtitle text is {line.TextSize}px, under 18px`)
+		else
+			measureText(where, "subtitle", line, 15)
+			local speaker = childPath(playerGui, "PrologueCinematic/Overlay/Subtitle/Speaker")
+			if speaker then
+				measureText(where, "speaker", speaker, 15)
+			else
+				fail(where, "the subtitle has no Speaker label")
+			end
 		end
 		checkTitle(where)
 		local gone = waitUntil(3, function()
@@ -1631,7 +1774,162 @@ for _, panel in expect.panels do
 		fail("panels", `panel {panel} is not registered with PanelRouter`)
 	end
 end
+-- Layout checks (only with --viewport): nothing that is on screen may be larger than the viewport or hang
+-- off it unless it scrolls, and on a phone every button that can be tapped is at least 44x44.
+local TOUCH_MIN = 44
+local layoutChecks, touchChecks = 0, 0
+local smallestTouch = math.huge
+
+local function scrolls(inst: any): boolean
+	local node = S[inst].parent
+	while node and node ~= playerGui do
+		if S[node].class == "ScrollingFrame" then
+			return true
+		end
+		node = S[node].parent
+	end
+	return false
+end
+
+-- Dims and backdrops reach past the safe area on purpose.
+local function isBackdrop(inst: any): boolean
+	local name = S[inst].name
+	return name == "Backdrop" or name == "Shade" or S[inst].attrs.FullBleed == true
+end
+
+local function checkLayout(where: string, panel: string?)
+	if not LAYOUT then
+		return
+	end
+	local function visit(inst: any, inPanel: boolean)
+		local state = S[inst]
+		if classIsA(state.class, "GuiObject") then
+			-- MurimChrome is decoration (watermarks, corner knots) clipped by its own frame.
+			if inst.Visible == false or state.name == "MurimChrome" then
+				return
+			end
+			local tag = state.attrs[PANEL_TAG]
+			if type(tag) == "string" and panel and table.find(string.split(tag, ","), panel) then
+				inPanel = true
+			end
+			local box = layoutOf(inst)
+			local major = state.attrs.PhoneSheet == true
+				or type(tag) == "string"
+				or ((state.class == "Frame" or state.class == "ScrollingFrame") and box.w >= 100 and box.h >= 100)
+			local sheet = state.attrs.PhoneSheet == true
+			if (sheet or (inPanel and major)) and not scrolls(inst) and not isBackdrop(inst) then
+				layoutChecks += 1
+				-- A dim that covers the whole screen may ride along with the arena's hit shake; only its size counts.
+				local covers = box.w >= VIEW_W - 0.5 and box.h >= VIEW_H - 0.5
+				local outside = box.x < -0.5
+					or box.y < -0.5
+					or box.x + box.w > VIEW_W + 0.5
+					or box.y + box.h > VIEW_H + 0.5
+				if box.w > VIEW_W + 0.5 or box.h > VIEW_H + 0.5 or (outside and not covers) then
+					fail(
+						where,
+						`{METHODS.GetFullName(inst)} is {math.floor(box.w)}x{math.floor(box.h)} at ({math.floor(box.x)},{math.floor(
+							box.y
+						)}), outside the {VIEW_W}x{VIEW_H} viewport`
+					)
+				end
+			end
+			-- A phone sheet scrolls vertically only, so whatever it hosts must fit its width.
+			if state.class == "ScrollingFrame" and state.parent and S[state.parent].attrs.PhoneSheet == true then
+				local function hosted(node: any)
+					for _, child in S[node].children do
+						if classIsA(S[child].class, "GuiObject") and child.Visible ~= false then
+							local inner = layoutOf(child)
+							if S[child].name == "Holder" then
+								hosted(child)
+							elseif inner.x < box.x - 0.5 or inner.x + inner.w > box.x + box.w + 0.5 then
+								fail(
+									where,
+									`{METHODS.GetFullName(child)} is {math.floor(inner.w)}px wide at x={math.floor(
+										inner.x
+									)}: it does not fit the {math.floor(box.w)}px phone sheet, which only scrolls vertically`
+								)
+							end
+						end
+					end
+				end
+				hosted(inst)
+			end
+			local overlay = isBackdrop(inst) or (box.w >= VIEW_W * 0.5 and box.h >= VIEW_H * 0.5)
+			if PHONE and classIsA(state.class, "GuiButton") and not overlay and state.attrs.TouchExempt ~= true then
+				touchChecks += 1
+				smallestTouch = math.min(smallestTouch, box.w, box.h)
+				if box.w < TOUCH_MIN - 0.5 or box.h < TOUCH_MIN - 0.5 then
+					fail(
+						where,
+						`{METHODS.GetFullName(inst)} is {math.floor(box.w)}x{math.floor(box.h)}, under the {TOUCH_MIN}px touch minimum`
+					)
+				end
+			end
+		elseif classIsA(state.class, "LayerCollector") and inst.Enabled == false then
+			return
+		end
+		for _, child in state.children do
+			visit(child, inPanel)
+		end
+	end
+	visit(playerGui, false)
+end
+
+-- Records where an open panel's phone sheet sits and how large the panel it hosts is.
+local function measureSheet(panel: string)
+	if not PHONE then
+		return
+	end
+	local function visit(inst: any)
+		local state = S[inst]
+		if classIsA(state.class, "GuiObject") then
+			if inst.Visible == false then
+				return
+			end
+			if state.attrs.PhoneSheet == true then
+				local box = layoutOf(inst)
+				local body = METHODS.FindFirstChild(inst, "Scroll")
+				local holder = body and METHODS.FindFirstChild(body, "Holder")
+				local window = if body then layoutOf(body) else box
+				local hosted = { w = 0, h = 0 }
+				if holder then
+					for _, child in S[holder].children do
+						if classIsA(S[child].class, "GuiObject") then
+							hosted = layoutOf(child)
+						end
+					end
+				end
+				table.insert(
+					measurements,
+					string.format(
+						"%-16s sheet %dx%d at (%d,%d); scroll window %dx%d; panel %dx%d (%s)",
+						panel,
+						box.w,
+						box.h,
+						box.x,
+						box.y,
+						window.w,
+						window.h,
+						hosted.w,
+						hosted.h,
+						if hosted.h > window.h + 0.5 then "scrolls vertically" else "fits"
+					)
+				)
+				return
+			end
+		elseif classIsA(state.class, "LayerCollector") and inst.Enabled == false then
+			return
+		end
+		for _, child in state.children do
+			visit(child)
+		end
+	end
+	visit(playerGui)
+end
+
 checkPanels("boot", nil)
+checkLayout("boot", nil)
 local allPanels: { string } = {}
 for name in panelNames do
 	table.insert(allPanels, name)
@@ -1643,6 +1941,8 @@ for _, panel in allPanels do
 	end)
 	ltask.wait(SETTLE)
 	checkPanels(`open {panel}`, panel)
+	checkLayout(`open {panel}`, panel)
+	measureSheet(panel)
 end
 asClient(function()
 	METHODS.SetAttribute(player, "ActivePanel", "Battle")
@@ -1978,7 +2278,10 @@ do
 				return run.done
 			end)
 			if not run.done or run.skipped ~= true then
-				fail(where, `holding the Skip plaque did not end the cinematic (done={run.done}, skipped={run.skipped})`)
+				fail(
+					where,
+					`holding the Skip plaque did not end the cinematic (done={run.done}, skipped={run.skipped})`
+				)
 			end
 		end
 		waitUntil(1, function()
@@ -2118,6 +2421,21 @@ do
 			local label = findPath(playerGui, "StorylineDialogue/Stage/Scroll/Body")
 			return if label and label.Text == bully.intro[1].text then label else nil
 		end)
+		if body then
+			measureText(where, "parchment body", body, 17)
+			local plate = findPath(playerGui, "StorylineDialogue/Stage/Scroll/NamePlate/Speaker")
+			local parchment = findPath(playerGui, "StorylineDialogue/Stage/Scroll")
+			if plate then
+				measureText(where, "speaker", plate, 15)
+			end
+			if parchment then
+				local box = layoutOf(parchment)
+				table.insert(
+					measurements,
+					string.format("%-34s %dx%d at (%d,%d)", `{where}: parchment`, box.w, box.h, box.x, box.y)
+				)
+			end
+		end
 		local gui = METHODS.FindFirstChild(playerGui, "StorylineDialogue")
 		local catcher = gui and METHODS.FindFirstChild(gui, "AdvanceCatcher")
 		local scroll = findPath(playerGui, "StorylineDialogue/Stage/Scroll")
@@ -2126,6 +2444,15 @@ do
 			fail(where, "the dialogue scroll did not show the first line")
 		elseif body.TextSize < 18 or speaker.TextSize < 18 then
 			fail(where, `dialogue text under 18px (body {body.TextSize}, speaker {speaker.TextSize})`)
+		elseif renderedText(body) < 16.95 or renderedText(speaker) < 14.95 then
+			fail(
+				where,
+				string.format(
+					"dialogue renders too small: body %.1fpx (minimum 17), speaker %.1fpx (minimum 15)",
+					renderedText(body),
+					renderedText(speaker)
+				)
+			)
 		elseif speaker.Text ~= "Zhao Kun" then
 			fail(where, `nameplate shows "{speaker.Text}", expected "Zhao Kun"`)
 		elseif not METHODS.FindFirstChild(scroll, "MurimChrome") then
@@ -2180,6 +2507,40 @@ if VERBOSE then
 	for _, note in notes do
 		print("   " .. note)
 	end
+	if LAYOUT then
+		print("-- HUD boxes (x, y, width, height in screen pixels)")
+		local function dump(inst: any, depth: number)
+			for _, child in S[inst].children do
+				if classIsA(S[child].class, "GuiObject") and child.Visible ~= false then
+					local box = layoutOf(child)
+					local tappable = classIsA(S[child].class, "GuiButton")
+					if tappable or depth == 0 then
+						print(
+							string.format(
+								"   %-34s %5d %5d %5d %5d%s",
+								string.sub(METHODS.GetFullName(child), -34),
+								box.x,
+								box.y,
+								box.w,
+								box.h,
+								if tappable then "  button" else ""
+							)
+						)
+					end
+					if depth < 1 and not tappable then
+						dump(child, depth + 1)
+					end
+				end
+			end
+		end
+		for _, name in { "MurimArena", "MurimDock", "IdleSpoils" } do
+			local gui = findGui(name)
+			local rootFrame = gui and (METHODS.FindFirstChild(gui, "Root") or gui)
+			if rootFrame then
+				dump(rootFrame, 0)
+			end
+		end
+	end
 	print("-- PlayerGui")
 	for _, gui in S[playerGui].children do
 		print(
@@ -2188,6 +2549,23 @@ if VERBOSE then
 	end
 end
 
+if LAYOUT then
+	local class = S[player].attrs.ViewportClass
+	local expected = if PHONE then "phone" elseif VIEW_W < 1200 then "tablet" else "desktop"
+	if class ~= expected then
+		fail("viewport", `ViewportClass is {tostring(class)}, expected {expected} at {VIEW_W}x{VIEW_H}`)
+	end
+	print(`-- measurements at {VIEW_W}x{VIEW_H}`)
+	for _, line in measurements do
+		print("   " .. line)
+	end
+	print(
+		`layout {VIEW_W}x{VIEW_H} ({tostring(class)}): {layoutChecks} panel boxes inside the viewport, {touchChecks} touch targets, smallest {if touchChecks
+				> 0
+			then math.floor(smallestTouch)
+			else 0}px`
+	)
+end
 print(
 	`smoke: {serverScripts} server scripts, {clientScripts} client scripts, {#S[playerGui].children} ScreenGuis, {pressed} button presses, {math.floor(
 		gameClock()

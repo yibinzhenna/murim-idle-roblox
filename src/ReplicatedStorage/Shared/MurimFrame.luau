@@ -5,6 +5,7 @@
 -- and tactile bevelled buttons. Everything is plain Frames/UIStrokes/UIGradients, no image assets.
 
 local UITheme = require(script.Parent.UITheme)
+local Viewport = require(script.Parent.Viewport)
 
 local Colors = UITheme.Colors
 local Faces = UITheme.Faces
@@ -626,8 +627,7 @@ local dockBoard: Frame? = nil
 local dockWatching = false
 
 local function arenaScale(): number
-	local camera = workspace.CurrentCamera
-	local viewport = if camera then camera.ViewportSize else Vector2.new(ARENA_MIN_WIDTH, ARENA_REF_HEIGHT)
+	local viewport = Viewport.size()
 	local scale = math.clamp(viewport.Y / ARENA_REF_HEIGHT, 0.6, 2)
 	if viewport.X / scale < ARENA_MIN_WIDTH then
 		scale = viewport.X / ARENA_MIN_WIDTH
@@ -635,8 +635,12 @@ local function arenaScale(): number
 	return math.max(scale, 0.3)
 end
 
-local function dockSize(): Vector2
-	local plaque, gap, pad = MurimFrame.DOCK_PLAQUE, MurimFrame.DOCK_GAP, MurimFrame.DOCK_PAD
+-- On a phone the dock is a fan-out: hidden until the bottom bar's More (更多) button opens it, then drawn at
+-- full size above the bar with touch-sized gaps.
+local dockOpen = false
+
+local function dockSize(gap: number): Vector2
+	local plaque, pad = MurimFrame.DOCK_PLAQUE, MurimFrame.DOCK_PAD
 	return Vector2.new(
 		MurimFrame.DOCK_COLUMNS * plaque.X + (MurimFrame.DOCK_COLUMNS - 1) * gap + pad * 2,
 		MurimFrame.DOCK_ROWS * plaque.Y + (MurimFrame.DOCK_ROWS - 1) * gap + pad * 2
@@ -644,11 +648,16 @@ local function dockSize(): Vector2
 end
 
 local function layoutDock()
-	local scale = arenaScale()
-	local plaque, gap, pad, margin =
-		MurimFrame.DOCK_PLAQUE, MurimFrame.DOCK_GAP, MurimFrame.DOCK_PAD, MurimFrame.DOCK_MARGIN
-	local size = dockSize()
+	local phone = Viewport.isPhone()
+	local scale = if phone then 1 else arenaScale()
+	local plaque, pad = MurimFrame.DOCK_PLAQUE, MurimFrame.DOCK_PAD
+	local gap = if phone then Viewport.GAP_MIN else MurimFrame.DOCK_GAP
+	local margin = if phone then Vector2.new(Viewport.GAP_MIN, Viewport.PHONE_BAR + 6) else MurimFrame.DOCK_MARGIN
+	local size = dockSize(gap)
+	local shown = dockOpen or not phone
 	if dockBoard then
+		dockBoard.Visible = shown
+		dockBoard.Size = UDim2.fromOffset(size.X, size.Y)
 		dockBoard.Position = UDim2.new(1, -margin.X * scale, 1, -margin.Y * scale)
 		local boardScale = dockBoard:FindFirstChildOfClass("UIScale")
 		if boardScale then
@@ -660,6 +669,7 @@ local function layoutDock()
 		local row = (slot - 1) // MurimFrame.DOCK_COLUMNS
 		local left = margin.X + size.X - pad - column * (plaque.X + gap)
 		local top = margin.Y + size.Y - pad - row * (plaque.Y + gap)
+		button.Visible = shown
 		button.Position = UDim2.new(1, -left * scale, 1, -top * scale)
 		local buttonScale = button:FindFirstChildOfClass("UIScale")
 		if buttonScale then
@@ -685,7 +695,20 @@ local function watchDock()
 		layoutDock()
 	end
 	workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bind)
+	Viewport.onChanged(layoutDock)
 	bind()
+end
+
+-- Opens or folds the phone fan-out (no effect on tablet / desktop, where the dock is always shown).
+function MurimFrame.setDockOpen(open: boolean)
+	if dockOpen ~= open then
+		dockOpen = open
+		layoutDock()
+	end
+end
+
+function MurimFrame.isDockOpen(): boolean
+	return dockOpen
 end
 
 -- The lacquer board behind the plaques; created once, by whichever feature script asks for a slot first.
@@ -696,10 +719,11 @@ local function ensureDockBoard(playerGui: Instance)
 	local gui: ScreenGui = make("ScreenGui", {
 		Name = "MurimDock",
 		ResetOnSpawn = false,
+		ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 		DisplayOrder = 3,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	}, playerGui)
-	local size = dockSize()
+	local size = dockSize(MurimFrame.DOCK_GAP)
 	local board: Frame = make("Frame", {
 		Name = "Board",
 		AnchorPoint = Vector2.new(1, 1),

@@ -9,6 +9,7 @@ local TweenService = game:GetService("TweenService")
 
 local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 
 type Summary = OfflineGainsConfig.Summary
 
@@ -87,6 +88,7 @@ local function getScreenGui(): ScreenGui
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "WelcomeBackUI"
 	gui.ResetOnSpawn = false
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.DisplayOrder = 15
 	gui.Parent = playerGui
@@ -143,8 +145,11 @@ local function show(summary: Summary)
 	local panel = Instance.new("CanvasGroup")
 	panel.Name = "WelcomeBackPanel"
 	panel.AnchorPoint = Vector2.new(0.5, 0)
-	panel.Size = PANEL_SIZE
-	panel.Position = HIDDEN_POSITION
+	-- Phone: a touch-sized Continue button, and the plaque starts higher so it clears the bottom bar.
+	local phone = Viewport.isPhone()
+	local lift = if phone then UDim2.fromOffset(0, -36) else UDim2.new()
+	panel.Size = if phone then PANEL_SIZE + UDim2.fromOffset(0, 12) else PANEL_SIZE
+	panel.Position = HIDDEN_POSITION + lift
 	panel.BackgroundColor3 = Colors.Parchment
 	panel.GroupTransparency = 1
 	panel.Parent = gui
@@ -215,7 +220,7 @@ local function show(summary: Summary)
 	local button = Instance.new("TextButton")
 	button.Name = "Continue"
 	button.LayoutOrder = 6
-	button.Size = UDim2.new(1, 0, 0, 32)
+	button.Size = UDim2.new(1, 0, 0, if phone then Viewport.TOUCH_MIN else 32)
 	button.AutoButtonColor = false
 	button.BackgroundColor3 = Colors.JadeDark
 	button.Text = "Continue cultivating"
@@ -235,7 +240,7 @@ local function show(summary: Summary)
 		hide(panel)
 	end)
 
-	TweenService:Create(panel, FADE, { GroupTransparency = 0, Position = SHOWN_POSITION }):Play()
+	TweenService:Create(panel, FADE, { GroupTransparency = 0, Position = SHOWN_POSITION + lift }):Play()
 
 	task.delay(AUTO_DISMISS_SECONDS, function()
 		if token == showToken and panel.Parent then

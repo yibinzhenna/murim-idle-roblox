@@ -12,6 +12,8 @@ local Workspace = game:GetService("Workspace")
 local ArchiveConfig = require(ReplicatedStorage.Shared.ArchiveConfig)
 local ArchiveRemotes = require(ReplicatedStorage.Shared.ArchiveRemotes)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
@@ -114,7 +116,7 @@ end
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "ArchiveDeedsUI"
 screenGui.ResetOnSpawn = false
-screenGui.IgnoreGuiInset = true
+screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 6
 
@@ -166,6 +168,10 @@ local scrollScale = Instance.new("UIScale")
 scrollScale.Parent = scroll
 
 local function fitScale(): number
+	if Viewport.isPhone() then
+		-- The phone sheet shows the scroll at its design size and scrolls instead of shrinking it.
+		return 1
+	end
 	local camera = Workspace.CurrentCamera
 	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
 	return math.min(1, (viewport.Y - 32) / SCROLL_SIZE.Y, (viewport.X - 32) / SCROLL_SIZE.X)
@@ -222,7 +228,7 @@ for index, section in ArchiveConfig.Sections do
 	local button = Instance.new("TextButton")
 	button.Name = `Tab_{section.kind}`
 	button.AutoButtonColor = false
-	button.Size = UDim2.new(0.5, -22, 0, 34)
+	Viewport.adapt(button, { Size = UDim2.new(0.5, -22, 0, 34) }, { Size = UDim2.new(0.5, -22, 0, Viewport.TOUCH_MIN) })
 	button.Position = UDim2.new((index - 1) * 0.5, if index == 1 then 16 else 6, 0, 88)
 	button.FontFace = Faces.Title
 	button.TextSize = 17
@@ -324,7 +330,7 @@ local function buildRow(milestone: Milestone): Row
 	claim.Name = "Claim"
 	claim.AutoButtonColor = false
 	claim.AnchorPoint = Vector2.new(1, 0.5)
-	claim.Size = UDim2.fromOffset(96, 34)
+	Viewport.adapt(claim, { Size = UDim2.fromOffset(96, 34) }, { Size = UDim2.fromOffset(96, Viewport.TOUCH_MIN) })
 	claim.Position = UDim2.new(1, -10, 0.5, 0)
 	claim.FontFace = Faces.Button
 	claim.TextSize = 16
@@ -502,6 +508,17 @@ watchViewport()
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
 
 screenGui.Parent = playerGui
+PhoneSheet.attach({
+	panel = scroll,
+	designSize = SCROLL_SIZE,
+	scale = scrollScale,
+	title = "Archive of Deeds",
+	visibleFrom = shade,
+	hide = closeButton,
+	onClose = function()
+		PanelRouter.close(PANEL_NAME)
+	end,
+})
 render()
 PanelRouter.register(PANEL_NAME, {
 	roots = { shade },

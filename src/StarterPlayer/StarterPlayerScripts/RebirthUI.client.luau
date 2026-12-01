@@ -14,6 +14,8 @@ local Economy = require(ReplicatedStorage.Shared.Economy)
 local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 local RebirthRemotes = require(ReplicatedStorage.RebirthRemotes)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
@@ -106,7 +108,7 @@ end
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "RebirthUI"
 screenGui.ResetOnSpawn = false
-screenGui.IgnoreGuiInset = true
+screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 6
 
@@ -158,6 +160,10 @@ local scrollScale = Instance.new("UIScale")
 scrollScale.Parent = scroll
 
 local function fitScale(): number
+	if Viewport.isPhone() then
+		-- The phone sheet shows the scroll at its design size and scrolls instead of shrinking it.
+		return 1
+	end
 	local camera = Workspace.CurrentCamera
 	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
 	return math.min(1, (viewport.Y - 32) / SCROLL_SIZE.Y, (viewport.X - 32) / SCROLL_SIZE.X)
@@ -294,7 +300,11 @@ local rebirthButton = Instance.new("TextButton")
 rebirthButton.Name = "RebirthConfirm"
 rebirthButton.AutoButtonColor = false
 rebirthButton.AnchorPoint = Vector2.new(0.5, 0)
-rebirthButton.Size = UDim2.fromOffset(220, 40)
+Viewport.adapt(
+	rebirthButton,
+	{ Size = UDim2.fromOffset(220, 40) },
+	{ Size = UDim2.fromOffset(220, Viewport.TOUCH_MIN) }
+)
 rebirthButton.Position = UDim2.new(0.5, 0, 0, 424)
 rebirthButton.FontFace = Faces.Button
 rebirthButton.TextSize = 18
@@ -455,6 +465,17 @@ watchViewport()
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
 
 screenGui.Parent = playerGui
+PhoneSheet.attach({
+	panel = scroll,
+	designSize = SCROLL_SIZE,
+	scale = scrollScale,
+	title = "Rebirth",
+	visibleFrom = shade,
+	hide = closeButton,
+	onClose = function()
+		PanelRouter.close(PANEL_NAME)
+	end,
+})
 render()
 PanelRouter.register(PANEL_NAME, {
 	roots = { shade },

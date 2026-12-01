@@ -9,9 +9,10 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local Workspace = game:GetService("Workspace")
 
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local EconomyConfig = require(ReplicatedStorage.EconomyConfig)
@@ -140,7 +141,7 @@ end
 
 local gui: ScreenGui = make("ScreenGui", {
 	Name = "IdleSpoils",
-	IgnoreGuiInset = true,
+	ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
 	ResetOnSpawn = false,
 	DisplayOrder = 3,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
@@ -148,16 +149,19 @@ local gui: ScreenGui = make("ScreenGui", {
 
 local root = frame(gui, UDim2.fromScale(1, 1), UDim2.new())
 local rootScale: UIScale = make("UIScale", {}, root)
+local placeChest: (scale: number) -> ()
 
 local function rescale()
-	local camera = Workspace.CurrentCamera
-	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
+	local viewport = Viewport.size()
 	local scale = math.clamp(viewport.Y / REF_HEIGHT, 0.6, 2)
 	if viewport.X / scale < MIN_WIDTH then
 		scale = viewport.X / MIN_WIDTH
 	end
 	rootScale.Scale = scale
-	root.Size = UDim2.fromOffset(viewport.X / scale, viewport.Y / scale)
+	-- The ScreenGui is laid out inside the device safe area, so the root covers that, not the whole viewport.
+	local safe = Viewport.safeSize()
+	root.Size = UDim2.fromOffset(safe.X / scale, safe.Y / scale)
+	placeChest(scale)
 end
 
 -- Chest button (top-right, under the arena wallet) -------------------------------------------------------
@@ -171,6 +175,18 @@ local chestButton: TextButton = make("TextButton", {
 	Text = "",
 	ZIndex = 10,
 }, root)
+local chestScale: UIScale = make("UIScale", {}, chestButton)
+-- On a phone the chest keeps its design size (readable timer, touch-sized) and hangs under the wallet row.
+function placeChest(scale: number)
+	if Viewport.isPhone() then
+		local rowTwo = math.max(Viewport.SHEET_HEADER, Viewport.topbar().Height) + Viewport.GAP_MIN
+		chestScale.Scale = 1 / scale
+		chestButton.Position = UDim2.new(1, -Viewport.GAP_MIN / scale, 0, (rowTwo + 40 + Viewport.GAP_MIN) / scale)
+	else
+		chestScale.Scale = 1
+		chestButton.Position = UDim2.new(1, -18, 0, 62)
+	end
+end
 local chestFrame = frame(chestButton, UDim2.fromOffset(68, 68), UDim2.fromOffset(8, 0), C.Lacquer, 11)
 round(chestFrame, 6)
 stroke(chestFrame, C.Gold, 2)
@@ -266,6 +282,11 @@ noticeText.TextWrapped = true
 
 local collectButton =
 	lacquerButton(body, "Collect", UDim2.fromOffset(170, 40), UDim2.new(0.5, -85, 1, -58), 24) :: TextButton
+Viewport.adapt(
+	collectButton,
+	{ Size = UDim2.fromOffset(170, 40), Position = UDim2.new(0.5, -85, 1, -58) },
+	{ Size = UDim2.fromOffset(170, Viewport.TOUCH_MIN), Position = UDim2.new(0.5, -85, 1, -60) }
+)
 
 -- State & rendering --------------------------------------------------------------------------------------
 
@@ -381,17 +402,27 @@ RunService.Heartbeat:Connect(function(dt: number)
 	render()
 end)
 
-local function watchViewport()
-	rescale()
-	local camera = Workspace.CurrentCamera
-	if camera then
-		camera:GetPropertyChangedSignal("ViewportSize"):Connect(rescale)
-	end
-end
-watchViewport()
-Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
+Viewport.onChanged(rescale)
+rescale()
 
 gui.Parent = playerGui
+-- The chest draws above the arena, so on a phone it would sit on top of whichever sheet is open.
+local function showChest()
+	chestButton.Visible = not (Viewport.isPhone() and PanelRouter.current() ~= PanelRouter.NONE)
+end
+PanelRouter.onChanged(showChest)
+Viewport.onChanged(showChest)
+PhoneSheet.attach({
+	panel = panel,
+	designSize = Vector2.new(480, 400),
+	title = "Idle Spoils",
+	visibleFrom = shade,
+	host = gui,
+	hide = closeButton,
+	onClose = function()
+		PanelRouter.close(PANEL_NAME)
+	end,
+})
 PanelRouter.register(PANEL_NAME, {
 	roots = { shade },
 	button = chestButton,
