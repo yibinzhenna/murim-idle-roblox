@@ -744,7 +744,8 @@ local titleLabel = label(header, "GENERALS / HEROES", {
 }, "dark", "accent")
 local walletLabel = label(header, "", {
 	AnchorPoint = Vector2.new(1, 0),
-	Position = UDim2.new(1, -64, 0, 0),
+	-- Stops short of the info seal, which sits left of the close seal.
+	Position = UDim2.new(1, -100, 0, 0),
 	Size = UDim2.fromOffset(300, HEADER_HEIGHT),
 	TextXAlignment = Enum.TextXAlignment.Right,
 	FontFace = NUMBERS,
