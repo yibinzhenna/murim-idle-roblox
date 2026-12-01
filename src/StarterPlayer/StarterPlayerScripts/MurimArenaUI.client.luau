@@ -2160,6 +2160,10 @@ local function onEnd(payload: BattleRemotes.EndPayload)
 	if not active or active.id ~= payload.id then
 		return
 	end
+	-- A boss that was still gathering force when the fight ended (defeat, round limit) stops warning.
+	for _, view in views do
+		setCharging(view, 0)
+	end
 	local rewards = payload.rewards
 	if payload.mode == "story" then
 		if payload.result == "victory" and rewards then
