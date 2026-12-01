@@ -205,6 +205,132 @@ function MurimFrame.innerFrame(parent: Instance, inset: number, top: number, bot
 	return outer
 end
 
+-- Auspicious-cloud (祥雲) curl for a scroll corner: three nested brass rings, the classic ruyi cloud head.
+local function cloudCorner(parent: Instance, sx: number, sy: number, inset: number, zIndex: number)
+	local cloud = make("Frame", {
+		Name = "CloudCorner",
+		AnchorPoint = Vector2.new(sx, sy),
+		Position = UDim2.new(sx, if sx == 0 then inset else -inset, sy, if sy == 0 then inset else -inset),
+		Size = UDim2.fromOffset(44, 30),
+		BackgroundTransparency = 1,
+		ZIndex = zIndex,
+	}, parent)
+	local curls = { { 0, 8, 22 }, { 14, 0, 18 }, { 26, 10, 16 } }
+	for _, curl in curls do
+		local x = if sx == 0 then curl[1] else 44 - curl[1] - curl[3]
+		local y = if sy == 0 then curl[2] else 30 - curl[2] - curl[3]
+		local ring = make("Frame", {
+			Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(curl[3], curl[3]),
+			BackgroundTransparency = 1,
+			ZIndex = zIndex,
+		}, cloud)
+		make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, ring)
+		make("UIStroke", { Color = MurimFrame.BRASS_DARK, Thickness = 1.5, Transparency = 0.35 }, ring)
+		local eye = make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(0.4, 0.4),
+			BackgroundTransparency = 1,
+			ZIndex = zIndex,
+		}, ring)
+		make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, eye)
+		make("UIStroke", { Color = MurimFrame.BRASS_DARK, Thickness = 1, Transparency = 0.5 }, eye)
+	end
+end
+
+-- Ink-brush rule: heavy where the brush lands, fading to a dry tail.
+function MurimFrame.inkDivider(parent: Instance, position: UDim2, size: UDim2, zIndex: number?): Frame
+	local rule: Frame = make("Frame", {
+		Name = "InkDivider",
+		Position = position,
+		Size = size,
+		BackgroundColor3 = Colors.HanziInk,
+		BorderSizePixel = 0,
+		ZIndex = zIndex or 1,
+	}, parent)
+	make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, rule)
+	make("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.9),
+			NumberSequenceKeypoint.new(0.08, 0.2),
+			NumberSequenceKeypoint.new(0.7, 0.35),
+			NumberSequenceKeypoint.new(0.9, 0.75),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}, rule)
+	return rule
+end
+
+-- Painted detail on the rice paper: a faint mountain-and-mist watermark along the foot, an ink rule under
+-- the top roller, cloud curls in the corners and a cinnabar collector's seal. All of it sits behind content.
+local function ornaments(layer: Frame, edge: number, zIndex: number)
+	local art: Frame = make("Frame", {
+		Name = "Ornaments",
+		Position = UDim2.fromOffset(8, edge + 2),
+		Size = UDim2.new(1, -16, 1, -(edge * 2 + 4)),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		ZIndex = zIndex,
+	}, layer)
+	-- Watermark hills: wide ovals rising from below the bottom edge, plus two mist bands.
+	local hills = { { 0.12, 0.46, 150 }, { 0.38, 0.56, 210 }, { 0.68, 0.5, 170 }, { 0.92, 0.42, 190 } }
+	for _, hill in hills do
+		local oval = make("Frame", {
+			Name = "WatermarkHill",
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(hill[1], 0, 1, -math.floor(hill[3] * 0.42)),
+			Size = UDim2.new(hill[2], 0, 0, hill[3]),
+			BackgroundColor3 = Color3.fromRGB(96, 110, 112),
+			BackgroundTransparency = 0.9,
+			BorderSizePixel = 0,
+			ZIndex = zIndex,
+		}, art)
+		make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, oval)
+	end
+	for index = 1, 2 do
+		local mist = make("Frame", {
+			Name = "WatermarkMist",
+			Position = UDim2.new(0.1 * index, 0, 1, -18 - index * 22),
+			Size = UDim2.new(0.6, 0, 0, 10),
+			BackgroundColor3 = WHITE,
+			BackgroundTransparency = 0.55,
+			BorderSizePixel = 0,
+			ZIndex = zIndex,
+		}, art)
+		make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, mist)
+		make("UIGradient", {
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.5, 0),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+		}, mist)
+	end
+	MurimFrame.inkDivider(art, UDim2.new(0.06, 0, 0, 6), UDim2.new(0.88, 0, 0, 3), zIndex)
+	for _, sx in { 0, 1 } do
+		for _, sy in { 0, 1 } do
+			cloudCorner(art, sx, sy, 6, zIndex)
+		end
+	end
+	-- Collector's seal, pressed slightly askew in the lower right.
+	local stamp: TextLabel = make("TextLabel", {
+		Name = "CinnabarStamp",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -56, 1, -10),
+		Size = UDim2.fromOffset(40, 40),
+		BackgroundColor3 = Colors.Cinnabar,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		Rotation = -5,
+		Text = "武",
+		ZIndex = zIndex,
+	}, art)
+	make("UICorner", { CornerRadius = UDim.new(0, 5) }, stamp)
+	UITheme.applyHanzi(stamp, UITheme.TextSize.HanziMin)
+	stamp.TextTransparency = 0.15
+end
+
 -- Turns an existing panel into a hanging scroll. The chrome sits in its own layer behind the panel's content
 -- (rollers overlap the top and bottom `ROLLER_HEIGHT` px), so it is safe on panels that use layouts.
 function MurimFrame.dress(panel: GuiObject, options: DressOptions?): Frame
@@ -221,6 +347,7 @@ function MurimFrame.dress(panel: GuiObject, options: DressOptions?): Frame
 		local paper = block(layer, "RicePaper", UDim2.fromScale(1, 1), UDim2.new(), WHITE, z)
 		vertical(paper, MurimFrame.PAPER_TOP, MurimFrame.PAPER_BOTTOM)
 		panel.BackgroundColor3 = MurimFrame.PAPER_BOTTOM
+		ornaments(layer, edge, z)
 	end
 	if opts.border ~= false and not layer:FindFirstChild("LacquerFrame") then
 		MurimFrame.innerFrame(layer, opts.inset or 6, edge, edge, z + 1)
@@ -604,9 +731,11 @@ function MurimFrame.dockButton(
 	button:SetAttribute("MurimDock", true)
 	make("UIScale", {}, button)
 	MurimFrame.button(button, { color = Colors.LacquerHover })
+	local edges: { UIStroke } = {}
 	for _, child in button:GetChildren() do
 		if child:IsA("UIStroke") then
 			child.Color = MurimFrame.BRASS_DARK
+			table.insert(edges, child)
 		end
 	end
 
@@ -631,6 +760,27 @@ function MurimFrame.dockButton(
 		ZIndex = 3,
 	}, button)
 	MurimFrame.inkStroke(name)
+
+	-- Hover lifts the glyph and brightens the gold edge; pressing sinks it like a bevelled tile.
+	local function pose(lift: number, color: Color3)
+		seal.Position = UDim2.fromOffset(0, 3 - lift)
+		name.Position = UDim2.new(0, 0, 1, -22 - lift)
+		for _, edge in edges do
+			edge.Color = color
+		end
+	end
+	button.MouseEnter:Connect(function()
+		pose(2, MurimFrame.BRASS)
+	end)
+	button.MouseLeave:Connect(function()
+		pose(0, MurimFrame.BRASS_DARK)
+	end)
+	button.MouseButton1Down:Connect(function()
+		pose(-2, MurimFrame.BRASS)
+	end)
+	button.MouseButton1Up:Connect(function()
+		pose(0, MurimFrame.BRASS_DARK)
+	end)
 
 	dockPlaques[button] = slot
 	watchDock()

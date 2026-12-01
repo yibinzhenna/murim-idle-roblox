@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
@@ -544,6 +545,21 @@ local BADGE_MIN_X = 140
 local playerBadge = frame(root, UDim2.fromOffset(280, 92), UDim2.fromOffset(BADGE_MIN_X, 12))
 playerBadge.Name = "PlayerBadge"
 playerBadge.ZIndex = 30
+do
+	-- Carved wooden name-board: dark rosewood, brass edge, an incised inner line and two brass nails.
+	local board = frame(playerBadge, UDim2.new(1, 14, 1, 14), UDim2.fromOffset(-8, -6), Color3.new(1, 1, 1), 30)
+	board.Name = "NameBoard"
+	round(board, 8)
+	stroke(board, C.Trim, 2)
+	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(hex("#5A2F1E"), hex("#34180F")) }, board)
+	local groove = frame(board, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), nil, 30)
+	round(groove, 5)
+	stroke(groove, C.Espresso, 1.5, 0.3)
+	for _, x in { 0, 1 } do
+		local nail = frame(board, UDim2.fromOffset(6, 6), UDim2.new(x, if x == 0 then 9 else -15, 1, -15), C.Trim, 31)
+		round(nail)
+	end
+end
 
 -- Keep the badge right of Roblox's top-left menu buttons (TopbarInset is in screen pixels).
 local function placeBadge()
@@ -556,7 +572,12 @@ GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(placeBadge)
 
 local avatarRing = frame(playerBadge, UDim2.fromOffset(64, 64), UDim2.new(), C.Espresso, 31)
 round(avatarRing)
-stroke(avatarRing, C.Trim, 3)
+stroke(avatarRing, C.Jade, 4)
+do
+	local rim = frame(avatarRing, UDim2.new(1, 12, 1, 12), UDim2.fromOffset(-6, -6), nil, 31)
+	round(rim)
+	stroke(rim, hex("#BFEBD3"), 1.5, 0.25)
+end
 local avatar: ImageLabel = make("ImageLabel", {
 	Size = UDim2.new(1, -6, 1, -6),
 	Position = UDim2.fromOffset(3, 3),
@@ -672,9 +693,18 @@ end
 local function currencyPill(order: number, icon: (Instance, number) -> ()): TextLabel
 	local pill = frame(wallet, UDim2.fromOffset(132, 36), UDim2.new(), C.Espresso, 31)
 	pill.LayoutOrder = order
-	pill.BackgroundTransparency = 0.12
-	round(pill)
-	stroke(pill, C.Trim, 1.5)
+	pill.BackgroundColor3 = Color3.new(1, 1, 1)
+	round(pill, 8)
+	stroke(pill, C.Trim, 2)
+	-- Black lacquer with a wet highlight along the top edge.
+	make("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, hex("#5C3A30")),
+			ColorSequenceKeypoint.new(0.22, hex("#2A1512")),
+			ColorSequenceKeypoint.new(1, hex("#160B0A")),
+		}),
+	}, pill)
 	icon(pill, 32)
 	local value =
 		label(pill, "0", UDim2.new(1, -36, 1, 0), UDim2.fromOffset(24, 0), TextSize.Currency, C.Cream, NUMBER_FONT, 32)
@@ -708,6 +738,21 @@ local vsHeader: CanvasGroup = make("CanvasGroup", {
 local plaque = frame(idleHeader, UDim2.fromOffset(240, 40), UDim2.new(0.5, -120, 0, 2), C.Crimson, 2)
 round(plaque, 6)
 stroke(plaque, C.Trim, 2)
+make("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), hex("#B8B8B8")) }, plaque)
+do
+	local rod = frame(idleHeader, UDim2.fromOffset(264, 6), UDim2.new(0.5, -132, 0, 0), C.Trim, 3)
+	round(rod, 3)
+	stroke(rod, C.Espresso, 1)
+	for _, side in { -1, 1 } do
+		local cord = frame(idleHeader, UDim2.fromOffset(2, 26), UDim2.new(0.5, side * 126 - 1, 0, 6), C.Trim, 3)
+		cord.Name = "Cord"
+		local knot = frame(idleHeader, UDim2.fromOffset(10, 10), UDim2.new(0.5, side * 126 - 5, 0, 30), C.Crimson, 3)
+		knot.Rotation = 45
+		stroke(knot, C.Trim, 1)
+		local tassel = frame(idleHeader, UDim2.fromOffset(6, 20), UDim2.new(0.5, side * 126 - 3, 0, 40), C.Crimson, 3)
+		make("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0, 0.6) }, tassel)
+	end
+end
 local stageTitle =
 	label(plaque, "Stage 1", UDim2.fromScale(1, 1), UDim2.new(), TextSize.StageTitle, C.Cream, TITLE_FONT, 3)
 outline(stageTitle)
@@ -728,10 +773,20 @@ local stageFrom = stageNode(-140)
 local stageTo = stageNode(140)
 
 local waveBar = frame(idleHeader, UDim2.fromOffset(238, 26), UDim2.new(0.5, -170, 0, 84), C.BarBack, 2)
-round(waveBar, 4)
-stroke(waveBar, C.Espresso, 1.5)
+waveBar.BackgroundColor3 = C.Ink
+round(waveBar, 13)
+-- A brush stroke: loaded with ink where the brush lands, dry and broken where it lifts.
+local BRUSH = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 0.05),
+	NumberSequenceKeypoint.new(0.72, 0.1),
+	NumberSequenceKeypoint.new(0.86, 0.45),
+	NumberSequenceKeypoint.new(0.93, 0.25),
+	NumberSequenceKeypoint.new(1, 0.85),
+})
+make("UIGradient", { Transparency = BRUSH }, waveBar)
 local waveFill = frame(waveBar, UDim2.fromScale(1, 1), UDim2.new(), C.HpEnemy, 3)
-round(waveFill, 4)
+round(waveFill, 13)
+make("UIGradient", { Transparency = BRUSH }, waveFill)
 local waveText = label(waveBar, "Wave 1/5", UDim2.fromScale(1, 1), UDim2.new(), TextSize.Bar, C.Cream, BOLD_FONT, 4)
 outline(waveText)
 
@@ -1163,7 +1218,14 @@ local nav = frame(root, UDim2.fromOffset(354, 116), UDim2.new(0.5, -177, 1, -122
 nav.Name = "BottomNav"
 nav.ZIndex = 45
 
-type NavButton = { button: TextButton, plate: Frame, caption: TextLabel, scale: UIScale }
+type NavButton = {
+	button: TextButton,
+	plate: Frame,
+	caption: TextLabel,
+	scale: UIScale,
+	glow: Frame,
+	glowStroke: UIStroke,
+}
 local navButtons: { [string]: NavButton } = {}
 
 local function medallion(name: string, glyph: string, index: number): TextButton
@@ -1176,9 +1238,17 @@ local function medallion(name: string, glyph: string, index: number): TextButton
 		ZIndex = 46,
 	}, nav)
 	local scale: UIScale = make("UIScale", {}, button)
-	local ring = frame(button, UDim2.fromOffset(84, 84), UDim2.new(0.5, -42, 0, 0), C.Trim, 47)
+	local glow = frame(button, UDim2.fromOffset(96, 96), UDim2.new(0.5, -48, 0, -6), hex("#E0452C"), 46)
+	glow.Name = "CinnabarGlow"
+	glow.BackgroundTransparency = 1
+	round(glow)
+	local glowStroke = stroke(glow, hex("#FF6A3D"), 3)
+	glowStroke.Transparency = 1
+	local ring = frame(button, UDim2.fromOffset(84, 84), UDim2.new(0.5, -42, 0, 0), Color3.new(1, 1, 1), 47)
 	round(ring)
 	stroke(ring, C.Espresso, 2)
+	-- Cast bronze: bright rim at the top, dark patina at the foot.
+	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(hex("#E2B866"), hex("#7A5524")) }, ring)
 	local inner = frame(ring, UDim2.fromOffset(74, 74), UDim2.fromOffset(5, 5), C.Espresso, 48)
 	round(inner)
 	local core = frame(inner, UDim2.fromOffset(64, 64), UDim2.fromOffset(5, 5), C.Crimson, 49)
@@ -1187,11 +1257,17 @@ local function medallion(name: string, glyph: string, index: number): TextButton
 	local glyphText =
 		label(core, glyph, UDim2.fromScale(1, 1), UDim2.new(), TextSize.HanziSeal, C.Cream, TITLE_FONT, 50)
 	UITheme.applyHanzi(glyphText, TextSize.HanziSeal)
-	local plate = frame(button, UDim2.fromOffset(100, 28), UDim2.new(0.5, -50, 0, 86), C.Parchment, 50)
-	round(plate)
+	-- Cloth tab hanging from the medallion on two cords.
+	for _, x in { -30, 30 } do
+		frame(button, UDim2.fromOffset(2, 10), UDim2.new(0.5, x - 1, 0, 80), C.Trim, 46)
+	end
+	local plate = frame(button, UDim2.fromOffset(100, 28), UDim2.new(0.5, -50, 0, 87), C.Parchment, 50)
+	round(plate, 3)
 	stroke(plate, C.Espresso, 1.5)
+	frame(plate, UDim2.new(1, -8, 0, 2), UDim2.fromOffset(4, 3), C.Trim, 51).BackgroundTransparency = 0.3
 	local caption = label(plate, name, UDim2.fromScale(1, 1), UDim2.new(), TextSize.NavLabel, C.Espresso, BOLD_FONT, 51)
-	navButtons[name] = { button = button, plate = plate, caption = caption, scale = scale }
+	navButtons[name] =
+		{ button = button, plate = plate, caption = caption, scale = scale, glow = glow, glowStroke = glowStroke }
 	return button
 end
 
@@ -1203,6 +1279,8 @@ local function highlightNav(active: string)
 	for name, entry in navButtons do
 		local on = name == active
 		tween(entry.scale, 0.15, { Scale = if on then 1.08 else 1 })
+		tween(entry.glow, 0.2, { BackgroundTransparency = if on then 0.55 else 1 })
+		tween(entry.glowStroke, 0.2, { Transparency = if on then 0 else 1 })
 		entry.plate.BackgroundColor3 = if on then C.Crimson else C.Parchment
 		entry.caption.TextColor3 = if on then C.Cream else C.Espresso
 	end
@@ -1282,8 +1360,8 @@ round(closeModal)
 stroke(closeModal, C.Trim, 1.5)
 
 local stageList: ScrollingFrame = make("ScrollingFrame", {
-	Size = UDim2.new(1, -36, 1, -92),
-	Position = UDim2.fromOffset(18, 36),
+	Size = UDim2.new(1, -36, 1, -94),
+	Position = UDim2.fromOffset(18, 80),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ScrollBarThickness = 5,
@@ -1294,7 +1372,41 @@ local stageList: ScrollingFrame = make("ScrollingFrame", {
 }, modalInner)
 make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, stageList)
 
-type StageRow = { button: TextButton, status: TextLabel, row: Frame }
+type StageRow = {
+	button: TextButton,
+	status: TextLabel,
+	row: Frame,
+	gold: TextLabel,
+	jade: TextLabel,
+	jadeChip: Frame,
+	chips: Frame,
+}
+
+-- Lacquer reward chip: icon on the left, amount on the right.
+local function rewardChip(
+	parent: Instance,
+	x: number,
+	width: number,
+	icon: (Instance, number) -> ()
+): (Frame, TextLabel)
+	local chip = frame(parent, UDim2.fromOffset(width, 26), UDim2.fromOffset(x, 0), C.Espresso, 65)
+	round(chip, 6)
+	stroke(chip, C.Trim, 1)
+	local holder = frame(chip, UDim2.fromOffset(26, 26), UDim2.fromOffset(12, 0), nil, 66)
+	make("UIScale", { Scale = 0.7 }, holder)
+	icon(holder, 66)
+	local amount = label(
+		chip,
+		"",
+		UDim2.new(1, -34, 1, 0),
+		UDim2.fromOffset(28, 0),
+		TextSize.StoryReward,
+		C.Cream,
+		NUMBER_FONT,
+		66
+	)
+	return chip, amount
+end
 local stageRows: { [number]: StageRow } = {}
 
 local function ensureStageRow(index: number): StageRow
@@ -1303,47 +1415,64 @@ local function ensureStageRow(index: number): StageRow
 		return existing
 	end
 	local story = BattleConfig.getStoryStage(index)
-	local row = frame(stageList, UDim2.new(1, -8, 0, 78), UDim2.new(), C.ParchmentDeep, 64)
+	-- A wooden plaque on the scroll map: pale elm with a dark edge and a carved inner line.
+	local row = frame(stageList, UDim2.new(1, -8, 0, 98), UDim2.new(), Color3.new(1, 1, 1), 64)
 	row.LayoutOrder = index
 	round(row, 6)
-	stroke(row, C.Trim, 1)
-	local seal = frame(row, UDim2.fromOffset(48, 48), UDim2.fromOffset(10, 15), C.Espresso, 65)
+	stroke(row, C.Espresso, 2)
+	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(hex("#E3C898"), hex("#C29A66")) }, row)
+	local carved = frame(row, UDim2.new(1, -8, 1, -8), UDim2.fromOffset(4, 4), nil, 64)
+	round(carved, 4)
+	stroke(carved, C.Wood, 1, 0.35)
+	-- Stage number pressed into a cinnabar wax seal.
+	local seal = frame(row, UDim2.fromOffset(52, 52), UDim2.fromOffset(12, 23), C.Crimson, 65)
+	seal.Rotation = -4
 	round(seal)
-	stroke(seal, C.Trim, 1.5)
-	label(seal, tostring(index), UDim2.fromScale(1, 1), UDim2.new(), TextSize.Heading, C.Cream, NUMBER_FONT, 66)
+	stroke(seal, C.CrimsonDeep, 2)
+	local sealRim = frame(seal, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), nil, 65)
+	round(sealRim)
+	stroke(sealRim, C.Trim, 1, 0.3)
+	local number =
+		label(seal, tostring(index), UDim2.fromScale(1, 1), UDim2.new(), TextSize.Heading, C.Cream, NUMBER_FONT, 66)
+	number.Rotation = 4
 	local title = label(
 		row,
 		story.name,
-		UDim2.new(1, -200, 0, 28),
-		UDim2.fromOffset(70, 8),
+		UDim2.new(1, -210, 0, 28),
+		UDim2.fromOffset(78, 6),
 		TextSize.StoryTitle,
 		C.Ink,
 		TITLE_FONT,
 		65
 	)
 	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.TextTruncate = Enum.TextTruncate.AtEnd
 	local bossLine = label(
 		row,
 		story.boss.name,
-		UDim2.new(1, -330, 0, 22),
-		UDim2.fromOffset(70, 42),
+		UDim2.new(1, -210, 0, 22),
+		UDim2.fromOffset(78, 35),
 		TextSize.StoryBoss,
-		C.Crimson,
+		UITheme.Colors.Cinnabar,
 		BOLD_FONT,
 		65
 	)
 	bossLine.TextXAlignment = Enum.TextXAlignment.Left
+	bossLine.TextTruncate = Enum.TextTruncate.AtEnd
+	local chips = frame(row, UDim2.new(1, -210, 0, 26), UDim2.fromOffset(78, 63), nil, 65)
+	local _, gold = rewardChip(chips, 0, 104, coinIcon)
+	local jadeChip, jade = rewardChip(chips, 114, 76, jadeIcon)
 	local status = label(
-		row,
+		chips,
 		"",
-		UDim2.fromOffset(130, 22),
-		UDim2.new(1, -262, 0, 42),
+		UDim2.fromOffset(90, 26),
+		UDim2.fromOffset(200, 0),
 		TextSize.StoryReward,
 		C.Espresso,
-		BODY_FONT,
+		BOLD_FONT,
 		65
 	)
-	status.TextXAlignment = Enum.TextXAlignment.Right
+	status.TextXAlignment = Enum.TextXAlignment.Left
 	local button: TextButton = make("TextButton", {
 		Size = UDim2.fromOffset(112, 38),
 		Position = UDim2.new(1, -122, 0.5, -19),
@@ -1363,7 +1492,8 @@ local function ensureStageRow(index: number): StageRow
 			PanelRouter.close()
 		end
 	end)
-	local entry = { button = button, status = status, row = row }
+	local entry =
+		{ button = button, status = status, row = row, gold = gold, jade = jade, jadeChip = jadeChip, chips = chips }
 	stageRows[index] = entry
 	return entry
 end
@@ -1381,17 +1511,25 @@ local function refreshStageList()
 			entry.button.Text = "Replay"
 			entry.button.BackgroundColor3 = C.Espresso
 			entry.button.Active = true
-			entry.status.Text = `Cleared · +{formatNumber(story.repeatGold)} gold`
+			entry.chips.Visible = true
+			entry.gold.Text = `+{formatNumber(story.repeatGold)}`
+			entry.jadeChip.Visible = false
+			entry.status.Position = UDim2.fromOffset(114, 0)
+			entry.status.Text = "Cleared"
 		elseif index == s.currentStage then
 			entry.button.Text = "Challenge"
 			entry.button.BackgroundColor3 = C.Crimson
 			entry.button.Active = true
-			entry.status.Text = `+{formatNumber(story.firstClearGold)} gold · +{story.firstClearGems} jade`
+			entry.chips.Visible = true
+			entry.gold.Text = `+{formatNumber(story.firstClearGold)}`
+			entry.jadeChip.Visible = true
+			entry.jade.Text = `+{story.firstClearGems}`
+			entry.status.Text = ""
 		else
 			entry.button.Text = "Locked"
 			entry.button.BackgroundColor3 = C.Step
 			entry.button.Active = false
-			entry.status.Text = ""
+			entry.chips.Visible = false
 		end
 	end
 end
@@ -1632,17 +1770,24 @@ end)
 PanelRouter.opener(heroesNav, "Heroes")
 
 local storylineButton: TextButton = make("TextButton", {
+	Name = "ActTab",
 	Size = UDim2.fromOffset(300, 40),
-	Position = UDim2.new(0.5, -150, 1, -52),
-	BackgroundColor3 = C.Crimson,
+	Position = UDim2.new(0.5, -150, 0, 36),
+	BackgroundColor3 = Color3.new(1, 1, 1),
 	Text = "Act I · Mountain Gate",
 	TextColor3 = C.Cream,
 	TextSize = TextSize.Button,
 	FontFace = BOLD_FONT,
 	ZIndex = 67,
 }, modal)
-round(storylineButton)
+-- Carved wooden tab docked under the title, with an ink rule separating it from the stage map.
+round(storylineButton, 6)
 stroke(storylineButton, C.Trim, 1.5)
+make("UIGradient", { Rotation = 90, Color = ColorSequence.new(hex("#6B3A22"), hex("#3E2014")) }, storylineButton)
+local tabGroove = frame(storylineButton, UDim2.new(1, -8, 1, -8), UDim2.fromOffset(4, 4), nil, 67)
+round(tabGroove, 4)
+stroke(tabGroove, C.Espresso, 1, 0.3)
+MurimFrame.inkDivider(modal, UDim2.new(0, 28, 0, 79), UDim2.new(1, -56, 0, 3), 66)
 storylineButton.Activated:Connect(function()
 	PanelRouter.toggle("Storyline")
 end)

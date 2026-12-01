@@ -256,6 +256,9 @@ local function flash(color: Color3, center: UDim2, crit: boolean)
 	tween(line, duration, { Transparency = 1 })
 end
 
+-- { x, y, width, height } of each ink blot once it has spread.
+local INK_SPLASH = { { 0, 0, 78, 30 }, { -46, -12, 14, 9 }, { 44, -14, 11, 11 }, { -38, 14, 9, 7 }, { 50, 10, 12, 8 } }
+
 local function number(hit: HitInfo)
 	local duration = seconds(T.NUMBER_SECONDS)
 	local crit = CombatVFXConfig.Callouts.crit
@@ -267,15 +270,40 @@ local function number(hit: HitInfo)
 		AnchorPoint = Vector2.new(0, 1),
 		BackgroundTransparency = 1,
 		Text = formatNumber(hit.amount),
-		TextSize = if hit.crit then 30 else 22,
+		TextSize = if hit.crit then UITheme.TextSize.ModalTitle else UITheme.TextSize.Damage,
 		TextColor3 = if hit.crit then crit.color else P.Cream,
 		TextStrokeColor3 = crit.stroke,
 		TextStrokeTransparency = 0.15,
-		FontFace = BOLD_FONT,
+		FontFace = UITheme.Faces.Numbers,
 		ZIndex = 6,
 	}, holder)
+	make("UIStroke", { Color = crit.stroke, Thickness = 1.5, Transparency = 0.1 }, value)
 	local fades: { TextLabel } = { value }
 	if hit.crit then
+		-- Ink splash behind the number: one blot and four flung droplets. They are children of the holder,
+		-- so they are recycled with it and stay inside the effect cap.
+		for index, blot in INK_SPLASH do
+			local drop: Frame = make("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0.5, 0, 1, -15),
+				Size = UDim2.fromOffset(8, 8),
+				BackgroundColor3 = UITheme.Colors.HanziInk,
+				BackgroundTransparency = 0.25,
+				BorderSizePixel = 0,
+				Rotation = index * 37,
+				ZIndex = 5,
+			}, holder)
+			corner(drop)
+			tween(drop, duration * 0.35, {
+				Position = UDim2.new(0.5, blot[1], 1, -15 + blot[2]),
+				Size = UDim2.fromOffset(blot[3], blot[4]),
+			}, Enum.EasingStyle.Quad)
+			task.delay(duration * 0.45, function()
+				if drop.Parent then
+					tween(drop, duration * 0.5, { BackgroundTransparency = 1 })
+				end
+			end)
+		end
 		local tag: TextLabel = make("TextLabel", {
 			Size = UDim2.new(1, 0, 0, 14),
 			BackgroundTransparency = 1,
