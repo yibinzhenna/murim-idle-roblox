@@ -357,6 +357,7 @@ local textSizeChecks, routedPanels = 0, 0
 local inkTextFiles, inkTextChecks = 0, 0
 local INK_TEXT_FILES: { [string]: boolean } = {
 	["src/StarterPlayer/StarterPlayerScripts/HeroesLineupUI.client.luau"] = true,
+	["src/StarterPlayer/StarterPlayerScripts/OnboardingUI.client.luau"] = true,
 }
 
 local function isClientUi(file: string): boolean
