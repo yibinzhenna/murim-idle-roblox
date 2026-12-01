@@ -1,0 +1,163 @@
+--[[
+	Headless test of the audio rules (run with Lune from the repo root):
+
+	  lune run tools/verify/audio.luau
+
+	Loads Shared/IntroGate and AudioConfig straight from source with small stubs. Checks that the intro
+	gate stays shut through the prologue and Elder Shen's welcome and opens afterwards, that every arena
+	cue is gated while UI and prologue cues are not, that the hit sound has pitch-varied variants with a
+	cooldown, and that every asset id in use is recorded in AudioConfig.Library with a name and creator.
+	The live wiring (Arena SoundGroup volume during the real intro) is covered by smoke.luau.
+]]
+
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local process = require("@lune/process")
+
+local failures: { string } = {}
+local checks = 0
+local function check(condition: any, message: string)
+	checks += 1
+	if not condition then
+		table.insert(failures, message)
+	end
+end
+
+local function loadModule(path: string, environment: { [string]: any }): any
+	return luau.load(fs.readFile(path), { debugName = path, environment = environment })()
+end
+
+-- Intro gate ----------------------------------------------------------------------------------------
+
+local ONBOARDING = { ATTRIBUTE = "OnboardingStep", DONE = 999 }
+local IntroGate = loadModule("src/ReplicatedStorage/Shared/IntroGate.luau", {
+	script = { Parent = { OnboardingConfig = ONBOARDING } },
+	require = function(module: any)
+		return module
+	end,
+})
+
+check(not IntroGate.isFinished(nil, nil), "nothing known yet must be gated")
+check(not IntroGate.isFinished(nil, ONBOARDING.DONE), "opening scene still running must be gated")
+check(not IntroGate.isFinished(true, nil), "onboarding step not replicated yet must be gated")
+check(not IntroGate.isFinished(true, 0), "Elder Shen's welcome scroll must be gated")
+check(IntroGate.isFinished(true, 1), "welcome answered must open the gate")
+check(IntroGate.isFinished(true, ONBOARDING.DONE), "finished or skipped onboarding must open the gate")
+
+-- A Player stand-in with attributes and changed signals, to run IntroGate.watch for real.
+local function fakePlayer()
+	local attributes: { [string]: any } = {}
+	local listeners: { [string]: { () -> () } } = {}
+	local player = {}
+	function player:GetAttribute(name: string)
+		return attributes[name]
+	end
+	function player:SetAttribute(name: string, value: any)
+		if attributes[name] ~= value then
+			attributes[name] = value
+			for _, listener in listeners[name] or {} do
+				listener()
+			end
+		end
+	end
+	function player:GetAttributeChangedSignal(name: string)
+		return {
+			Connect = function(_, listener: () -> ())
+				listeners[name] = listeners[name] or {}
+				table.insert(listeners[name], listener)
+			end,
+		}
+	end
+	return player
+end
+
+do
+	local player = fakePlayer()
+	IntroGate.watch(player)
+	check(not IntroGate.isOpen(player), "new player: gate must start shut")
+	player:SetAttribute(ONBOARDING.ATTRIBUTE, 0)
+	check(not IntroGate.isOpen(player), "new player: shut during the prologue and opening scene")
+	player:SetAttribute(IntroGate.STORY_DONE_ATTRIBUTE, true)
+	check(not IntroGate.isOpen(player), "new player: shut while the welcome scroll is up")
+	player:SetAttribute(ONBOARDING.ATTRIBUTE, 1)
+	check(IntroGate.isOpen(player), "new player: open once the welcome scroll is answered")
+
+	local skipper = fakePlayer()
+	IntroGate.watch(skipper)
+	skipper:SetAttribute(IntroGate.STORY_DONE_ATTRIBUTE, true)
+	skipper:SetAttribute(ONBOARDING.ATTRIBUTE, 0)
+	skipper:SetAttribute(ONBOARDING.ATTRIBUTE, ONBOARDING.DONE)
+	check(IntroGate.isOpen(skipper), "Skip Tutorial must open the gate")
+
+	local returning = fakePlayer()
+	returning:SetAttribute(ONBOARDING.ATTRIBUTE, ONBOARDING.DONE)
+	returning:SetAttribute(IntroGate.STORY_DONE_ATTRIBUTE, true)
+	IntroGate.watch(returning)
+	check(IntroGate.isOpen(returning), "returning player: open as soon as both inputs are known")
+end
+
+-- Audio config --------------------------------------------------------------------------------------
+
+local AudioConfig = loadModule("src/ReplicatedStorage/AudioConfig.luau", {
+	game = {
+		GetService = function()
+			return {}
+		end,
+	},
+})
+
+local ARENA = { "sword_hit", "crit_hit", "crit_impact", "boss_clear", "gong", "thunder", "breakthrough" }
+for _, name in ARENA do
+	local cue = AudioConfig.Cues[name]
+	check(cue ~= nil and cue.arena == true, `cue {name} must be marked arena so the intro gate silences it`)
+end
+for name, cue in AudioConfig.Cues do
+	if string.find(name, "^prologue_") or name == "ui_click" or name == "summon_reveal" then
+		check(not cue.arena, `cue {name} plays during the intro and must not be gated`)
+	end
+end
+
+local hit, hitIds = AudioConfig.resolve("sword_hit")
+check(#hitIds >= 2 and #hitIds <= 3, `sword_hit needs 2-3 variants, has {#hitIds}`)
+check(hit.jitter and math.abs(hit.jitterSpread - 0.08) < 1e-6, "sword_hit pitch must vary 0.92-1.08")
+check(hit.minInterval >= 0.1 and hit.maxVoices <= 2, "sword_hit needs a cooldown and a voice cap")
+local crit = AudioConfig.Cues.crit_hit
+check(crit.pitch < hit.pitch and crit.volume > hit.volume, "crit_hit must be lower and louder than sword_hit")
+
+local bgm = AudioConfig.BGM
+check(bgm.volume >= 0.3 and bgm.volume <= 0.4, "BGM volume must sit at 0.3-0.4")
+check(bgm.fadeSeconds == 2, "BGM must crossfade in over 2s")
+
+-- Every numeric asset id in use is a recorded Library entry (name and creator from the Creator Store).
+local known: { [string]: boolean } = {}
+local libraryCount = 0
+for key, asset in AudioConfig.Library do
+	libraryCount += 1
+	check(type(asset.id) == "number" and asset.id > 0 and asset.id % 1 == 0, `Library.{key}: bad id`)
+	check(type(asset.name) == "string" and asset.name ~= "", `Library.{key}: missing asset name`)
+	check(type(asset.creator) == "string" and asset.creator ~= "", `Library.{key}: missing creator`)
+	known[`rbxassetid://{asset.id}`] = true
+end
+local function checkId(where: string, value: string)
+	local id = AudioConfig.normalizeId(value)
+	if id and string.find(id, "^rbxassetid://") then
+		check(known[id], `{where} uses {id}, which is not recorded in AudioConfig.Library`)
+	end
+end
+checkId("BGM", bgm.id)
+for name, cue in AudioConfig.Cues do
+	checkId(name, cue.id)
+	for _, variant in cue.variants do
+		checkId(name, variant)
+	end
+end
+
+print(`audio: {libraryCount} library assets, {#ARENA} arena cues, {checks} checks`)
+if #failures > 0 then
+	print(`audio: {#failures} failure(s)`)
+	for _, message in failures do
+		print("  " .. message)
+	end
+	process.exit(1)
+end
+print("audio: OK")

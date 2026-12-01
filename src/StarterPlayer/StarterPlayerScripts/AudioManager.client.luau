@@ -9,9 +9,15 @@
 	voice cap, plus a global per-second ceiling, so 3x battles stay soft. Ids that fail to preload are
 	disabled quietly. A small SFX / BGM toggle sits beside the arena's Skip / Speed controls.
 
+	Intro gate: the arena fights from the moment the player joins, under the prologue film and Elder
+	Shen's opening scene. Until Shared/IntroGate opens, cues marked `arena` are dropped, their Arena
+	SoundGroup sits at volume 0 and no music plays. UI and prologue cues are not gated.
+
+	SoundGroups (in SoundService.MurimAudioRuntime): SFX > Arena, and Music > MurimAmbient.
+
 	BGM: a configured / overridden track loops when it loads; otherwise a generative pentatonic
 	guzheng-style phrase (AudioConfig.AMBIENT) plays through a soft EQ + reverb SoundGroup. Both fade
-	in and out with the BGM toggle, and an override added to SoundService.MurimAudio takes over live.
+	in after the intro and with the BGM toggle, and an override in SoundService.MurimAudio takes over live.
 ]]
 
 local ContentProvider = game:GetService("ContentProvider")
@@ -22,6 +28,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
+local IntroGate = require(ReplicatedStorage.Shared.IntroGate)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 
 local player = Players.LocalPlayer
@@ -36,6 +43,18 @@ local rng = Random.new()
 local runtime = Instance.new("Folder")
 runtime.Name = "MurimAudioRuntime"
 runtime.Parent = SoundService
+
+local function soundGroup(name: string, parent: Instance): SoundGroup
+	local group = Instance.new("SoundGroup")
+	group.Name = name
+	group.Parent = parent
+	return group
+end
+
+local sfxGroup = soundGroup("SFX", runtime)
+local arenaGroup = soundGroup("Arena", sfxGroup)
+local musicGroup = soundGroup("Music", runtime)
+arenaGroup.Volume = 0
 
 -- Asset availability --------------------------------------------------------------------------------
 
@@ -88,6 +107,7 @@ local voices: { Voice } = {}
 for index = 1, AudioConfig.POOL_SIZE do
 	local sound = Instance.new("Sound")
 	sound.Name = `SFX{index}`
+	sound.SoundGroup = sfxGroup
 	sound.Parent = runtime
 	table.insert(voices, { sound = sound, cue = "", startedAt = -math.huge })
 end
@@ -99,17 +119,23 @@ local function playCue(name: string)
 	if player:GetAttribute(SFX_MUTED) == true then
 		return
 	end
-	local settings, id = AudioConfig.resolve(name, overrideId)
-	if not settings or not id then
+	local settings, ids = AudioConfig.resolve(name, overrideId)
+	if not settings or (settings.arena and not IntroGate.isOpen(player)) then
 		return
 	end
-	local state = status[id]
-	if state == nil then
-		preload(id)
-		return
-	elseif state ~= "ok" then
+	local loaded: { string } = {}
+	for _, candidate in ids do
+		local state = status[candidate]
+		if state == nil then
+			preload(candidate)
+		elseif state == "ok" then
+			table.insert(loaded, candidate)
+		end
+	end
+	if #loaded == 0 then
 		return
 	end
+	local id = loaded[rng:NextInteger(1, #loaded)]
 
 	local now = os.clock()
 	if now - (lastPlayed[name] or -math.huge) < settings.minInterval then
@@ -149,6 +175,7 @@ local function playCue(name: string)
 	table.insert(recent, now)
 	local sound = voice.sound
 	sound:Stop()
+	sound.SoundGroup = if settings.arena then arenaGroup else sfxGroup
 	if sound.SoundId ~= id then
 		sound.SoundId = id
 	end
@@ -156,7 +183,7 @@ local function playCue(name: string)
 	sound.Volume = AudioConfig.clampVolume(if override then override.Volume else settings.volume)
 	local pitch = settings.pitch
 	if settings.jitter then
-		pitch *= rng:NextNumber(AudioConfig.PITCH_JITTER_MIN, AudioConfig.PITCH_JITTER_MAX)
+		pitch *= rng:NextNumber(1 - settings.jitterSpread, 1 + settings.jitterSpread)
 	end
 	sound.PlaybackSpeed = pitch
 	sound.TimePosition = 0
@@ -171,6 +198,7 @@ local bgm = Instance.new("Sound")
 bgm.Name = "BGM"
 bgm.Looped = true
 bgm.Volume = 0
+bgm.SoundGroup = musicGroup
 bgm.Parent = runtime
 
 local bgmTween: Tween? = nil
@@ -205,10 +233,8 @@ local AMBIENT = AudioConfig.AMBIENT
 local AMBIENT_VOICES = 6
 local GRACE_LEAD = 0.14
 
-local ambientGroup = Instance.new("SoundGroup")
-ambientGroup.Name = "MurimAmbient"
+local ambientGroup = soundGroup("MurimAmbient", musicGroup)
 ambientGroup.Volume = 0
-ambientGroup.Parent = runtime
 
 local ambientEq = Instance.new("EqualizerSoundEffect")
 ambientEq.LowGain = AMBIENT.eqLowGain
@@ -372,7 +398,8 @@ local function refreshBgm()
 	if id and status[id] == nil then
 		preload(id, refreshBgm)
 	end
-	local muted = player:GetAttribute(BGM_MUTED) == true
+	-- No music under the prologue film or Elder Shen's opening scene; it fades in when the gate opens.
+	local muted = player:GetAttribute(BGM_MUTED) == true or not IntroGate.isOpen(player)
 	local trackState = if id then status[id] else nil
 	-- The fallback covers "no track" and "track failed"; a track still preloading gets a moment first.
 	setAmbient(AMBIENT.enabled and not muted and (trackState == nil or trackState == "failed"))
@@ -478,6 +505,22 @@ player:GetAttributeChangedSignal("ActivePanel"):Connect(function()
 end)
 
 player:GetAttributeChangedSignal(BGM_MUTED):Connect(refreshBgm)
+
+-- Intro gate ----------------------------------------------------------------------------------------
+
+local function applyIntroGate()
+	local open = IntroGate.isOpen(player)
+	arenaGroup.Volume = if open then 1 else 0
+	if not open then
+		for _, voice in voices do
+			if voice.sound.SoundGroup == arenaGroup then
+				voice.sound:Stop()
+			end
+		end
+	end
+	refreshBgm()
+end
+player:GetAttributeChangedSignal(IntroGate.ATTRIBUTE):Connect(applyIntroGate)
 
 -- SFX / BGM toggle ----------------------------------------------------------------------------------
 
@@ -605,10 +648,11 @@ end
 -- Startup -------------------------------------------------------------------------------------------
 
 for name in AudioConfig.Cues do
-	local _, id = AudioConfig.resolve(name, overrideId)
-	if id then
+	local _, ids = AudioConfig.resolve(name, overrideId)
+	for _, id in ids do
 		preload(id)
 	end
 end
-refreshBgm()
+IntroGate.watch(player)
+applyIntroGate()
 task.spawn(buildToggle)
