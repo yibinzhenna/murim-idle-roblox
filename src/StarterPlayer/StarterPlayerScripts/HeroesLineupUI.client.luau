@@ -805,6 +805,8 @@ local function showNotice(notice: Notice)
 end
 
 local render: () -> ()
+-- Re-measures the panel and its phone sheet; on phones the roster's row count sets the panel height.
+local resizePanel: () -> ()
 local setOpen: (boolean) -> ()
 
 local function setView(name: string)
@@ -1732,6 +1734,7 @@ searchBox:GetPropertyChangedSignal("Text"):Connect(function()
 	searchText = searchBox.Text
 	if view == "lineup" then
 		renderGrid()
+		resizePanel()
 	end
 end)
 
@@ -1850,6 +1853,16 @@ end
 
 local bondsButton = button(bondsButtonHolder, "Bonds", C.JadeButton, UDim2.fromScale(1, 1), UDim2.new(), function()
 	renderBondsPopup()
+	-- The phone panel is as tall as the whole roster, so its centre is far below the screen: open the popup
+	-- at the top of what the sheet is showing instead.
+	local window = if Viewport.isPhone() then panel:FindFirstAncestorWhichIsA("ScrollingFrame") else nil
+	if window then
+		bondsModal.AnchorPoint = Vector2.new(0.5, 0)
+		bondsModal.Position = UDim2.new(0.5, 0, 0, window.CanvasPosition.Y + Viewport.GAP_MIN)
+	else
+		bondsModal.AnchorPoint = Vector2.new(0.5, 0.5)
+		bondsModal.Position = UDim2.fromScale(0.5, 0.52)
+	end
 	bondsOverlay.Visible = true
 end)
 bondsButton.TextSize = TS.Body
@@ -2884,6 +2897,11 @@ local sheet = PhoneSheet.attach({
 	end,
 })
 
+resizePanel = function()
+	layoutPanel()
+	sheet.refresh()
+end
+
 render = function()
 	if not isOpen then
 		return
@@ -2905,8 +2923,7 @@ render = function()
 		renderBondsPopup()
 	end
 	-- The view (and so the panel's phone size) may have changed, and renderDetail rebuilt its pieces.
-	layoutPanel()
-	sheet.refresh()
+	resizePanel()
 end
 
 setOpen = function(open: boolean)
