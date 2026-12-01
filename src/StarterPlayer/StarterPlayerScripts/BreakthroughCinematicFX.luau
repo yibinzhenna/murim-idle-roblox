@@ -489,7 +489,22 @@ end
 
 BEATS.strike = strike
 
+-- Photosensitivity guard at draw time: a frame hitch can deliver two beats closer together than the
+-- timeline spaced them, so a brightening that would land within 1/3 s of the last one is dropped.
+local lastBright = 0
+local function mayBrighten(): boolean
+	local now = os.clock()
+	if now - lastBright < 1 / Cinematic.MAX_FLASH_HZ then
+		return false
+	end
+	lastBright = now
+	return true
+end
+
 function BEATS.flash(view, params)
+	if not mayBrighten() then
+		return
+	end
 	view.flash.BackgroundColor3 = BOLT_CORE
 	view.flash.BackgroundTransparency = 1 - params.alpha
 	tween(view.flash, params.seconds, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -528,6 +543,9 @@ function BEATS.burst(view, params)
 	local reach = viewport.Magnitude * 1.2
 	for _, mote in view.vortexMotes do
 		mote.BackgroundTransparency = 1
+	end
+	if not mayBrighten() then
+		return
 	end
 	view.burst.BackgroundTransparency = 0.2
 	tween(view.burst, params.seconds, { Size = UDim2.fromOffset(reach, reach), BackgroundTransparency = 1 })
