@@ -4,7 +4,7 @@
 	  lune run tools/verify/prologue.luau
 
 	Shared/PrologueTimeline is pure Luau (no Roblox APIs), so it is loaded straight from source. Checks the
-	beat order, the 20-30s runtime, that no cue is dropped or reordered at any frame rate, reduced motion,
+	beat order, the 20-30s runtime, each text element's own window, light-on-dark text colours, that no cue is dropped or reordered at any frame rate, reduced motion,
 	skipping, the 1s hold-to-skip gate and the new-players-only rule. Drawing is covered by smoke.luau.
 ]]
 
@@ -119,6 +119,93 @@ for _, beat in Timeline.Beats do
 		end
 	end
 end
+
+-- Text windows: every subtitle has its own slot (cue, hold, fade) that closes before the next subtitle and
+-- before its beat ends, so no line is ever on screen with another or left behind in the next beat.
+local EPSILON = 1e-6
+for _, beat in Timeline.Beats do
+	local busyUntil = 0
+	for _, cue in beat.cues do
+		if cue.kind == "subtitle" then
+			check(
+				cue.at >= busyUntil - EPSILON,
+				`{beat.id}: subtitle at {cue.at}s starts before the previous one has faded ({busyUntil}s)`
+			)
+			busyUntil = cue.at + cue.hold + Timeline.SUBTITLE_FADE
+			check(
+				busyUntil <= beat.duration + EPSILON,
+				`{beat.id}: subtitle "{cue.text}" is still on screen at {busyUntil}s, after the beat ends ({beat.duration}s)`
+			)
+		end
+	end
+end
+
+-- The title card: hanzi, Latin title and tagline each arrive on their own cue, in that order, with no
+-- subtitle in the beat, and "titleOut" clears all of it before the handoff beat starts.
+local titleBeat, handoffBeat = Timeline.Beats[5], Timeline.Beats[6]
+local titleCues: { [string]: number } = {}
+for _, cue in titleBeat.cues do
+	check(cue.kind ~= "subtitle", "the title beat must not carry a subtitle under the title")
+	if cue.kind == "fx" then
+		titleCues[cue.name] = cue.at
+	end
+end
+local slamAt, latinAt = titleCues.titleSlam, titleCues.titleLatin
+local taglineAt, outAt = titleCues.titleTagline, titleCues.titleOut
+check(slamAt and latinAt and taglineAt and outAt, "title beat needs titleSlam, titleLatin, titleTagline and titleOut")
+if slamAt and latinAt and taglineAt and outAt then
+	check(slamAt < latinAt and latinAt < taglineAt, "title text must arrive hanzi, then Latin, then tagline")
+	check(outAt - taglineAt >= 2, "the full title card should hold for at least 2s")
+	check(
+		outAt + Timeline.TITLE_FADE <= titleBeat.duration + EPSILON,
+		"titleOut must finish fading inside the title beat"
+	)
+end
+for _, cue in handoffBeat.cues do
+	check(cue.kind ~= "subtitle" and cue.name ~= "titleSlam", "the handoff beat must not show text")
+end
+
+-- No dark text on the film: every text colour the client module assigns is white (under a gold gradient),
+-- a dark-surface theme colour, or a named constant that is light. Every outline is the house ink stroke.
+local function luminance(r: number, g: number, b: number): number
+	return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+end
+local constants: { [string]: number } = { WHITE = 1, BLACK = 0 }
+for name, r, g, b in string.gmatch(clientSource, "local ([%u_]+) = Color3%.fromRGB%((%d+), (%d+), (%d+)%)") do
+	constants[name] = luminance(tonumber(r) :: number, tonumber(g) :: number, tonumber(b) :: number)
+end
+local textColours = 0
+for expression in string.gmatch(clientSource, "TextColor3 = ([^\n]+)") do
+	textColours += 1
+	local light = true
+	for name in string.gmatch(expression, "%f[%w_]([%u_]+)%f[^%w_]") do
+		if constants[name] == nil or constants[name] < 0.6 then
+			light = false
+		end
+	end
+	for surface in string.gmatch(expression, 'textOn%("(%a+)"') do
+		if surface ~= "dark" then
+			light = false
+		end
+	end
+	if not (string.find(expression, "%f[%w_][%u_]+%f[^%w_]") or string.find(expression, "textOn%(")) then
+		light = false
+	end
+	check(light, `PrologueCinematic sets a text colour that is not light-on-dark: TextColor3 = {expression}`)
+end
+check(textColours >= 2, "expected PrologueCinematic to set its text colours explicitly")
+for surface in string.gmatch(clientSource, 'MurimFrame%.textOn%([^\n]-, "(%a+)"') do
+	check(surface == "dark", `PrologueCinematic styles text for the "{surface}" surface; the film is dark`)
+end
+for name in string.gmatch(clientSource, "ColorSequenceKeypoint%.new%([%d%.]+, (TITLE_[%u_]+)%)") do
+	check((constants[name] or 0) >= 0.45, `title gradient stop {name} is too dark to read on the crimson sky`)
+end
+check(
+	string.find(clientSource, "local function fadeText", 1, true) ~= nil
+		and string.find(clientSource, "{ TextTransparency =", 1, true)
+			== string.find(clientSource, "tween(text, seconds, { TextTransparency = alpha })", 1, true) + #"tween(text, seconds, ",
+	"PrologueCinematic must fade text only through fadeText, which fades the outline with it"
+)
 
 -- A normal run: beats in order, every cue once, ends unskipped at the total runtime.
 local machine, log = playthrough(1 / 60)

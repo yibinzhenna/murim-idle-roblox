@@ -303,7 +303,7 @@ local ZERO: { [string]: () -> any } = {
 }
 
 -- Layout pass (only with --viewport) ------------------------------------------------------------------
--- A deliberately small model of Roblox's layout: UDim2 size and position against the parent, AnchorPoint,
+-- A deliberately small model of Roblox's layout: UDim2 size and position against the parent, AnchorPoint, UIPadding,
 -- UIScale (own and inherited) and UIGridLayout cell sizes. Children of list / grid layouts get the right
 -- size but their parent's position. It is enough to prove "fits the screen" and "big enough to tap".
 
@@ -347,6 +347,22 @@ function layoutOf(inst: any): Box
 	local outer = layoutOf(parent)
 	if not classIsA(state.class, "GuiObject") then
 		return outer
+	end
+	-- UIPadding: children are laid out in the parent's box minus its padding.
+	local padding = childOfClass(parent, "UIPadding")
+	if padding then
+		local function pad(side: any, extent: number): number
+			return side.Scale * extent + side.Offset * outer.scale
+		end
+		local left, right = pad(padding.PaddingLeft, outer.w), pad(padding.PaddingRight, outer.w)
+		local top, bottom = pad(padding.PaddingTop, outer.h), pad(padding.PaddingBottom, outer.h)
+		outer = {
+			x = outer.x + left,
+			y = outer.y + top,
+			w = outer.w - left - right,
+			h = outer.h - top - bottom,
+			scale = outer.scale,
+		}
 	end
 	local own = childOfClass(inst, "UIScale")
 	local ownScale = if own then own.Scale else 1
@@ -1575,21 +1591,94 @@ local function landedTitle(): any
 	local hanzi = childPath(playerGui, "PrologueCinematic/Overlay/Title/Hanzi")
 	return if hanzi and hanzi.TextTransparency == 0 then hanzi else nil
 end
+-- Two boxes share pixels (with half a pixel of tolerance).
+local function overlaps(a: Box, b: Box): boolean
+	return a.x < b.x + b.w - 0.5 and b.x < a.x + a.w - 0.5 and a.y < b.y + b.h - 0.5 and b.y < a.y + a.h - 0.5
+end
+local function describeBox(box: Box): string
+	return `{math.floor(box.w)}x{math.floor(box.h)} at ({math.floor(box.x)},{math.floor(box.y)})`
+end
+local function strokeOf(label: any): any
+	return METHODS.FindFirstChildOfClass(label, "UIStroke")
+end
+-- Shown text carries its outline; hidden text must hide the outline too, or a dark ghost stays on screen.
+local function textShown(label: any): boolean
+	local stroke = strokeOf(label)
+	return label.TextTransparency == 0 and (stroke == nil or stroke.Transparency < 1)
+end
+local function textGone(label: any): boolean
+	local stroke = strokeOf(label)
+	return label.TextTransparency == 1 and (stroke == nil or stroke.Transparency == 1)
+end
+
 local function checkTitle(where: string)
 	local hanzi = waitUntil(3, landedTitle)
-	local latin = childPath(playerGui, "PrologueCinematic/Overlay/Latin")
 	if not hanzi then
 		fail(where, "the 江湖傳說 title never appeared")
-	elseif hanzi.Text ~= "江湖傳說" or hanzi.TextSize < 96 then
+		return
+	end
+	local overlay = childPath(playerGui, "PrologueCinematic/Overlay")
+	local latin, tagline = METHODS.FindFirstChild(overlay, "Latin"), METHODS.FindFirstChild(overlay, "Tagline")
+	local line = childPath(overlay, "Subtitle/Line")
+	local speaker = childPath(overlay, "Subtitle/Speaker")
+	if hanzi.Text ~= "江湖傳說" or hanzi.TextSize < 96 then
 		fail(where, `title hanzi wrong: {hanzi.Text} at {hanzi.TextSize}px`)
-	elseif not METHODS.FindFirstChild(hanzi, "DarkStroke") then
-		fail(where, "title hanzi has no dark stroke")
 	elseif
-		not latin
-		or not string.find(latin.Text, "JIANGHU LEGENDS", 1, true)
-		or not string.find(latin.Text, "Idle Adventures", 1, true)
+		not METHODS.FindFirstChild(hanzi, "DarkStroke") or not METHODS.FindFirstChildOfClass(hanzi, "UIGradient")
 	then
-		fail(where, `title subtitle wrong: {latin and latin.Text}`)
+		fail(where, "title hanzi needs its dark stroke and gold gradient")
+	elseif not latin or latin.Text ~= "JIANGHU LEGENDS" or not tagline or tagline.Text ~= "Idle Adventures" then
+		fail(where, `title rows wrong: {latin and latin.Text} / {tagline and tagline.Text}`)
+	elseif not (line and speaker and textGone(line) and textGone(speaker)) then
+		fail(where, "a subtitle (or its outline) is still on screen under the title slam")
+	end
+	if not (latin and tagline and line) then
+		return
+	end
+	-- Each row arrives on its own cue.
+	local full = waitUntil(3, function()
+		return textShown(latin) and textShown(tagline) and textShown(hanzi)
+	end)
+	if not full then
+		fail(where, "the Latin title and tagline never joined the hanzi")
+	elseif LAYOUT then
+		local rows = {
+			{ name = "hanzi", box = layoutOf(S[hanzi].parent), text = hanzi, minimum = 26 },
+			{ name = "Latin title", box = layoutOf(latin), text = latin, minimum = 26 },
+			{ name = "tagline", box = layoutOf(tagline), text = tagline, minimum = 15 },
+		}
+		local subtitleBox = layoutOf(S[line].parent)
+		for index, row in rows do
+			measureText(where, "title " .. row.name, row.text, row.minimum)
+			table.insert(measurements, string.format("%-34s %s", `{where}: {row.name} box`, describeBox(row.box)))
+			local box = row.box
+			if
+				box.x < SAFE_SIDE - 0.5
+				or box.y < -0.5
+				or box.x + box.w > VIEW_W - SAFE_SIDE + 0.5
+				or box.y + box.h > VIEW_H - SAFE_BOTTOM + 0.5
+			then
+				fail(where, `title {row.name} is {describeBox(box)}, outside the safe area of {VIEW_W}x{VIEW_H}`)
+			end
+			if overlaps(box, subtitleBox) then
+				fail(
+					where,
+					`title {row.name} ({describeBox(box)}) overlaps the subtitle box ({describeBox(subtitleBox)})`
+				)
+			end
+			local nextRow = rows[index + 1]
+			if nextRow and box.y + box.h > nextRow.box.y + 0.5 then
+				fail(where, `title {row.name} ({describeBox(box)}) runs into the {nextRow.name} below it`)
+			end
+		end
+	end
+	-- The card leaves on its own cue, before the film ends: nothing may sit frozen under the handoff.
+	local left = waitUntil(3, function()
+		return METHODS.FindFirstChild(playerGui, "PrologueCinematic") == nil
+			or (textGone(hanzi) and textGone(latin) and textGone(tagline))
+	end)
+	if not left or S[hanzi].destroyed or not textGone(hanzi) then
+		fail(where, "the title card was still on screen when the film ended; it must fade out on its own cue")
 	end
 end
 
@@ -1634,7 +1723,7 @@ do
 		end)
 		local dialogue = METHODS.FindFirstChild(playerGui, "DialogueUI")
 		if not gone then
-			fail(where, "the cinematic is still on screen long after its 28s runtime")
+			fail(where, "the cinematic is still on screen long after its runtime")
 		elseif METHODS.FindFirstChild(playerGui, "PrologueSkip") then
 			fail(where, "the cinematic left its Skip plaque behind")
 		elseif not dialogue or dialogue.Enabled ~= true then
@@ -2244,6 +2333,148 @@ else
 			if findPath(playerGui, "BreakthroughFX/Moment") then
 				fail("breakthrough fx", "cinematic still blocking input 3.4s after it began")
 			end
+		end
+	end
+end
+
+-- 5b. Elder Shen's onboarding scroll and its focus glow, at the first step ("I am ready").
+phase("onboarding")
+do
+	local where = "onboarding"
+	local sync = remoteNamed("StateSync")
+	local gui = METHODS.FindFirstChild(playerGui, "Onboarding")
+	local cached: any = nil
+	if sync then
+		asClient(function()
+			signalOf(sync, "OnClientEvent"):Connect(function(payload)
+				cached = cached or payload
+			end)
+		end)
+	end
+	local base = waitUntil(6, function()
+		return cached
+	end)
+	if not (sync and gui and base) then
+		fail(where, "no Onboarding ScreenGui or StateSync to drive it")
+	else
+		local ready = copyAcrossBoundary(base)
+		ready.prologueCompleted, ready.tutorialSummonClaimed = true, true
+		METHODS.SetAttribute(player, "OnboardingStep", 0)
+		toClient(sync, ready)
+		local primary = waitUntil(2, function()
+			local button = findPath(gui, "Scroll/Content/Primary")
+			return if gui.Enabled and button and button.Visible then button else nil
+		end)
+		local scroll = findPath(gui, "Scroll")
+		local content = findPath(gui, "Scroll/Content")
+		local ring = findPath(gui, "FocusHighlight/Ring")
+		local halo = findPath(gui, "FocusHighlight/Halo")
+		if not primary then
+			fail(where, "the scroll never showed its 'I am ready' button for a player at step 0")
+		elseif primary.Text ~= "I am ready" then
+			fail(where, `first step button reads "{primary.Text}"`)
+		elseif not METHODS.FindFirstChildOfClass(content, "UIPadding") then
+			fail(where, "the scroll content has no UIPadding")
+		elseif METHODS.FindFirstChild(gui, "Ring") or METHODS.FindFirstChild(gui, "BrushArrow") then
+			fail(where, "the old cinnabar ring / arrow highlight is still built")
+		elseif not (ring and halo and ring.Visible and halo.Visible) then
+			fail(where, "no focus glow is shown around the 'I am ready' button")
+		elseif LAYOUT then
+			local ROLLER = 16
+			local scrollBox = layoutOf(scroll)
+			table.insert(measurements, string.format("%-34s %s", `{where}: scroll`, describeBox(scrollBox)))
+			if
+				scrollBox.x < SAFE_SIDE - 0.5
+				or scrollBox.x + scrollBox.w > VIEW_W - SAFE_SIDE + 0.5
+				or scrollBox.y + scrollBox.h > VIEW_H - SAFE_BOTTOM + 0.5
+			then
+				fail(where, `the scroll is {describeBox(scrollBox)}, outside the safe area`)
+			end
+			-- Every row sits between the rollers and inside the side frame; no two rows share pixels.
+			local minimums = { Speaker = 15, Counter = 15, Title = 15, Body = 17, Primary = 15, SkipTutorial = 15 }
+			local rows: { { name: string, box: Box } } = {}
+			for _, name in { "Speaker", "Counter", "Title", "Body", "SkipTutorial", "Primary" } do
+				local row = METHODS.FindFirstChild(content, name)
+				if not row or row.Visible == false then
+					fail(where, `scroll row {name} is missing or hidden on the first step`)
+					continue
+				end
+				local box = layoutOf(row)
+				table.insert(rows, { name = name, box = box })
+				measureText(where, name, row, minimums[name])
+				table.insert(measurements, string.format("%-34s %s", `{where}: {name} box`, describeBox(box)))
+				if
+					box.y < scrollBox.y + ROLLER + 3.5
+					or box.y + box.h > scrollBox.y + scrollBox.h - ROLLER - 3.5
+					or box.x < scrollBox.x + 15.5
+					or box.x + box.w > scrollBox.x + scrollBox.w - 15.5
+				then
+					fail(
+						where,
+						`{name} ({describeBox(box)}) touches a roller or the edge of the scroll ({describeBox(scrollBox)})`
+					)
+				end
+			end
+			for i = 1, #rows do
+				for j = i + 1, #rows do
+					if overlaps(rows[i].box, rows[j].box) then
+						fail(
+							where,
+							`{rows[i].name} ({describeBox(rows[i].box)}) overlaps {rows[j].name} ({describeBox(
+								rows[j].box
+							)})`
+						)
+					end
+				end
+			end
+			-- The step counter keeps out of the brass cloud curl in the top-right corner (44x30, set in 12px).
+			local corner: Box =
+				{ x = scrollBox.x + scrollBox.w - 60, y = scrollBox.y, w = 60, h = ROLLER + 36, scale = 1 }
+			for _, row in rows do
+				if row.name == "Counter" and overlaps(row.box, corner) then
+					fail(where, `the step counter ({describeBox(row.box)}) sits on the brass corner ornament`)
+				end
+			end
+			-- The glow is anchored to the button itself: same box, grown by a few pixels on every side, and
+			-- even at the top of its pulse it stays off the text rows.
+			local target, glow, outer = layoutOf(primary), layoutOf(ring), layoutOf(halo)
+			local grow = glow.x and (target.x - glow.x) or 0
+			table.insert(
+				measurements,
+				string.format("%-34s %s around %s", `{where}: focus ring`, describeBox(glow), describeBox(target))
+			)
+			if
+				grow < 1
+				or grow > 8
+				or math.abs((glow.y - target.y) + grow) > 0.5
+				or math.abs(glow.w - target.w - grow * 2) > 0.5
+				or math.abs(glow.h - target.h - grow * 2) > 0.5
+			then
+				fail(where, `the focus ring ({describeBox(glow)}) does not hug its target ({describeBox(target)})`)
+			end
+			local reach = 9
+			local spread: Box = {
+				x = outer.x - reach,
+				y = outer.y - reach,
+				w = outer.w + reach * 2,
+				h = outer.h + reach * 2,
+				scale = 1,
+			}
+			for _, row in rows do
+				if row.name ~= "Primary" and overlaps(spread, row.box) then
+					fail(where, `the focus glow ({describeBox(spread)}) covers {row.name} ({describeBox(row.box)})`)
+				end
+			end
+			local pointer = findPath(gui, "FocusHighlight/Pointer")
+			if pointer and pointer.Visible then
+				fail(where, "the brush pointer is shown for a button inside the scroll, where it would cover text")
+			end
+		end
+		-- Skipping the tutorial takes the glow away with the scroll.
+		METHODS.SetAttribute(player, "OnboardingStep", 999)
+		ltask.wait(0.05)
+		if gui.Enabled or (ring and ring.Visible) then
+			fail(where, "the scroll or its focus glow stayed on screen after onboarding finished")
 		end
 	end
 end
