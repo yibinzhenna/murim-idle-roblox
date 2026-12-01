@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
@@ -361,6 +362,7 @@ label(scroll, "SUMMON RATES", {
 	TextSize = 15,
 	TextColor3 = C.InkSoft,
 })
+InfoTip.attach(scroll, "SummonRates", UDim2.new(1, -40, 0, 273))
 for index = #HeroRoster.RarityOrder, 1, -1 do
 	local rarityId = HeroRoster.RarityOrder[index]
 	local rarity = HeroRoster.Rarities[rarityId]

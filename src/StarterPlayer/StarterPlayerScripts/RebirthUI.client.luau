@@ -14,6 +14,7 @@ local Economy = require(ReplicatedStorage.Shared.Economy)
 local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 local RebirthRemotes = require(ReplicatedStorage.RebirthRemotes)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
@@ -115,6 +116,7 @@ screenGui.DisplayOrder = 6
 -- Button ----------------------------------------------------------------------------------------------
 
 local toggle = MurimFrame.dockButton(screenGui, playerGui, "Rebirth", "道", "Rebirth")
+InfoTip.attachDock(toggle, "Rebirth")
 
 local readyDot = frame(toggle, UDim2.fromOffset(12, 12), UDim2.new(1, -2, 0, 2), GOLD)
 readyDot.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -224,6 +226,7 @@ local stampGlyph = label(stamp, "道印", {
 })
 UITheme.applyHanzi(stampGlyph, 26)
 
+InfoTip.attach(ledger, "DaoSeals", UDim2.new(1, -26, 0, 26))
 local sealsLabel = label(ledger, "", {
 	Position = UDim2.fromOffset(94, 10),
 	Size = UDim2.new(1, -106, 0, 24),

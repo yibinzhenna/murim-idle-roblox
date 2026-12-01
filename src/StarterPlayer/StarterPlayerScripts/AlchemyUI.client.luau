@@ -14,6 +14,7 @@ local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
 local PillConfig = require(ReplicatedStorage.Shared.PillConfig)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
@@ -110,6 +111,7 @@ screenGui.DisplayOrder = 4
 screenGui.Parent = playerGui
 
 local toggle = MurimFrame.dockButton(screenGui, playerGui, "Alchemy", "丹", "Alchemy")
+InfoTip.attachDock(toggle, "Alchemy")
 
 local panel = Instance.new("CanvasGroup")
 panel.Name = "AlchemyPavilion"
@@ -197,9 +199,14 @@ local noticeLabel = label(panel, "", {
 
 -- Rendering -------------------------------------------------------------------------
 
-local function sectionHeader(text: string, order: number)
-	label(list, text, {
-		Size = UDim2.new(1, 0, 0, 20),
+-- A section title, tall enough to hold an info seal's tap target at its right end (`infoSpot`).
+local function infoSpot(): UDim2
+	return UDim2.new(1, -InfoTip.rowHeight() / 2, 0.5, 0)
+end
+
+local function sectionHeader(text: string, order: number): TextLabel
+	return label(list, text, {
+		Size = UDim2.new(1, -6, 0, InfoTip.rowHeight()),
 		TextColor3 = Colors.GoldMuted:Lerp(INK, 0.35),
 		TextSize = UITheme.Sizes.SmallText,
 		LayoutOrder = order,
@@ -308,7 +315,8 @@ local function render()
 	end
 
 	local order = 0
-	sectionHeader("Spirit Garden", order)
+	local garden = sectionHeader("Spirit Garden", order)
+	InfoTip.attach(garden, "SpiritGarden", infoSpot())
 	for _, herb in HerbConfig.List do
 		order += 1
 		local rate = data.herbRates[herb.id] or 0
@@ -319,7 +327,8 @@ local function render()
 	end
 
 	order += 1
-	sectionHeader("Pill Furnace", order)
+	local furnace = sectionHeader("Pill Furnace", order)
+	InfoTip.attach(furnace, "PillFurnace", infoSpot())
 	for _, pill in PillConfig.List do
 		order += 1
 		local held = data.pills[pill.id] or 0

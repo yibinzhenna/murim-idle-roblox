@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
@@ -1028,6 +1029,7 @@ label(bondsBox, "Active Bonds", {
 	FontFace = SERIF_BOLD,
 	TextSize = TS.Body,
 }, "parchment")
+InfoTip.attach(bondsBox, "Bonds", UDim2.fromOffset(160, 20))
 local bondsButtonHolder = frame(bondsBox, {
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -10, 0, 2),

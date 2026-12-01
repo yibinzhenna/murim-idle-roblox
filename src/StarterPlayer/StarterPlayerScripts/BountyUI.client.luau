@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 local BountyConfig = require(ReplicatedStorage.BountyConfig)
 local BountyRemotes = require(ReplicatedStorage.BountyRemotes)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
@@ -150,6 +151,7 @@ screenGui.DisplayOrder = 6
 -- Button ----------------------------------------------------------------------------------------------
 
 local toggle = MurimFrame.dockButton(screenGui, playerGui, "Bounty", "賞", "Bounty")
+InfoTip.attachDock(toggle, "Bounty")
 
 local unreadDot = frame(toggle, UDim2.fromOffset(12, 12), UDim2.new(1, -2, 0, 2), Colors.Gold)
 unreadDot.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -334,6 +336,7 @@ label(body, "Daily Completion", {
 	TextColor3 = CRIMSON_DEEP,
 	TextSize = 18,
 })
+InfoTip.attach(body, "BountyChests", UDim2.fromOffset(186, CHEST_TOP + 10))
 local completionCount = label(body, "", {
 	Position = UDim2.new(0.5, 0, 0, CHEST_TOP),
 	Size = UDim2.new(0.5, -16, 0, 20),
