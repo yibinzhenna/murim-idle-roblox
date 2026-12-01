@@ -889,6 +889,9 @@ function METHODS.FireServer(inst, ...)
 	signalOf(inst, "OnServerEvent"):fire(localPlayer, copyArgs(...))
 end
 
+-- Remotes whose server -> client traffic is dropped while a synthetic scenario owns them (see "combat fx").
+local mutedRemotes: { [any]: boolean } = {}
+
 function METHODS.FireClient(inst, player, ...)
 	if cur().side ~= "server" then
 		error("FireClient can only be called from the server", 2)
@@ -896,10 +899,16 @@ function METHODS.FireClient(inst, player, ...)
 	if not isMock(player) or S[player].class ~= "Player" then
 		error("FireClient: player argument must be a Player object", 2)
 	end
+	if mutedRemotes[inst] then
+		return
+	end
 	signalOf(inst, "OnClientEvent"):fire(copyArgs(...))
 end
 
 function METHODS.FireAllClients(inst, ...)
+	if mutedRemotes[inst] then
+		return
+	end
 	signalOf(inst, "OnClientEvent"):fire(copyArgs(...))
 end
 
@@ -1770,9 +1779,21 @@ else
 		}
 	end
 	local heroFx = { faction = "MountHua", heroId = "lin_mei", weapon = "sword", crit = true, ultimate = false }
-	-- The live battle loop can start its own battle mid-scenario and clear the field; retry then.
+	-- The live auto-battle uses the same unit ids (a1, e1, e2). A live BattleStart landing mid-scenario
+	-- swaps the field for its own units, which made "e1 is still on the field" fail at random. So the
+	-- battle remotes are muted server -> client for the scenario: only the synthetic events below reach
+	-- the client, and every step polls for its outcome instead of sleeping a fixed slice of wall time.
+	for _, remote in S[S[battleStart].parent].children do
+		mutedRemotes[remote] = true
+	end
+	local function settled(condition: () -> any): boolean
+		return waitUntil(2, condition) and true or false
+	end
+	-- Hero crit callouts are throttled by CALLOUT_COOLDOWN (2.5s of game time). Let any callout the live
+	-- battle raised just before the mute age out, or it would swallow the synthetic crit's callout.
+	ltask.wait(3 / TIME_SCALE)
 	local problem: string? = nil
-	for attempt = 1, 5 do
+	for attempt = 1, 2 do
 		local id = 900000 + attempt
 		problem = nil
 		toClient(battleStart, {
@@ -1787,10 +1808,14 @@ else
 			enemies = { unit("e1", "enemy", 1, 40, false), unit("e2", "enemy", 2, 900, true) },
 			reward = { gold = 1, xp = 1 },
 		})
-		ltask.wait(0.02)
 		local field = findPath(playerGui, "MurimArena/Root/Field")
 			or METHODS.FindFirstChild(METHODS.FindFirstChild(playerGui, "MurimArena"), "Field", true)
-		if not field or not METHODS.FindFirstChild(field, "e1") then
+		if
+			not field
+			or not settled(function()
+				return METHODS.FindFirstChild(field, "e1") and METHODS.FindFirstChild(field, "e2")
+			end)
+		then
 			problem = "synthetic battle did not spawn enemy e1"
 			continue
 		end
@@ -1801,12 +1826,14 @@ else
 			action = { actor = "a1", kind = "hit", hits = { { target = "e1", amount = 40, crit = true, hp = 0 } } },
 			fx = heroFx,
 		})
-		ltask.wait(0.06)
+		local e1Gone = settled(function()
+			return METHODS.FindFirstChild(field, "e1") == nil
+		end)
 		if not METHODS.FindFirstChild(field, "e2") then
 			problem = "field was cleared mid-scenario"
 			continue
 		end
-		if METHODS.FindFirstChild(field, "e1") then
+		if not e1Gone then
 			problem = "dead enemy e1 is still on the field after its dissolve"
 			continue
 		end
@@ -1835,22 +1862,31 @@ else
 			},
 			fx = { faction = "MountHua", heroId = "lin_mei", weapon = "sword", crit = true, ultimate = true },
 		})
-		ltask.wait(0.08)
+		local e2Gone = settled(function()
+			return METHODS.FindFirstChild(field, "e2") == nil
+		end)
 		if not METHODS.FindFirstChild(field, "a1") then
 			problem = "field was cleared mid-scenario"
 			continue
 		end
-		if METHODS.FindFirstChild(field, "e2") then
+		if not e2Gone then
 			problem = "dead boss e2 is still on the field after its dissolve"
 			continue
 		end
 		local arenaRoot = METHODS.FindFirstAncestor(field, "Root")
+		local function atRest(): boolean
+			local rest = arenaRoot and arenaRoot.Position
+			return not rest or (rest.X.Offset == 0 and rest.Y.Offset == 0)
+		end
 		local rest = arenaRoot and arenaRoot.Position
-		if rest and (rest.X.Offset ~= 0 or rest.Y.Offset ~= 0) then
+		if not settled(atRest) then
 			problem = `arena root did not return to rest after the shake ({rest})`
 			continue
 		end
 		break
+	end
+	for remote in mutedRemotes do
+		mutedRemotes[remote] = nil
 	end
 	if problem then
 		fail("combat fx", problem)
