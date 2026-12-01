@@ -826,6 +826,7 @@ MurimFrame.closeSeal(closeButton)
 MurimFrame.plaque(header)
 closeButton.ZIndex = 7
 closeButton.TextSize = TS.Button
+InfoTip.attachBeside(closeButton, "Heroes")
 
 local function openDetail(heroId: string)
 	selectedHeroId = heroId
@@ -1029,7 +1030,6 @@ label(bondsBox, "Active Bonds", {
 	FontFace = SERIF_BOLD,
 	TextSize = TS.Body,
 }, "parchment")
-InfoTip.attach(bondsBox, "Bonds", UDim2.fromOffset(160, 20))
 local bondsButtonHolder = frame(bondsBox, {
 	AnchorPoint = Vector2.new(1, 0),
 	Position = UDim2.new(1, -10, 0, 2),

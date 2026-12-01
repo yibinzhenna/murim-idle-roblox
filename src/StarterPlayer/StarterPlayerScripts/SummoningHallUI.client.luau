@@ -258,6 +258,7 @@ local closeButton = new("TextButton", {
 	ZIndex = 7,
 }, header)
 MurimFrame.closeSeal(closeButton)
+InfoTip.attachBeside(closeButton, "SummoningHall")
 
 local body = frame(panel, {
 	Name = "Body",
@@ -362,7 +363,6 @@ label(scroll, "SUMMON RATES", {
 	TextSize = 15,
 	TextColor3 = C.InkSoft,
 })
-InfoTip.attach(scroll, "SummonRates", UDim2.new(1, -40, 0, 273))
 for index = #HeroRoster.RarityOrder, 1, -1 do
 	local rarityId = HeroRoster.RarityOrder[index]
 	local rarity = HeroRoster.Rarities[rarityId]

@@ -1,6 +1,7 @@
 --!strict
 --[[
-	InfoContent: the words behind every info seal (see Shared/InfoTip), keyed by section id.
+	InfoContent: the words behind every info seal (see Shared/InfoTip). There is one entry per panel, keyed by
+	the panel's PanelRouter name, and one seal in that panel's header.
 
 	Each entry is one line of "what it is", two to four short "how it works" bullets and one tip, written for
 	a twelve-year-old. Every number is read from the system's own config module when this module loads, so the
@@ -18,12 +19,14 @@ local Economy = require(script.Parent.Economy)
 local Gear = require(script.Parent.Gear)
 local HerbConfig = require(script.Parent.HerbConfig)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
+local HeroUpgradeConfig = require(ReplicatedStorage.HeroUpgradeConfig)
 local OfflineGainsConfig = require(script.Parent.OfflineGainsConfig)
 local PillConfig = require(script.Parent.PillConfig)
 local Realms = require(script.Parent.Realms)
 local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 local SectConfig = require(script.Parent.SectConfig)
 local StorylineConfig = require(script.Parent.StorylineConfig)
+local StageConfig = require(ReplicatedStorage.StageConfig)
 local SummoningConfig = require(script.Parent.SummoningConfig)
 local Summons = require(script.Parent.Summons)
 
@@ -38,8 +41,6 @@ local InfoContent = {}
 
 InfoContent.MIN_BULLETS = 2
 InfoContent.MAX_BULLETS = 4
--- The HUD dock plaques (MurimFrame.DOCK_SLOTS); each carries the seal of the same id.
-InfoContent.DOCK_IDS = { "Bounty", "Rebirth", "Deeds", "Codex", "Ladder", "Gear", "Shop", "Alchemy", "Sect" }
 
 InfoContent.Entries = {} :: { [string]: Entry }
 
@@ -121,80 +122,7 @@ local function define(id: string, build: () -> Entry)
 	end
 end
 
--- HUD dock ----------------------------------------------------------------------------------------------
-
-define("Sect", function(): Entry
-	local slots = SectConfig.SLOTS_BY_REALM
-	return {
-		title = "Sect",
-		what = "Your own sect hall. Companions you own sit here as disciples and gather Qi for you.",
-		how = {
-			`Each disciple adds Qi every second: {byRarity(SectConfig.QI_PER_SECOND_BY_RARITY)}.`,
-			`You begin with {num(slots[1])} seat and earn up to {num(slots[#slots])} as your realm rises.`,
-			`Disciples keep gathering while you are away, at {OFFLINE_SPEED} speed for up to {OFFLINE_CAP}.`,
-		},
-		tip = "Give your seats to your rarest companions first.",
-	}
-end)
-
-define("Alchemy", function(): Entry
-	local weakest, strongest = math.huge, 0
-	for _, pill in PillConfig.List do
-		if pill.multiplier then
-			weakest = math.min(weakest, pill.multiplier)
-			strongest = math.max(strongest, pill.multiplier)
-		end
-	end
-	return {
-		title = "Alchemy",
-		what = "A quiet pavilion where spirit herbs grow by themselves and a furnace turns them into pills.",
-		how = {
-			`The garden grows {num(#HerbConfig.List)} kinds of herb with no work from you.`,
-			`The furnace knows {num(#PillConfig.List)} recipes. Each one costs herbs and Coins.`,
-			`Most pills make your Qi flow faster for a while, from x{num(weakest)} up to x{num(strongest)}.`,
-		},
-		tip = "Only your strongest active pill counts, so take one kind at a time.",
-	}
-end)
-
-define("Bounty", function(): Entry
-	local first = BountyConfig.Bounties[1]
-	local chests = {}
-	for _, chest in BountyConfig.Chests do
-		table.insert(chests, num(chest.required))
-	end
-	return {
-		title = "Daily Bounties",
-		what = "A notice board of small daily jobs that pay Coins, Gems and Spirit Iron.",
-		how = {
-			`{num(#BountyConfig.Bounties)} bounties are posted each day, such as "{first.title}" for {BountyConfig.formatReward(
-				first.reward
-			)}.`,
-			"Finish a bounty, then press Claim to take its reward.",
-			`Claiming {listing(chests)} bounties opens the bonus chests.`,
-			"The board is wiped clean at midnight UTC.",
-		},
-		tip = "Claim before the reset. Unclaimed rewards do not carry over.",
-	}
-end)
-
-define("Rebirth", function(): Entry
-	return {
-		title = "Sect Rebirth",
-		what = "Walk the road again, wiser. You give up this run's progress for Dao Seals that last forever.",
-		how = {
-			`It opens once you clear Stage {num(RebirthConfig.REQUIRED_STAGE)}.`,
-			`You lose: stage progress, squad level and XP, uncollected idle spoils, and any Coins above {num(
-				Economy.STARTING_COINS
-			)}.`,
-			"You keep: your heroes, your gear and your Gems.",
-			`Every Dao Seal you gain is a {RebirthConfig.formatBonus(1)} boost that never fades.`,
-		},
-		tip = "Collect your idle spoils before you rebirth, or they are lost.",
-	}
-end)
-
-define("Deeds", function(): Entry
+define("ArchiveDeeds", function(): Entry
 	local first: { [string]: ArchiveConfig.Milestone } = {}
 	local last: { [string]: ArchiveConfig.Milestone } = {}
 	local counts: { [string]: number } = {}
@@ -286,158 +214,7 @@ define("Ladder", function(): Entry
 	}
 end)
 
--- Inside panels -----------------------------------------------------------------------------------------
-
-define("SectHall", function(): Entry
-	local slots = SectConfig.SLOTS_BY_REALM
-	local seats = {}
-	for index = 2, #slots do
-		if slots[index] > slots[index - 1] then
-			table.insert(seats, `{num(slots[index])} at {Realms[index].name}`)
-		end
-	end
-	local topLevel = 1 + (SectConfig.MAX_LEVEL - 1) * SectConfig.LEVEL_QI_GROWTH
-	return {
-		title = "Sect Hall",
-		what = "Where you seat, train and dismiss your disciples.",
-		how = {
-			`More seats open as your realm rises: {listing(seats)}.`,
-			`Training costs Coins and stops at level {num(SectConfig.MAX_LEVEL)}, where a disciple gathers {num(
-				topLevel
-			)} times their starting Qi.`,
-			`A level costs the disciple's current level times a price by rarity: {byRarity(
-				SectConfig.LEVEL_COST_BY_RARITY
-			)} Coins.`,
-			"A dismissed disciple starts again from level 1.",
-		},
-		tip = "Choose well before you train. Dismissing a disciple throws the training away.",
-	}
-end)
-
-define("SpiritGarden", function(): Entry
-	local rates = {}
-	for _, herb in HerbConfig.List do
-		table.insert(rates, `{herb.name} {num(herb.perHour)}`)
-	end
-	local growth = HerbConfig.GATHER_MULTIPLIER_BY_REALM
-	return {
-		title = "Spirit Garden",
-		what = "Herb beds that fill up by themselves as time passes.",
-		how = {
-			`Herbs grown each hour: {table.concat(rates, ", ")}.`,
-			`Rarer herbs wake at higher realms, and a higher realm grows everything faster, up to x{num(
-				growth[#growth]
-			)}.`,
-			`A bed holds {num(HerbConfig.MAX_STORED)} herbs, then stops growing.`,
-			`While you are away herbs grow at {percent(HerbConfig.OFFLINE_EFFICIENCY)} speed, for up to {hours(
-				HerbConfig.OFFLINE_MAX_SECONDS
-			)}.`,
-		},
-		tip = "Use your herbs before a bed fills. A full bed grows nothing.",
-	}
-end)
-
-define("PillFurnace", function(): Entry
-	local function recipe(pill: PillConfig.Pill): string
-		local parts = {}
-		for _, herb in HerbConfig.List do
-			local amount = pill.herbs[herb.id]
-			if amount then
-				table.insert(parts, `{num(amount)} {herb.name}`)
-			end
-		end
-		table.insert(parts, `{num(pill.coins)} Coins`)
-		return listing(parts)
-	end
-	local cheapest: PillConfig.Pill? = nil
-	local strongest: PillConfig.Pill? = nil
-	local instant: PillConfig.Pill? = nil
-	for _, pill in PillConfig.List do
-		if pill.multiplier and pill.durationSeconds then
-			cheapest = cheapest or pill
-			if not strongest or pill.multiplier > (strongest.multiplier or 0) then
-				strongest = pill
-			end
-		elseif pill.qiGrantSeconds then
-			instant = instant or pill
-		end
-	end
-	assert(cheapest and strongest and instant, "PillConfig has no buff pill or no Qi pill")
-	return {
-		title = "Pill Furnace",
-		what = "The furnace cooks herbs and Coins into pills you can swallow whenever you like.",
-		how = {
-			`{cheapest.name} ({recipe(cheapest)}) gives x{num(cheapest.multiplier or 1)} Qi for {minutes(
-				cheapest.durationSeconds or 0
-			)}.`,
-			`The strongest, {strongest.name}, gives x{num(strongest.multiplier or 1)} Qi for {minutes(
-				strongest.durationSeconds or 0
-			)}.`,
-			`{instant.name} is different: it gives Qi at once, as much as your realm makes in {minutes(
-				instant.qiGrantSeconds or 0
-			)}.`,
-			`Another dose of the same pill adds time, up to {minutes(PillConfig.MAX_BUFF_SECONDS)}. You can carry {num(
-				PillConfig.MAX_HELD
-			)} of each pill.`,
-		},
-		tip = "Different pills do not add together. Only the strongest one counts.",
-	}
-end)
-
-define("Bonds", function(): Entry
-	local steps: { [string]: { string } } = { Faction = {}, Trait = {} }
-	for _, bond in BondConfig.Bonds do
-		for _, tier in bond.tiers do
-			local count = num(tier.count)
-			if not table.find(steps[bond.kind], count) then
-				table.insert(steps[bond.kind], count)
-			end
-		end
-	end
-	local example = BondConfig.Bonds[1]
-	local low, high = example.tiers[1], example.tiers[#example.tiers]
-	return {
-		title = "Bonds",
-		what = "Heroes who share a sect or a fighting style grow stronger side by side.",
-		how = {
-			`Your team holds {num(HeroRoster.TEAM_SIZE)} heroes.`,
-			`Sect bonds wake with {listing(steps.Faction)} heroes of one sect, style bonds with {listing(steps.Trait)} of one style.`,
-			`{example.name}: {bonusText(low.bonus)} with {num(low.count)} heroes, or {bonusText(high.bonus)} with {num(
-				high.count
-			)}.`,
-			"Only the highest step of a bond counts, but different bonds add together.",
-		},
-		tip = "Press Bonds to see how close each bond is to waking.",
-	}
-end)
-
-define("SummonRates", function(): Entry
-	local rates = {}
-	for index = #HeroRoster.RarityOrder, 1, -1 do
-		local rarityId = HeroRoster.RarityOrder[index]
-		table.insert(rates, `{HeroRoster.Rarities[rarityId].label} {num(SummoningConfig.Rates[rarityId] or 0)}%`)
-	end
-	local lowest = HeroRoster.RarityOrder[1]
-	local highest = HeroRoster.RarityOrder[#HeroRoster.RarityOrder]
-	local pity = SummoningConfig.PITY_THRESHOLD
-	return {
-		title = "Summon Rates",
-		what = "Your chances each time you spend an Edict to call a hero.",
-		how = {
-			`Each summon: {table.concat(rates, ", ")}.`,
-			`A {num(SummoningConfig.MULTI_COUNT)}x summon always brings at least one {SummoningConfig.MULTI_FLOOR_RARITY} or better.`,
-			`After {num(pity - 1)} summons with no {SummoningConfig.PITY_MIN_RARITY}, summon {num(pity)} is sure to be {SummoningConfig.PITY_MIN_RARITY} or better.`,
-			`A hero you already own becomes shards for Star Up: {num(SummoningConfig.getDuplicateShards(lowest))} to {num(
-				SummoningConfig.getDuplicateShards(highest)
-			)}, more for rarer heroes.`,
-		},
-		tip = `Edicts come back by themselves: 1 every {minutes(SummoningConfig.EDICT_INTERVAL)}, until you hold {num(
-			SummoningConfig.ACCRUAL_CAP
-		)}.`,
-	}
-end)
-
-define("Story", function(): Entry
+define("Storyline", function(): Entry
 	local acts = {}
 	for _, act in StorylineConfig.Acts do
 		table.insert(acts, act.title)
@@ -477,42 +254,197 @@ define("Story", function(): Entry
 	}
 end)
 
-define("DaoSeals", function(): Entry
+define("Sect", function(): Entry
+	local slots = SectConfig.SLOTS_BY_REALM
+	local seats = {}
+	for index = 2, #slots do
+		if slots[index] > slots[index - 1] then
+			table.insert(seats, `{num(slots[index])} at {Realms[index].name}`)
+		end
+	end
+	local topLevel = 1 + (SectConfig.MAX_LEVEL - 1) * SectConfig.LEVEL_QI_GROWTH
 	return {
-		title = "Dao Seals",
-		what = "Marks of insight earned by Rebirth. They never fade.",
+		title = "Sect Hall",
+		what = "Your own sect hall. Companions you own sit here as disciples and gather Qi for you.",
 		how = {
-			`Each seal adds +{percent(RebirthConfig.BONUS_PER_SEAL)} to your heroes' {listing(
+			`Each disciple adds Qi every second: {byRarity(SectConfig.QI_PER_SECOND_BY_RARITY)}.`,
+			`You begin with {num(slots[1])} seat. More open as your realm rises: {listing(seats)}.`,
+			`Training costs Coins and stops at level {num(SectConfig.MAX_LEVEL)}, where a disciple gathers {num(
+				topLevel
+			)} times their starting Qi.`,
+			`Disciples keep gathering while you are away, at {OFFLINE_SPEED} speed for up to {OFFLINE_CAP}.`,
+		},
+		tip = "Seat your rarest companions first, and choose well: a dismissed disciple starts again from level 1.",
+	}
+end)
+
+define("Alchemy", function(): Entry
+	local rates = {}
+	for _, herb in HerbConfig.List do
+		table.insert(rates, `{herb.name} {num(herb.perHour)}`)
+	end
+	local function recipe(pill: PillConfig.Pill): string
+		local parts = {}
+		for _, herb in HerbConfig.List do
+			local amount = pill.herbs[herb.id]
+			if amount then
+				table.insert(parts, `{num(amount)} {herb.name}`)
+			end
+		end
+		table.insert(parts, `{num(pill.coins)} Coins`)
+		return listing(parts)
+	end
+	local cheapest: PillConfig.Pill? = nil
+	local strongest: PillConfig.Pill? = nil
+	local instant: PillConfig.Pill? = nil
+	for _, pill in PillConfig.List do
+		if pill.multiplier and pill.durationSeconds then
+			cheapest = cheapest or pill
+			if not strongest or pill.multiplier > (strongest.multiplier or 0) then
+				strongest = pill
+			end
+		elseif pill.qiGrantSeconds then
+			instant = instant or pill
+		end
+	end
+	assert(cheapest and strongest and instant, "PillConfig has no buff pill or no Qi pill")
+	return {
+		title = "Alchemy Pavilion",
+		what = "A quiet pavilion where spirit herbs grow by themselves and a furnace turns them into pills.",
+		how = {
+			`Herbs grown each hour: {table.concat(rates, ", ")}. Rarer herbs wake at higher realms.`,
+			`A bed holds {num(HerbConfig.MAX_STORED)} herbs, then stops. While you are away herbs grow at {percent(
+				HerbConfig.OFFLINE_EFFICIENCY
+			)} speed, for up to {hours(HerbConfig.OFFLINE_MAX_SECONDS)}.`,
+			`Pills cost herbs and Coins. {cheapest.name} ({recipe(cheapest)}) gives x{num(cheapest.multiplier or 1)} Qi for {minutes(
+				cheapest.durationSeconds or 0
+			)}; the strongest, {strongest.name}, gives x{num(strongest.multiplier or 1)}.`,
+			`{instant.name} is different: it gives Qi at once, as much as your realm makes in {minutes(
+				instant.qiGrantSeconds or 0
+			)}.`,
+		},
+		tip = `Only your strongest pill counts. Taking the same pill again adds time, up to {minutes(
+			PillConfig.MAX_BUFF_SECONDS
+		)}.`,
+	}
+end)
+
+define("Bounties", function(): Entry
+	local first = BountyConfig.Bounties[1]
+	local chests = {}
+	for _, chest in BountyConfig.Chests do
+		table.insert(
+			chests,
+			`{chest.title} ({BountyConfig.formatReward(chest.reward)}) after {num(chest.required)} claims`
+		)
+	end
+	return {
+		title = "Daily Bounties",
+		what = "A notice board of small daily jobs that pay Coins, Gems and Spirit Iron.",
+		how = {
+			`{num(#BountyConfig.Bounties)} bounties are posted each day, such as "{first.title}" for {BountyConfig.formatReward(
+				first.reward
+			)}.`,
+			"Finish a bounty, then press Claim to take its reward.",
+			`Claiming bounties opens bonus chests: {listing(chests)}.`,
+			"The board and the chests are wiped clean at midnight UTC.",
+		},
+		tip = "Claim before the reset. Unclaimed rewards do not carry over.",
+	}
+end)
+
+define("Rebirth", function(): Entry
+	return {
+		title = "Sect Rebirth",
+		what = "Walk the road again, wiser. You give up this run's progress for Dao Seals that last forever.",
+		how = {
+			`It opens once you clear Stage {num(RebirthConfig.REQUIRED_STAGE)}.`,
+			`You lose stage progress, squad level and XP, uncollected idle spoils, and any Coins above {num(
+				Economy.STARTING_COINS
+			)}. You keep your heroes, gear and Gems.`,
+			`Each Dao Seal adds +{percent(RebirthConfig.BONUS_PER_SEAL)} to your heroes' {listing(
 				RebirthConfig.SCALED_STATS
-			)}, and to idle spoils.`,
+			)}, and to idle spoils, for good.`,
 			`A rebirth gives {num(RebirthConfig.BASE_SEALS)} seal, plus 1 more for every {num(
 				RebirthConfig.STAGES_PER_BONUS_SEAL
 			)} stages cleared past Stage {num(RebirthConfig.REQUIRED_STAGE)} (at most {num(
 				RebirthConfig.MAX_SEALS_PER_REBIRTH
-			)} at a time).`,
-			`You can hold {num(RebirthConfig.MAX_DAO_SEALS)} seals in all, a {RebirthConfig.formatBonus(
-				RebirthConfig.MAX_DAO_SEALS
-			)} bonus.`,
+			)} at a time, {num(RebirthConfig.MAX_DAO_SEALS)} in all).`,
 		},
-		tip = `Close to the next {num(RebirthConfig.STAGES_PER_BONUS_SEAL)}-stage mark? Push on first for an extra seal.`,
+		tip = "Collect your idle spoils before you rebirth, or they are lost.",
 	}
 end)
 
-define("BountyChests", function(): Entry
-	local how = {}
-	for _, chest in BountyConfig.Chests do
-		table.insert(
-			how,
-			`{chest.title}: claim {num(chest.required)} bounties to earn {BountyConfig.formatReward(chest.reward)}.`
-		)
+define("Heroes", function(): Entry
+	local steps: { [string]: { string } } = { Faction = {}, Trait = {} }
+	for _, bond in BondConfig.Bonds do
+		for _, tier in bond.tiers do
+			local count = num(tier.count)
+			if not table.find(steps[bond.kind], count) then
+				table.insert(steps[bond.kind], count)
+			end
+		end
 	end
-	table.insert(how, "Only claimed bounties count, so press Claim on each finished one first.")
-	table.insert(how, "Chests reset with the board at midnight UTC.")
+	local example = BondConfig.Bonds[1]
+	local low, high = example.tiers[1], example.tiers[#example.tiers]
 	return {
-		title = "Daily Completion",
-		what = "Bonus chests for clearing most of the day's board.",
-		how = how,
-		tip = `Clear all {num(#BountyConfig.Bounties)} bounties to open every chest in one day.`,
+		title = "Heroes",
+		what = "Your roster. Choose who fights for you in the arena and the story.",
+		how = {
+			`Your team holds {num(HeroRoster.TEAM_SIZE)} heroes.`,
+			`Heroes of one sect or one fighting style wake a bond: sect bonds at {listing(steps.Faction)} heroes, style bonds at {listing(
+				steps.Trait
+			)}.`,
+			`{example.name}: {bonusText(low.bonus)} with {num(low.count)} heroes, or {bonusText(high.bonus)} with {num(
+				high.count
+			)}. Only a bond's highest step counts, but different bonds add together.`,
+			`A hero at their level cap can Ascend for Coins, up to {num(HeroUpgradeConfig.MAX_ASCENSION)} times. Each time lifts the cap by {num(
+				HeroUpgradeConfig.ASCEND_LEVEL_BONUS
+			)} levels and ATK, HP and DEF by {percent(HeroUpgradeConfig.ASCEND_STAT_BONUS)}.`,
+		},
+		tip = "Press Bonds to see how close each bond is to waking.",
+	}
+end)
+
+define("SummoningHall", function(): Entry
+	local rates = {}
+	for index = #HeroRoster.RarityOrder, 1, -1 do
+		local rarityId = HeroRoster.RarityOrder[index]
+		table.insert(rates, `{HeroRoster.Rarities[rarityId].label} {num(SummoningConfig.Rates[rarityId] or 0)}%`)
+	end
+	local lowest = HeroRoster.RarityOrder[1]
+	local highest = HeroRoster.RarityOrder[#HeroRoster.RarityOrder]
+	local pity = SummoningConfig.PITY_THRESHOLD
+	return {
+		title = "Summoning Hall",
+		what = "Spend Recruitment Edicts here to call new heroes to your side.",
+		how = {
+			`Each summon: {table.concat(rates, ", ")}.`,
+			`A {num(SummoningConfig.MULTI_COUNT)}x summon always brings at least one {SummoningConfig.MULTI_FLOOR_RARITY} or better.`,
+			`After {num(pity - 1)} summons with no {SummoningConfig.PITY_MIN_RARITY}, summon {num(pity)} is sure to be {SummoningConfig.PITY_MIN_RARITY} or better.`,
+			`A hero you already own becomes shards for Star Up: {num(SummoningConfig.getDuplicateShards(lowest))} to {num(
+				SummoningConfig.getDuplicateShards(highest)
+			)}, more for rarer heroes.`,
+		},
+		tip = `Edicts come back by themselves: 1 every {minutes(SummoningConfig.EDICT_INTERVAL)}, until you hold {num(
+			SummoningConfig.ACCRUAL_CAP
+		)}.`,
+	}
+end)
+
+define("IdleSpoils", function(): Entry
+	return {
+		title = "Idle Spoils",
+		what = "A chest that fills while your squad farms its current stage, even when you are away.",
+		how = {
+			`Every {num(StageConfig.CYCLE_SECONDS)} seconds adds Coins and Hero XP. Higher stages pay more: Stage 1 gives {num(
+				StageConfig.coinsPerCycle(1)
+			)} Coins each time, Stage 20 gives {num(StageConfig.coinsPerCycle(20))}.`,
+			`Every {num(StageConfig.IRON_CYCLES_PER_CACHE)}th time also adds a cache of Spirit Iron.`,
+			`The chest stops filling after {hours(StageConfig.IDLE_CAP_SECONDS)}.`,
+			"Dao Seals from Rebirth make it fill faster.",
+		},
+		tip = "Empty the chest before it is full, and before a Rebirth: uncollected spoils are lost.",
 	}
 end)
 

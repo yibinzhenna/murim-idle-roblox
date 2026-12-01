@@ -2,15 +2,13 @@
 --[[
 	InfoTip: the small "what is this?" seal and the scroll card it opens (client only).
 
-	`InfoTip.attach(parent, id, position)` puts a seal inside a panel, centred on `position`;
-	`InfoTip.attachDock(plaque, id)` tucks one into the top-right corner of a HUD dock plaque. Every seal looks
-	the same: a round crimson-lacquer stamp with a gold rim and a cream "i". What it says comes from
-	Shared/InfoContent, keyed by `id`.
+	Every panel carries one seal in its header. `InfoTip.attachBeside(closeButton, id)` puts it to the left of
+	the panel's close seal, a clear gap away, and keeps it there when the close seal moves or resizes;
+	`InfoTip.attach(parent, id, position)` centres one on `position`, for a header without a close seal.
+	Every seal looks the same: a round crimson-lacquer stamp with a gold rim and a cream "i". What it says
+	comes from Shared/InfoContent, keyed by `id` (the panel's PanelRouter name). HUD buttons carry no seal.
 
 	The seal is drawn SEAL_SIZE wide, but the button around it is HIT_SIZE (Viewport.TOUCH_MIN on a phone).
-	On a dock plaque that button stays inside the plaque apart from a few pixels above and to its right: less
-	than half the gap to the next plaque and less than the dock board's padding, so it never reaches a
-	neighbouring plaque or leaves the board.
 
 	The card is an overlay in its own ScreenGui above every panel. It is not a PanelRouter panel and never
 	touches ActivePanel: one card at a time, closed by a tap outside it, its close seal, Escape / gamepad B,
@@ -24,7 +22,6 @@ local UserInputService = game:GetService("UserInputService")
 
 local InfoContent = require(script.Parent.InfoContent)
 local MurimFrame = require(script.Parent.MurimFrame)
-local OnboardingConfig = require(script.Parent.OnboardingConfig)
 local PanelRouter = require(script.Parent.PanelRouter)
 local UITheme = require(script.Parent.UITheme)
 local Viewport = require(script.Parent.Viewport)
@@ -45,17 +42,12 @@ local CARD_MIN_HEIGHT = 220
 local CARD_PAD = 18
 local HEADER_HEIGHT = 44
 local DISPLAY_ORDER = 13
--- How far a dock seal's button may reach into the gap around its plaque, and the seal's inset from the corner
--- (clear of the gold "ready" dots some plaques show there).
-local DOCK_OVERHANG = 1
-local DOCK_OVERHANG_PHONE = Viewport.GAP_MIN / 2
-local DOCK_INSET = 3
+-- Clear space between a header seal's tap target and the close seal beside it.
+local CLOSE_GAP = 6
 local REDUCE_MOTION_ATTRIBUTE = "ReduceMotion"
 local GLOW = TweenInfo.new(0.15, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 local OPEN = TweenInfo.new(0.18, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 local CLOSE = TweenInfo.new(0.12, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
-local PULSE = TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, 0, true)
-local PULSE_DELAY = 1.5
 
 local Colors = UITheme.Colors
 local Faces = UITheme.Faces
@@ -63,9 +55,8 @@ local player = Players.LocalPlayer :: Player
 
 type Placement = {
 	button: TextButton,
-	seal: Frame,
-	glow: Frame,
-	dock: boolean,
+	-- The close seal this one sits beside, if any.
+	beside: GuiObject?,
 }
 
 local placements: { [TextButton]: Placement } = {}
@@ -339,16 +330,21 @@ local function fit(placement: Placement)
 	local phone = Viewport.isPhone()
 	local hit = if phone then Viewport.TOUCH_MIN else InfoTip.HIT_SIZE
 	placement.button.Size = UDim2.fromOffset(hit, hit)
-	if placement.dock then
-		local over = if phone then DOCK_OVERHANG_PHONE else DOCK_OVERHANG
-		local centre = over + DOCK_INSET + InfoTip.SEAL_SIZE / 2
-		placement.button.Position = UDim2.new(1, over, 0, -over)
-		placement.seal.Position = UDim2.new(1, -centre, 0, centre)
-		placement.glow.Position = placement.seal.Position
+	local close = placement.beside
+	if close then
+		-- Centred on the close seal's height, with the whole tap target to the left of it.
+		local gap = if phone then Viewport.GAP_MIN else CLOSE_GAP
+		local position, size, anchor = close.Position, close.Size, close.AnchorPoint
+		placement.button.Position = UDim2.new(
+			position.X.Scale,
+			position.X.Offset - anchor.X * size.X.Offset - gap - hit / 2,
+			position.Y.Scale,
+			position.Y.Offset + (0.5 - anchor.Y) * size.Y.Offset
+		)
 	end
 end
 
-local function build(parent: GuiObject, id: string, dock: boolean, zIndex: number?): TextButton?
+local function build(parent: GuiObject, id: string, beside: GuiObject?, zIndex: number?): TextButton?
 	if not InfoContent.get(id) then
 		warn(`[InfoTip] no content for "{id}"; its seal was not placed`)
 		return nil
@@ -357,7 +353,7 @@ local function build(parent: GuiObject, id: string, dock: boolean, zIndex: numbe
 	local size = InfoTip.SEAL_SIZE
 	local button: TextButton = make("TextButton", {
 		Name = "InfoButton",
-		AnchorPoint = if dock then Vector2.new(1, 0) else Vector2.new(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		AutoButtonColor = false,
@@ -426,7 +422,7 @@ local function build(parent: GuiObject, id: string, dock: boolean, zIndex: numbe
 		InfoTip.open(id)
 	end)
 
-	local placement: Placement = { button = button, seal = seal, glow = glow, dock = dock }
+	local placement: Placement = { button = button, beside = beside }
 	placements[button] = placement
 	button.Destroying:Connect(function()
 		placements[button] = nil
@@ -438,21 +434,30 @@ end
 
 -- Places a seal inside `parent`, centred on `position`. Returns nil (with a warning) for an unknown id.
 function InfoTip.attach(parent: GuiObject, id: string, position: UDim2, zIndex: number?): TextButton?
-	local button = build(parent, id, false, zIndex)
+	local button = build(parent, id, nil, zIndex)
 	if button then
 		button.Position = position
 	end
 	return button
 end
 
--- Tucks a seal into the top-right corner of a HUD dock plaque (MurimFrame.dockButton).
-function InfoTip.attachDock(plaque: TextButton, id: string): TextButton?
-	return build(plaque, id, true, plaque.ZIndex + 3)
-end
-
--- Height a one-line section header needs to hold a seal's whole tap target.
-function InfoTip.rowHeight(): number
-	return if Viewport.isPhone() then Viewport.TOUCH_MIN else InfoTip.HIT_SIZE
+-- Places a seal in the same header as `close`, just to its left, and keeps it there.
+function InfoTip.attachBeside(close: GuiObject, id: string): TextButton?
+	local parent = close.Parent
+	if not (parent and parent:IsA("GuiObject")) then
+		warn(`[InfoTip] the close seal for "{id}" has no header to hold an info seal`)
+		return nil
+	end
+	local button = build(parent, id, close, close.ZIndex)
+	local placement = if button then placements[button] else nil
+	if placement then
+		local function refit()
+			fit(placement)
+		end
+		close:GetPropertyChangedSignal("Position"):Connect(refit)
+		close:GetPropertyChangedSignal("Size"):Connect(refit)
+	end
+	return button
 end
 
 -- Wiring ------------------------------------------------------------------------------------------------
@@ -473,28 +478,5 @@ end)
 PanelRouter.onChanged(function()
 	InfoTip.close()
 end)
-
--- Once per session, when Elder Shen's guide is over, the dock seals glow once so they get noticed.
--- Nothing is saved: a returning player sees it once after joining.
-local pulsed = false
-local function pulseDock()
-	if pulsed or player:GetAttribute(OnboardingConfig.ATTRIBUTE) ~= OnboardingConfig.DONE then
-		return
-	end
-	pulsed = true
-	task.delay(PULSE_DELAY, function()
-		if reducedMotion() then
-			return
-		end
-		for _, placement in placements do
-			if placement.dock then
-				placement.glow.BackgroundTransparency = 1
-				TweenService:Create(placement.glow, PULSE, { BackgroundTransparency = 0.35 }):Play()
-			end
-		end
-	end)
-end
-player:GetAttributeChangedSignal(OnboardingConfig.ATTRIBUTE):Connect(pulseDock)
-pulseDock()
 
 return InfoTip

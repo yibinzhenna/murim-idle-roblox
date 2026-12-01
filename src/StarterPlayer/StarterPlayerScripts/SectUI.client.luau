@@ -10,8 +10,8 @@ local TweenService = game:GetService("TweenService")
 local Characters = require(ReplicatedStorage.Shared.Characters)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local SectConfig = require(ReplicatedStorage.Shared.SectConfig)
-local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
@@ -105,7 +105,6 @@ screenGui.DisplayOrder = 4
 screenGui.Parent = playerGui
 
 local toggle = MurimFrame.dockButton(screenGui, playerGui, "Sect", "宗", "Sect")
-InfoTip.attachDock(toggle, "Sect")
 
 local panel = Instance.new("CanvasGroup")
 panel.Name = "SectHall"
@@ -146,7 +145,7 @@ label(panel, "Sect Hall", {
 	Size = UDim2.new(1, -40, 0, 28),
 	TextSize = UITheme.Sizes.TitleText,
 })
-InfoTip.attach(panel, "SectHall", UDim2.new(1, -30, 0, 30))
+InfoTip.attach(panel, "Sect", UDim2.new(1, -30, 0, 30))
 local summaryLabel = label(panel, "", {
 	Position = UDim2.fromOffset(20, 46),
 	Size = UDim2.new(1, -40, 0, 18),

@@ -7,8 +7,8 @@ local TweenService = game:GetService("TweenService")
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Gear = require(ReplicatedStorage.Shared.Gear)
 local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
-local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
@@ -238,8 +238,6 @@ for _, entry in { { "Gear", "劍" }, { "Shop", "市" } } do
 	local tab = MurimFrame.dockButton(screenGui, playerGui, page, entry[2], page)
 	tabButtons[page] = tab
 end
-InfoTip.attachDock(tabButtons.Gear, "Gear")
-InfoTip.attachDock(tabButtons.Shop, "Shop")
 
 -- Panel ---------------------------------------------------------------------------
 
@@ -275,6 +273,11 @@ headerRule.BackgroundTransparency = 0.6
 local closeButton = button(panel, UITheme.Glyphs.Close, UDim2.fromOffset(30, 30), "ghost", function() end)
 closeButton.Position = UDim2.new(1, -30, 0, 0)
 MurimFrame.closeSeal(closeButton)
+-- One seal per page in the same spot; setPage shows the one for the open page.
+local pageInfo: { [PageName]: TextButton? } = {
+	Gear = InfoTip.attachBeside(closeButton, "Gear"),
+	Shop = InfoTip.attachBeside(closeButton, "Shop"),
+}
 PhoneSheet.attach({
 	panel = panel,
 	designSize = PANEL_SIZE,
@@ -588,6 +591,11 @@ local function setPage(page: PageName?)
 	headerSubtitle.Text = PAGE_HEADERS[page][2]
 	for name, pageFrame in pages do
 		pageFrame.Visible = name == page
+	end
+	for name, seal in pageInfo do
+		if seal then
+			seal.Visible = name == page
+		end
 	end
 	renderActive()
 

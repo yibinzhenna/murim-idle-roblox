@@ -12,8 +12,8 @@ local Workspace = game:GetService("Workspace")
 
 local CharacterArt = require(ReplicatedStorage.Shared.CharacterArt)
 local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
-local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
@@ -138,7 +138,6 @@ screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 4
 
 local codexButton = MurimFrame.dockButton(screenGui, playerGui, "Codex", "典", "Codex")
-InfoTip.attachDock(codexButton, "Codex")
 
 local backdrop = Instance.new("TextButton")
 backdrop.Name = "Backdrop"
@@ -219,6 +218,7 @@ addFadedRule(panel, UDim2.fromOffset(24, 60), UDim.new(1, -48))
 local closeButton = newButton("Close", panel, UDim2.new(1, -60, 0, 16), UDim2.fromOffset(34, 34), UITheme.Glyphs.Close)
 closeButton.TextSize = 18
 MurimFrame.closeSeal(closeButton)
+InfoTip.attachBeside(closeButton, "Codex")
 
 local grid = Instance.new("ScrollingFrame")
 grid.Name = "Gallery"
