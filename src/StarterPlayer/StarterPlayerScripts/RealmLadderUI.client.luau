@@ -167,7 +167,6 @@ screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 6
 
 local toggle = MurimFrame.dockButton(screenGui, playerGui, "Ladder", "劫", "Ladder")
-InfoTip.attachDock(toggle, "Ladder")
 
 local shade = PanelRouter.backdrop(screenGui)
 PanelRouter.hide(shade)
@@ -240,6 +239,7 @@ closeButton.TextSize = TextSize.Button
 closeButton.ZIndex = 5
 closeButton.Parent = header
 MurimFrame.closeSeal(closeButton)
+InfoTip.attachBeside(closeButton, "Ladder")
 
 -- The cliff ---------------------------------------------------------------------------------------------------
 

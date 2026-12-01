@@ -214,7 +214,7 @@ local closeButton: TextButton = new("TextButton", {
 	TextColor3 = C.GoldPale,
 }, body)
 MurimFrame.closeSeal(closeButton)
-InfoTip.attach(body, "Story", UDim2.new(1, -73, 0, 43))
+InfoTip.attachBeside(closeButton, "Storyline")
 MurimFrame.plaque(actTitle)
 actTitle.TextXAlignment = Enum.TextXAlignment.Center
 actTitle.TextSize = 22

@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
@@ -244,6 +245,7 @@ local closeButton: TextButton = make("TextButton", {
 }, panel)
 round(closeButton)
 stroke(closeButton, C.Gold, 1.5)
+InfoTip.attachBeside(closeButton, "IdleSpoils")
 
 local stageLine = label(body, "", UDim2.new(1, -40, 0, 20), UDim2.fromOffset(20, 30), 15, C.Lacquer, TITLE_FONT, 23)
 

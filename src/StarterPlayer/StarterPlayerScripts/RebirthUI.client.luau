@@ -13,8 +13,8 @@ local Workspace = game:GetService("Workspace")
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 local RebirthRemotes = require(ReplicatedStorage.RebirthRemotes)
-local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
@@ -116,7 +116,6 @@ screenGui.DisplayOrder = 6
 -- Button ----------------------------------------------------------------------------------------------
 
 local toggle = MurimFrame.dockButton(screenGui, playerGui, "Rebirth", "道", "Rebirth")
-InfoTip.attachDock(toggle, "Rebirth")
 
 local readyDot = frame(toggle, UDim2.fromOffset(12, 12), UDim2.new(1, -2, 0, 2), GOLD)
 readyDot.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -207,6 +206,7 @@ closeButton.TextColor3 = PARCHMENT
 closeButton.Text = UITheme.Glyphs.Close
 closeButton.Parent = body
 MurimFrame.closeSeal(closeButton)
+InfoTip.attachBeside(closeButton, "Rebirth")
 
 local rule = frame(body, UDim2.new(1, -32, 0, 1), UDim2.fromOffset(16, 74), GOLD)
 rule.BackgroundTransparency = 0.3
@@ -226,7 +226,6 @@ local stampGlyph = label(stamp, "道印", {
 })
 UITheme.applyHanzi(stampGlyph, 26)
 
-InfoTip.attach(ledger, "DaoSeals", UDim2.new(1, -26, 0, 26))
 local sealsLabel = label(ledger, "", {
 	Position = UDim2.fromOffset(94, 10),
 	Size = UDim2.new(1, -106, 0, 24),

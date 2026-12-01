@@ -7,8 +7,12 @@
 	from, and checks that
 	  * every entry has a title, a "what it is" line, 2-4 "how it works" bullets and a tip, with no unfilled
 	    value in the text and nothing too long to scan;
-	  * every seal placed in src/ (`InfoTip.attach` / `InfoTip.attachDock`) names an entry, every entry is
-	    placed, and each HUD dock plaque (MurimFrame.DOCK_SLOTS) carries exactly one seal;
+	  * every seal placed in src/ (`InfoTip.attach` / `InfoTip.attachBeside`) names an entry and every entry is
+	    placed exactly once;
+	  * every panel (the `panels` list of smoke-expect.json, which the boot smoke checks against PanelRouter)
+	    has one seal of its own name in the file that registers it, so each panel opened from the dock explains
+	    itself in its header;
+	  * no seal sits on a HUD dock plaque, and InfoTip has no dock code;
 	  * the card's text sizes, the seal's size and its tap target follow the house rules.
 	-v prints every entry as the player reads it.
 ]]
@@ -17,6 +21,7 @@ local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local process = require("@lune/process")
 local roblox = require("@lune/roblox")
+local serde = require("@lune/serde")
 
 local VERBOSE = table.find(process.args, "-v") ~= nil
 
@@ -25,6 +30,10 @@ local SHARED = ROOT .. "/Shared"
 local MIN_TEXT = 15
 local MIN_BODY_TEXT = 17 -- phones; the card uses one size on every screen
 local SEAL_MIN, SEAL_MAX = 22, 26
+-- Panels that may go without a seal, each with the reason.
+local NO_SEAL: { [string]: string } = {
+	Story = "the Story Stages modal is built in MurimArenaUI; the Storyline panel it leads to has the seal",
+}
 local MAX_LINE = { title = 28, what = 120, bullet = 180, tip = 120 }
 
 local failures: { string } = {}
@@ -208,55 +217,87 @@ listSources("src", sources)
 table.sort(sources)
 
 local placed: { [string]: number } = {}
-local docked: { [string]: number } = {}
+local placedIn: { [string]: string } = {}
 local placements = 0
 for _, file in sources do
 	if file == SHARED .. "/InfoTip.luau" then
 		continue
 	end
-	for lineNumber, line in string.split(fs.readFile(file), "\n") do
+	-- Variables holding a dock plaque: a seal may never be attached to one.
+	local dockVariables: { [string]: boolean } = {}
+	local lines = string.split(fs.readFile(file), "\n")
+	for _, line in lines do
+		local name = string.match(line, "local%s+([%w_]+)%s*=%s*MurimFrame%.dockButton%(")
+		if name then
+			dockVariables[name] = true
+		end
+		-- `tabButtons[page] = tab`: a table of plaques counts too.
+		local holder, held = string.match(line, "^%s*([%w_]+)%[[^%]]+%]%s*=%s*([%w_]+)%s*$")
+		if holder and held and dockVariables[held] then
+			dockVariables[holder] = true
+		end
+	end
+	for lineNumber, line in lines do
 		local code = string.gsub(line, "%-%-.*$", "")
 		for method, args in string.gmatch(code, "InfoTip%.(attach%a*)(%b())") do
 			placements += 1
-			local id = string.match(args, '^%([%w_%.]+,%s*"([%w_]+)"')
-			if not id then
+			local target, id = string.match(args, '^%(([%w_%.]+),%s*"([%w_]+)"')
+			if not (target and id) then
 				check(false, `{file}:{lineNumber}: InfoTip.{method} takes a plain variable, then a literal section id`)
 				continue
 			end
+			check(method == "attach" or method == "attachBeside", `{file}:{lineNumber}: unknown InfoTip.{method}`)
+			check(
+				not dockVariables[string.match(target, "^[%w_]+") or ""],
+				`{file}:{lineNumber}: seal "{id}" is attached to a HUD dock plaque; seals live in panel headers`
+			)
 			check(InfoContent.Entries[id] ~= nil, `{file}:{lineNumber}: seal "{id}" has no InfoContent entry`)
 			placed[id] = (placed[id] or 0) + 1
-			if method == "attachDock" then
-				docked[id] = (docked[id] or 0) + 1
-			end
+			placedIn[id] = file
 		end
 	end
 end
 
 for _, id in ids do
 	check(placed[id] ~= nil, `InfoContent entry "{id}" is not placed anywhere`)
-	check((placed[id] or 0) <= 1, `seal "{id}" is placed {placed[id]} times: each section's copy is its own`)
+	check((placed[id] or 0) <= 1, `seal "{id}" is placed {placed[id]} times: one seal per panel`)
 end
 
--- The dock: InfoContent.DOCK_IDS must be exactly MurimFrame.DOCK_SLOTS, and each plaque has one seal.
-local frameSource = fs.readFile(SHARED .. "/MurimFrame.luau")
-local slotBlock = string.match(frameSource, "MurimFrame%.DOCK_SLOTS%s*=%s*(%b{})") or ""
-local slots: { string } = {}
-for name in string.gmatch(slotBlock, "([%a_]+)%s*=%s*%d+") do
-	table.insert(slots, name)
+-- Every panel has its own seal, placed in the file that registers the panel with PanelRouter.
+local expect = serde.decode("json", fs.readFile("tools/verify/smoke-expect.json"))
+local panels: { string } = expect.panels
+local sealed = 0
+check(#panels > 0, "smoke-expect.json lists no panels")
+for _, panel in panels do
+	local reason = NO_SEAL[panel]
+	if reason then
+		check(placed[panel] == nil, `panel {panel} has a seal now; remove it from NO_SEAL ({reason})`)
+		continue
+	end
+	sealed += 1
+	check(InfoContent.Entries[panel] ~= nil, `panel {panel} has no InfoContent entry`)
+	local file = placedIn[panel]
+	check(file ~= nil, `panel {panel} has no info seal in its header`)
+	if file then
+		local source = fs.readFile(file)
+		check(
+			string.find(source, "PanelRouter.register(", 1, true) ~= nil,
+			`{file}: seal "{panel}" is not in the file that registers the panel`
+		)
+	end
 end
-check(#slots >= 8, `expected at least 8 dock slots in MurimFrame.DOCK_SLOTS, found {#slots}`)
-check(#InfoContent.DOCK_IDS == #slots, `InfoContent.DOCK_IDS lists {#InfoContent.DOCK_IDS} ids for {#slots} dock slots`)
-for _, name in slots do
-	check(table.find(InfoContent.DOCK_IDS, name) ~= nil, `dock slot {name} is missing from InfoContent.DOCK_IDS`)
-	check(docked[name] == 1, `dock plaque {name} has {docked[name] or 0} info seals, expected 1`)
+for _, id in ids do
+	check(table.find(panels, id) ~= nil, `InfoContent entry "{id}" is not the name of a panel in smoke-expect.json`)
 end
-for id in docked do
-	check(table.find(slots, id) ~= nil, `"{id}" is placed with attachDock but is not a dock slot`)
+
+-- The dock carries no seals: InfoTip has no dock code left.
+local tipSource = fs.readFile(SHARED .. "/InfoTip.luau")
+for _, word in { "attachDock", "MurimDock", "DOCK_" } do
+	check(string.find(tipSource, word, 1, true) == nil, `InfoTip.luau still mentions {word}: HUD buttons carry no seal`)
 end
 
 -- 3. Sizes ----------------------------------------------------------------------------------------------
 
-local tipSource = fs.readFile(SHARED .. "/InfoTip.luau")
 local viewportSource = fs.readFile(SHARED .. "/Viewport.luau")
 
 -- A number literal or a `UITheme.TextSize.<Key>` reference.
@@ -309,9 +350,7 @@ end
 local seal, hit = constants.SEAL_SIZE or 0, constants.HIT_SIZE or 0
 local touchMin = numberOf(viewportSource, "Viewport%.TOUCH_MIN%s*=%s*(%d+)")
 local gapMin = numberOf(viewportSource, "Viewport%.GAP_MIN%s*=%s*(%d+)")
-local dockGap = numberOf(frameSource, "MurimFrame%.DOCK_GAP%s*=%s*(%d+)")
-local dockPad = numberOf(frameSource, "MurimFrame%.DOCK_PAD%s*=%s*(%d+)")
-local overhang = numberOf(tipSource, "\nlocal DOCK_OVERHANG%s*=%s*(%d+)")
+local closeGap = numberOf(tipSource, "\nlocal CLOSE_GAP%s*=%s*(%d+)")
 check(seal >= SEAL_MIN and seal <= SEAL_MAX, `InfoTip.SEAL_SIZE is {seal}px, expected {SEAL_MIN}-{SEAL_MAX}px`)
 check(hit >= seal, `InfoTip.HIT_SIZE ({hit}px) is smaller than the seal ({seal}px)`)
 check(touchMin >= 44, `Viewport.TOUCH_MIN is {touchMin}px, under 44px`)
@@ -319,19 +358,12 @@ check(
 	string.find(tipSource, "if phone then Viewport.TOUCH_MIN else InfoTip.HIT_SIZE", 1, true) ~= nil,
 	"InfoTip no longer sizes a phone seal's tap target with Viewport.TOUCH_MIN"
 )
--- A seal's tap target only reaches up and to the right of its plaque, and never further than the dock board's own
--- padding, so it stays on the board at every size (the board is what sits beside the Story medallion).
-check(overhang <= dockPad, `DOCK_OVERHANG {overhang}px reaches past the dock board's {dockPad}px padding`)
-check(gapMin / 2 <= dockPad, `the phone overhang {gapMin / 2}px reaches past the dock board's {dockPad}px padding`)
+-- A header seal keeps a clear gap from the close seal beside it.
+check(closeGap >= 4, `CLOSE_GAP is {closeGap}px: a header seal must stand clearly apart from the close seal`)
+check(gapMin >= 8, `Viewport.GAP_MIN is {gapMin}px, under the 8px gap between touch targets`)
 check(
-	string.find(tipSource, "placement.button.Position = UDim2.new(1, over, 0, -over)", 1, true) ~= nil,
-	"a dock seal's tap target must hang off the plaque's top-right corner only"
-)
--- Two neighbouring plaques' seals may each reach at most half of the gap between them.
-check(overhang * 2 <= dockGap, `DOCK_OVERHANG {overhang}px reaches past half of the {dockGap}px dock gap`)
-check(
-	string.find(tipSource, "local DOCK_OVERHANG_PHONE = Viewport.GAP_MIN / 2", 1, true) ~= nil and gapMin > 0,
-	"DOCK_OVERHANG_PHONE must stay Viewport.GAP_MIN / 2 so a seal never reaches the next plaque"
+	string.find(tipSource, "local gap = if phone then Viewport.GAP_MIN else CLOSE_GAP", 1, true) ~= nil,
+	"InfoTip no longer keeps Viewport.GAP_MIN between a phone seal and the close seal"
 )
 
 -- Report ------------------------------------------------------------------------------------------------
@@ -343,6 +375,8 @@ if #failures > 0 then
 	end
 	process.exit(1)
 end
-print(`infotip: {#ids} entries, {placements} seals placed ({#slots} on the dock), {checks} checks`)
+print(
+	`infotip: {#ids} entries, {placements} seals placed, {sealed} of {#panels} panels sealed, 0 on the dock, {checks} checks`
+)
 print(`infotip: card text {constants.BODY_TEXT_SIZE}px, seal {seal}px, tap {hit}px / {touchMin}px on phones`)
 print("infotip: OK")
