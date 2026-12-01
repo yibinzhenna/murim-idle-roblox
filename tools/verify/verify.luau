@@ -9,7 +9,9 @@
 	                  to a ModuleScript; no require cycles; client scripts must WaitForChild a sibling module
 	                  before requiring it (PlayerScripts children are not guaranteed to exist yet).
 	3. Toolchain      rojo build, stylua --check, selene, luau-lsp analyze: zero errors.
-	4. Boot smoke     tools/verify/smoke.luau against the built place, then again at 844x390 (phone) and
+	4. Prologue       tools/verify/prologue.luau: the cinematic's state machine, headless.
+	5. Boot smoke     tools/verify/smoke.luau against the built place (also plays the prologue cinematic,
+	                  the Skip plaque and an Act I dialogue scene), then again at 844x390 (phone) and
 	                  1024x768 (tablet) with the layout checks on.
 	Also static: every ScreenGui sets ScreenInsets; full-bleed ones carry a comment saying why.
 
@@ -360,6 +362,9 @@ local inkTextFiles, inkTextChecks = 0, 0
 local INK_TEXT_FILES: { [string]: boolean } = {
 	["src/StarterPlayer/StarterPlayerScripts/HeroesLineupUI.client.luau"] = true,
 	["src/StarterPlayer/StarterPlayerScripts/OnboardingUI.client.luau"] = true,
+	["src/StarterPlayer/StarterPlayerScripts/PrologueCinematic.luau"] = true,
+	["src/StarterPlayer/StarterPlayerScripts/SkipPlaque.luau"] = true,
+	["src/StarterPlayer/StarterPlayerScripts/StorylineDialogue.luau"] = true,
 }
 
 local function isClientUi(file: string): boolean
@@ -537,6 +542,9 @@ local function lastLines(count: number): (string) -> string
 		return table.concat(lines, ", ", from)
 	end
 end
+
+-- Pure-Luau state machine of the prologue cinematic (beats, cues, hold-to-skip, new-players-only rule).
+tool("prologue timeline", "lune", { "run", "tools/verify/prologue.luau" }, lastLines(2))
 
 if not STATIC_ONLY then
 	tool("rojo build", "rojo", { "build", "-o", BUILD_PATH })

@@ -13,6 +13,7 @@ type Side = "ally" | "enemy" | "narrator"
 export type Line = {
 	speaker: string,
 	sprite: string?,
+	portrait: string?,
 	faction: string?,
 	side: Side,
 	text: string,
@@ -23,6 +24,7 @@ export type Boss = {
 	name: string,
 	title: string,
 	sprite: string,
+	portrait: string?,
 	faction: string,
 	weapon: BattleConfig.Weapon,
 	skill: string,
@@ -46,10 +48,24 @@ export type StageSpec = {
 	minions: { string },
 	intro: { string },
 	reply: Line,
+	scene: { Line }?,
 	victory: Line,
+	outro: { Line }?,
 	defeat: string,
 	rewards: Rewards,
 	spiritIron: boolean?,
+}
+
+export type Episode = {
+	id: string,
+	actNumber: number,
+	number: number,
+	label: string?,
+	title: string,
+	synopsis: string,
+	firstStage: number,
+	lastStage: number,
+	opening: { Line },
 }
 
 local StorylineActIII = {}
@@ -93,7 +109,7 @@ StorylineActIII.episodes = {
 			shen("Then we ask politely at the gate. Once."),
 		},
 	},
-}
+} :: { Episode }
 
 local function boss(
 	id: string,

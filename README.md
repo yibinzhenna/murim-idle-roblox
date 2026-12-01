@@ -94,11 +94,14 @@ GitHub Actions automatically runs on PRs:
 - **Meditation**: Toggle meditation for bonus Qi generation
 - **Realm Breakthrough**: Advance to higher realms when you've accumulated enough Qi
 
-### Murim War Prologue
+### Prologue Cinematic & Act I "Hidden Dragon"
 
-- First-time players open on the Siege of Jade Lotus Peak, told in a visual-novel dialogue overlay (click to complete/advance, or Skip Prologue)
-- Elder Shen, Lin Mei and General Wei then guide a free, one-time Tutorial 10x Summon that guarantees all three as companions
+- New players open on a ~28s client-only cinematic (`StarterPlayerScripts/PrologueCinematic.luau`): ink drops bloom into the Azure Dragon palace, Crown Prince Long Tianyu is betrayed at his coming-of-age toast, the painting tears onto a crimson sky, a jade light carries him into a new life, and 江湖傳說 slams in. It is drawn only from Frames, gradients and tweens, honours the `ReduceMotion` attribute, and plays once: returning players (`prologueCompleted`, or `OnboardingStep` > 0) never see it. No save keys are involved.
+- Beats, timings, subtitles and sound hooks are data in `Shared/PrologueTimeline.luau`, a pure state machine tested headless by `lune run tools/verify/prologue.luau`. The six `prologue_*` cues in `AudioConfig` are silent (`"0"`) until real asset ids are pasted in.
+- Skipping is the house hold-to-skip plaque (`StarterPlayerScripts/SkipPlaque.luau`, 跳過, 1s hold) shared by the cinematic, the prologue dialogue and Storyline scenes.
+- Elder Shen then finds the servant boy, and Lin Mei and General Wei answer a free, one-time Tutorial 10x Summon that guarantees all three as companions
 - Companions add a flat Qi bonus on top of your best manual
+- Act I of the Storyline (`Shared/StorylineActI.luau`, seven chapters over stages 1-10) follows the reborn prince from the servants' yard to the sect bully Zhao Kun, Enforcer Tie Heng and his rival Bai Wuchen. Lines carry a speaker, a `sprite` or placeholder `portrait` key and a side; `StorylineDialogue` shows them on a parchment scroll with a nameplate and portrait slot.
 
 ### Martial Realms
 

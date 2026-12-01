@@ -2,7 +2,7 @@
 
 -- Storyline stage-select scroll (one tab per act) and scene flow.
 -- Display only: challenges are StorylineAction requests; StorylineSync / StorylineResult are the truth.
--- Opens when LocalPlayer.ActivePanel == "Storyline" (the Mountain Gate button in MurimArenaUI's stage modal).
+-- Opens when LocalPlayer.ActivePanel == "Storyline" (the Act I button in MurimArenaUI's stage modal).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -288,7 +288,7 @@ for _, episode in StorylineConfig.Episodes do
 	text(header, {
 		Size = UDim2.new(1, -8, 0, 26),
 		Position = UDim2.fromOffset(4, 4),
-		Text = `Episode {episode.number} · {episode.title}`,
+		Text = `{episode.label or "Episode"} {episode.number} · {episode.title}`,
 		FontFace = SERIF_BOLD,
 		TextSize = 20,
 		TextColor3 = C.Lacquer,
@@ -464,7 +464,7 @@ onChallenge = function(index: number)
 		send(Actions.MarkEpisodeSeen, episode.id)
 	end
 
-	local lastLine = stage.intro[#stage.intro]
+	local lastLine = StorylineConfig.getVersusLine(stage)
 	playScene({
 		title = stage.name,
 		subtitle = `Act {(StorylineConfig.getActForStage(index) :: Act).numeral} · Stage {StorylineConfig.stageNumberInAct(
@@ -482,9 +482,13 @@ onChallenge = function(index: number)
 		showNotice("The mountain is silent. Try again in a moment.")
 	elseif result.outcome == "victory" then
 		local rewards = result.rewards
+		local victoryLines = { stage.victory }
+		for _, line in stage.outro do
+			table.insert(victoryLines, line)
+		end
 		playScene({
 			banner = if rewards then `Victory · {rewardText(rewards)}` else "Victory",
-			lines = { stage.victory },
+			lines = victoryLines,
 		})
 		local act = StorylineConfig.getActForStage(index)
 		local nextAct = if act then StorylineConfig.getAct(act.number + 1) else nil

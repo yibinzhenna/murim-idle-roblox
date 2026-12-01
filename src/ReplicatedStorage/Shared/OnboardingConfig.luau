@@ -117,7 +117,7 @@ OnboardingConfig.Steps = {
 		kind = "panelOpened",
 		panels = { "Story", "Storyline" },
 		title = "The Story Scroll",
-		body = "Our sect has a tale, and bosses you have beaten live on this scroll. Open Story to see every stage and the acts of the Mountain Gate.",
+		body = "Our sect has a tale, and bosses you have beaten live on this scroll. Open Story to see every stage, and the chapters of your own.",
 		hint = "Open Story.",
 		targets = { "nav:Story" },
 	},

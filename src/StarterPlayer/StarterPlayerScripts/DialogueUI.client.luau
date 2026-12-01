@@ -5,17 +5,23 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local CharacterArt = require(ReplicatedStorage.Shared.CharacterArt)
+local OnboardingConfig = require(ReplicatedStorage.Shared.OnboardingConfig)
+local PrologueTimeline = require(ReplicatedStorage.Shared.PrologueTimeline)
 local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
 local StoryPrologue = require(ReplicatedStorage.Shared.StoryPrologue)
 local Summons = require(ReplicatedStorage.Shared.Summons)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 script.Parent:WaitForChild("SummonUI") -- sibling modules may be cloned after this script starts
 local SummonUI = require(script.Parent.SummonUI)
+script.Parent:WaitForChild("PrologueCinematic")
+local PrologueCinematic = require(script.Parent.PrologueCinematic)
+script.Parent:WaitForChild("SkipPlaque")
+local SkipPlaque = require(script.Parent.SkipPlaque)
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-type Phase = "idle" | "prologue" | "tutorial" | "awaitingSummon" | "revealing" | "postSummon" | "done"
+type Phase = "idle" | "cinematic" | "prologue" | "tutorial" | "awaitingSummon" | "revealing" | "postSummon" | "done"
 
 type Refs = {
 	screenGui: ScreenGui,
@@ -23,7 +29,7 @@ type Refs = {
 	chapterCard: CanvasGroup,
 	dialogue: CanvasGroup,
 	advanceButton: TextButton,
-	skipButton: TextButton,
+	skip: SkipPlaque.Plaque,
 	actionButton: TextButton,
 	portraitStroke: UIStroke,
 	portraitArt: CanvasGroup,
@@ -59,6 +65,7 @@ local beatToken = 0
 local latestPrologueCompleted = false
 local currentSpeakerId: string? = nil
 local advanceSignal = Instance.new("BindableEvent")
+local onSkipHeld: () -> ()
 
 local function tween(instance: Instance, time: number, props: { [string]: any }): Tween
 	local t = TweenService:Create(instance, TweenInfo.new(time, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), props)
@@ -442,30 +449,14 @@ local function buildGui(): Refs
 		tween(actionButton, 0.2, { BackgroundColor3 = Colors.GoldMuted })
 	end)
 
-	local skipButton = Instance.new("TextButton")
-	skipButton.Name = "SkipPrologueButton"
-	skipButton.AnchorPoint = Vector2.new(1, 0)
-	skipButton.Position = UDim2.new(1, -32, 0, 28)
-	skipButton.Size = UDim2.fromOffset(150, 44)
-	skipButton.BackgroundColor3 = Colors.Lacquer
-	skipButton.BackgroundTransparency = 0.4
-	skipButton.Text = "Skip Prologue  ›"
-	skipButton.TextColor3 = Colors.ParchmentDim
-	skipButton.FontFace = Faces.Body
-	skipButton.TextSize = 15
-	skipButton.AutoButtonColor = false
-	skipButton.Visible = false
-	skipButton.ZIndex = 4
-	skipButton.Parent = screenGui
-	addCorner(skipButton, 6)
-	addStroke(skipButton, Colors.ParchmentDim, 0.65, 1)
-
-	skipButton.MouseEnter:Connect(function()
-		tween(skipButton, 0.2, { TextColor3 = Colors.Parchment })
-	end)
-	skipButton.MouseLeave:Connect(function()
-		tween(skipButton, 0.2, { TextColor3 = Colors.ParchmentDim })
-	end)
+	-- The dialogue beats share the cinematic's hold-to-skip plaque (its own safe-area ScreenGui).
+	local skip = SkipPlaque.create({
+		name = "DialogueSkip",
+		displayOrder = screenGui.DisplayOrder + 1,
+		onSkip = function()
+			onSkipHeld()
+		end,
+	})
 
 	screenGui.Parent = playerGui
 
@@ -475,7 +466,7 @@ local function buildGui(): Refs
 		chapterCard = chapterCard,
 		dialogue = dialogue,
 		advanceButton = advanceButton,
-		skipButton = skipButton,
+		skip = skip,
 		actionButton = actionButton,
 		portraitStroke = portrait.portraitStroke,
 		portraitArt = portrait.portraitArt,
@@ -653,7 +644,7 @@ local function showDialogue(ui: Refs)
 end
 
 local function hideAll(ui: Refs)
-	ui.skipButton.Visible = false
+	ui.skip.setVisible(false)
 	tween(ui.dialogue, FADE_TIME, { GroupTransparency = 1 })
 	tween(ui.scene, FADE_TIME, { GroupTransparency = 1 }).Completed:Wait()
 	ui.screenGui.Enabled = false
@@ -673,7 +664,7 @@ end
 
 local function runTutorialPrompt(ui: Refs)
 	phase = "tutorial"
-	ui.skipButton.Visible = false
+	ui.skip.setVisible(false)
 	ui.continueHint.TextTransparency = 1
 	setActionButtonEnabled(ui, true)
 	ui.actionButton.Visible = true
@@ -683,8 +674,23 @@ end
 local function runPrologue(ui: Refs)
 	phase = "prologue"
 	skipRequested = false
-	ui.skipButton.Visible = true
-	showScene(ui)
+	-- New players only: the film plays once, then lifts its curtain on this scene.
+	local facts = {
+		prologueCompleted = latestPrologueCompleted,
+		onboardingStep = player:GetAttribute(OnboardingConfig.ATTRIBUTE),
+	}
+	if PrologueTimeline.shouldPlay(facts) then
+		phase = "cinematic"
+		PrologueCinematic.play({
+			onHandoff = function()
+				showScene(ui)
+			end,
+		})
+		phase = "prologue"
+	else
+		showScene(ui)
+	end
+	ui.skip.setVisible(true)
 	playChapterCard(ui)
 	if not skipRequested then
 		showDialogue(ui)
@@ -707,6 +713,7 @@ local function runPostSummon(ui: Refs)
 	playBeats(ui, StoryPrologue.PostSummon, false)
 	phase = "done"
 	hideAll(ui)
+	ui.skip.destroy()
 	ui.screenGui:Destroy()
 	refs = nil
 end
@@ -723,13 +730,13 @@ local function onAdvanceClicked()
 	end
 end
 
-local function onSkipClicked()
+onSkipHeld = function()
 	local ui = refs
 	if not ui or phase ~= "prologue" then
 		return
 	end
 	skipRequested = true
-	ui.skipButton.Visible = false
+	ui.skip.setVisible(false)
 	if isTyping then
 		finishTyping(ui)
 	end
@@ -798,7 +805,6 @@ local function onStateSync(state: { prologueCompleted: boolean, tutorialSummonCl
 	local ui = refs
 	if ui then
 		ui.advanceButton.Activated:Connect(onAdvanceClicked)
-		ui.skipButton.Activated:Connect(onSkipClicked)
 		ui.actionButton.Activated:Connect(onTutorialSummonClicked)
 	end
 end
