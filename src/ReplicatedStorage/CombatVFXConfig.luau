@@ -155,22 +155,13 @@ CombatVFXConfig.Callouts = {
 CombatVFXConfig.Timing = {
 	SLASH_SECONDS = 0.3,
 	FLASH_SECONDS = 0.26,
-	NUMBER_SECONDS = 0.7,
-	BANNER_SECONDS = 1.3,
 	TECHNIQUE_TAG_SECONDS = 0.9,
 	-- Real seconds between crit technique tags so 3x speed never stacks them.
 	TECHNIQUE_TAG_COOLDOWN = 2.5,
 	-- Effects never shrink below this fraction of their 1x duration, so 3x stays readable.
 	MIN_DURATION_SCALE = 0.45,
-	-- Combat juice. Hit-stop freezes fighter tweens; shake nudges the arena root by a few pixels.
-	HIT_STOP_CRIT_SECONDS = 0.06,
-	HIT_STOP_BOSS_SECONDS = 0.1,
 	SHAKE_SECONDS = 0.24,
 	SHAKE_BOSS_PIXELS = 5,
-	SHAKE_KILL_PIXELS = 8,
-	CALLOUT_SECONDS = 0.9,
-	-- Real seconds between hero crit callouts; skill callouts always show.
-	CALLOUT_COOLDOWN = 2.5,
 	DISSOLVE_SECONDS = 0.32,
 }
 

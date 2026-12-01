@@ -2,12 +2,12 @@
 
 --[[
 	Calm 2D combat effects for the Murim Arena courtyard, driven by MurimArenaUI on each landed action:
-	faction-styled slash arcs, brief hit-flash rings, damage / gold CRIT numbers, a throttled technique
-	tag on crits and a single lacquer banner for ultimates. Styles and caps live in CombatVFXConfig.
+	faction-styled slash arcs, brief hit-flash rings and a throttled technique tag on crits. Styles and
+	caps live in CombatVFXConfig.
 
-	Combat juice lives here too: hit-stop over the fighters' tweens, a small screen shake, the brush
-	technique callout and the ink dissolve of a fallen unit. The callout banner and the dissolve blots
-	are built once and reused, so none of it creates Instances while a battle runs.
+	The mechanisms of combat juice live here too: hit-stop over the fighters' tweens, a small screen shake
+	and the ink puff of a fallen unit. CombatFeelFX decides how hard each blow hits and draws the damage
+	numbers, the skill banner and the wave-clear stamp.
 ]]
 
 local GuiService = game:GetService("GuiService")
@@ -41,7 +41,6 @@ export type StrikeInfo = {
 local P = CombatVFXConfig.Palette
 local T = CombatVFXConfig.Timing
 local TITLE_FONT = UITheme.Faces.Title
-local BOLD_FONT = UITheme.Faces.Button
 
 local CombatVFX = {}
 
@@ -50,14 +49,7 @@ local figureHeight = 150
 local speed = 1
 local active: { [Instance]: boolean } = {}
 local activeCount = 0
-local banner: Instance? = nil
 local lastTechniqueTag = -math.huge
-
-local function formatNumber(value: number): string
-	local text = tostring(math.floor(value))
-	local formatted = text:reverse():gsub("(%d%d%d)", "%1,"):reverse()
-	return (formatted:gsub("^,", ""))
-end
 
 local function seconds(base: number): number
 	return CombatVFXConfig.duration(base, speed)
@@ -276,80 +268,6 @@ local function flash(color: Color3, center: UDim2, crit: boolean)
 	tween(line, duration, { Transparency = 1 })
 end
 
--- { x, y, width, height } of each ink blot once it has spread.
-local INK_SPLASH = { { 0, 0, 78, 30 }, { -46, -12, 14, 9 }, { 44, -14, 11, 11 }, { -38, 14, 9, 7 }, { 50, 10, 12, 8 } }
-
-local function number(hit: HitInfo)
-	local duration = seconds(T.NUMBER_SECONDS)
-	local crit = CombatVFXConfig.Callouts.crit
-	local start = body(hit.at) + UDim2.fromOffset(math.random(-12, 12), -figureHeight * 0.55)
-	local holder = blank(UDim2.fromOffset(140, 44), start, 6)
-	local value: TextLabel = make("TextLabel", {
-		Size = UDim2.new(1, 0, 0, 30),
-		Position = UDim2.fromScale(0, 1),
-		AnchorPoint = Vector2.new(0, 1),
-		BackgroundTransparency = 1,
-		Text = formatNumber(hit.amount),
-		TextSize = if hit.crit then UITheme.TextSize.ModalTitle else UITheme.TextSize.Damage,
-		TextColor3 = if hit.crit then crit.color else P.Cream,
-		TextStrokeColor3 = crit.stroke,
-		TextStrokeTransparency = 0.15,
-		FontFace = UITheme.Faces.Numbers,
-		ZIndex = 6,
-	}, holder)
-	make("UIStroke", { Color = crit.stroke, Thickness = 1.5, Transparency = 0.1 }, value)
-	local fades: { TextLabel } = { value }
-	if hit.crit then
-		-- Ink splash behind the number: one blot and four flung droplets. They are children of the holder,
-		-- so they are recycled with it and stay inside the effect cap.
-		for index, blot in INK_SPLASH do
-			local drop: Frame = make("Frame", {
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.new(0.5, 0, 1, -15),
-				Size = UDim2.fromOffset(8, 8),
-				BackgroundColor3 = UITheme.Colors.HanziInk,
-				BackgroundTransparency = 0.25,
-				BorderSizePixel = 0,
-				Rotation = index * 37,
-				ZIndex = 5,
-			}, holder)
-			corner(drop)
-			tween(drop, duration * 0.35, {
-				Position = UDim2.new(0.5, blot[1], 1, -15 + blot[2]),
-				Size = UDim2.fromOffset(blot[3], blot[4]),
-			}, Enum.EasingStyle.Quad)
-			task.delay(duration * 0.45, function()
-				if drop.Parent then
-					tween(drop, duration * 0.5, { BackgroundTransparency = 1 })
-				end
-			end)
-		end
-		local tag: TextLabel = make("TextLabel", {
-			Size = UDim2.new(1, 0, 0, 14),
-			BackgroundTransparency = 1,
-			Text = `{crit.glyph} {crit.text}`,
-			TextSize = 15,
-			TextColor3 = P.GoldPale,
-			TextStrokeColor3 = crit.stroke,
-			TextStrokeTransparency = 0.3,
-			FontFace = BOLD_FONT,
-			ZIndex = 6,
-		}, holder)
-		table.insert(fades, tag)
-		local pop: UIScale = make("UIScale", { Scale = 1.35 }, holder)
-		tween(pop, duration * 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
-	end
-	track(holder, duration + 0.05)
-	tween(holder, duration, { Position = start + UDim2.fromOffset(0, -34) })
-	task.delay(duration * 0.6, function()
-		for _, text in fades do
-			if text.Parent then
-				tween(text, duration * 0.4, { TextTransparency = 1, TextStrokeTransparency = 1 })
-			end
-		end
-	end)
-end
-
 local function techniqueTag(style: Style, from: UDim2)
 	local now = os.clock()
 	if now - lastTechniqueTag < T.TECHNIQUE_TAG_COOLDOWN or not hasRoom() then
@@ -402,88 +320,6 @@ local shakeRest = UDim2.new()
 local shakeToken = 0
 -- Decaying offsets as fractions of the shake strength.
 local SHAKE_STEPS = { { 1, -0.6 }, { -0.8, 0.5 }, { 0.5, 0.3 }, { -0.25, -0.15 } }
-
--- Technique callout -----------------------------------------------------------------------------------
-
-type CalloutParts = {
-	plate: CanvasGroup,
-	wipe: UIGradient,
-	hanzi: TextLabel,
-	english: TextLabel,
-}
-
-local CALLOUT_REST = UDim2.new(0.5, 0, 0.05, 0)
-local calloutParts: CalloutParts? = nil
-local calloutToken = 0
-local lastCallout = -math.huge
-
-local function buildCallout(parent: Frame): CalloutParts
-	local plate: CanvasGroup = make("CanvasGroup", {
-		Name = "TechniqueCallout",
-		Size = UDim2.fromOffset(560, 104),
-		Position = CALLOUT_REST,
-		AnchorPoint = Vector2.new(0.5, 0),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		GroupTransparency = 1,
-		Visible = false,
-		ZIndex = 12,
-	}, parent)
-	-- One wide brush stroke of ink; the gradient's offset sweeps left to right to wipe it in.
-	local ink: Frame = make("Frame", {
-		Name = "InkStroke",
-		Size = UDim2.new(1, 0, 0, 62),
-		Position = UDim2.fromOffset(0, 6),
-		BackgroundColor3 = UITheme.Colors.HanziInk,
-		BorderSizePixel = 0,
-		Rotation = -1.5,
-		ZIndex = 12,
-	}, plate)
-	make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, ink)
-	local wipe: UIGradient = make("UIGradient", {
-		Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.12),
-			NumberSequenceKeypoint.new(0.42, 0.08),
-			NumberSequenceKeypoint.new(0.5, 0.45),
-			NumberSequenceKeypoint.new(0.56, 1),
-			NumberSequenceKeypoint.new(1, 1),
-		}),
-		Offset = Vector2.new(-0.6, 0),
-	}, ink)
-	local tail: Frame = make("Frame", {
-		Name = "InkTail",
-		Size = UDim2.new(0.34, 0, 0, 5),
-		Position = UDim2.new(0.6, 0, 0, 72),
-		BackgroundColor3 = P.Gold,
-		BackgroundTransparency = 0.25,
-		BorderSizePixel = 0,
-		ZIndex = 12,
-	}, plate)
-	make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, tail)
-	local hanzi: TextLabel = make("TextLabel", {
-		Name = "Hanzi",
-		Size = UDim2.new(1, 0, 0, 62),
-		Position = UDim2.fromOffset(0, 6),
-		BackgroundTransparency = 1,
-		Text = "",
-		ZIndex = 13,
-	}, plate)
-	UITheme.applyHanzi(hanzi, 52)
-	local english: TextLabel = make("TextLabel", {
-		Name = "English",
-		Size = UDim2.new(1, 0, 0, 24),
-		Position = UDim2.fromOffset(0, 76),
-		BackgroundTransparency = 1,
-		Text = "",
-		TextSize = 18,
-		TextColor3 = P.GoldPale,
-		TextStrokeColor3 = P.Lacquer,
-		TextStrokeTransparency = 0.2,
-		FontFace = TITLE_FONT,
-		ZIndex = 13,
-	}, plate)
-	return { plate = plate, wipe = wipe, hanzi = hanzi, english = english }
-end
 
 -- Ink dissolve ----------------------------------------------------------------------------------------
 
@@ -554,7 +390,6 @@ function CombatVFX.mount(field: Frame, figHeight: number, shakeRoot: GuiObject?)
 		ZIndex = 118,
 	}, field)
 	layer = created
-	calloutParts = buildCallout(created)
 	fillPuffPool(created)
 end
 
@@ -586,9 +421,10 @@ function CombatVFX.fighterTween(
 end
 
 -- Freezes every fighter tween in flight for `base` seconds (shortened at 2x / 3x), then resumes them.
--- Returns the real seconds frozen so the caller can hold its own follow-up for as long.
-function CombatVFX.hitStop(base: number): number
-	local duration = seconds(base)
+-- Returns the real seconds frozen so the caller can hold its own follow-up for as long. With `exact` the
+-- caller has already scaled `base` for the battle speed.
+function CombatVFX.hitStop(base: number, exact: boolean?): number
+	local duration = if exact then base else seconds(base)
 	local now = os.clock()
 	if now + duration <= frozenUntil then
 		return math.max(0, frozenUntil - now)
@@ -639,52 +475,11 @@ function CombatVFX.shake(pixels: number)
 	end)
 end
 
--- Brush calligraphy banner: hanzi technique name over an ink stroke that wipes in, English beneath.
--- `throttled` callouts (hero crits) respect CALLOUT_COOLDOWN; skill callouts always replace the last.
-function CombatVFX.callout(hanzi: string, english: string, throttled: boolean?)
-	local parts = calloutParts
-	if not parts or not parts.plate.Parent then
-		return
-	end
-	local now = os.clock()
-	if throttled and now - lastCallout < T.CALLOUT_COOLDOWN then
-		return
-	end
-	lastCallout = now
-	calloutToken += 1
-	local token = calloutToken
-	local duration = seconds(T.CALLOUT_SECONDS)
-	local plate = parts.plate
-	local still = reducedMotion()
-
-	parts.hanzi.Text = hanzi
-	parts.english.Text = english
-	plate.GroupTransparency = 1
-	plate.Position = if still then CALLOUT_REST else CALLOUT_REST + UDim2.fromOffset(-48, 0)
-	parts.wipe.Offset = if still then Vector2.new(0.6, 0) else Vector2.new(-0.6, 0)
-	plate.Visible = true
-
-	tween(plate, duration * 0.2, { GroupTransparency = 0, Position = CALLOUT_REST })
-	if not still then
-		tween(parts.wipe, duration * 0.32, { Offset = Vector2.new(0.6, 0) }, Enum.EasingStyle.Sine)
-	end
-	task.delay(duration * 0.68, function()
-		if token == calloutToken and plate.Parent then
-			tween(plate, duration * 0.32, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		end
-	end)
-	task.delay(duration, function()
-		if token == calloutToken and plate.Parent then
-			plate.Visible = false
-		end
-	end)
-end
-
 -- Death of a unit: its figure fades and shrinks into a small ink puff, then `onDone` runs so the
 -- caller can remove the unit. `onDone` is scheduled by time, never by a tween's Completed signal, so a
 -- cancelled or overwritten tween can not leave a half-faded figure behind.
-function CombatVFX.dissolve(figure: CanvasGroup, scale: UIScale?, at: UDim2, onDone: () -> ())
-	local duration = seconds(T.DISSOLVE_SECONDS)
+function CombatVFX.dissolve(figure: CanvasGroup, scale: UIScale?, at: UDim2, onDone: () -> (), exact: number?)
+	local duration = exact or seconds(T.DISSOLVE_SECONDS)
 	tween(figure, duration, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	if scale then
 		tween(scale, duration, { Scale = scale.Scale * 0.82 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -703,7 +498,6 @@ function CombatVFX.clear()
 	end
 	table.clear(active)
 	activeCount = 0
-	banner = nil
 	-- Fighters of the previous battle are gone: drop their tweens and any hit-stop over them.
 	for t in fighterTweens do
 		t:Cancel()
@@ -711,13 +505,9 @@ function CombatVFX.clear()
 	table.clear(fighterTweens)
 	freezeToken += 1
 	frozenUntil = 0
-	calloutToken += 1
-	if calloutParts then
-		calloutParts.plate.Visible = false
-	end
 end
 
--- Called when an attack lands: one styled arc per target (capped), a flash ring and a damage number.
+-- Called when an attack lands: one styled arc and a flash ring per target (capped).
 function CombatVFX.strike(info: StrikeInfo)
 	local style = info.style
 	if #info.hits > 0 then
@@ -732,97 +522,10 @@ function CombatVFX.strike(info: StrikeInfo)
 			arc(style, center, info.facing)
 			flash(if hit.crit then CombatVFXConfig.Callouts.crit.color else style.flash, center, hit.crit)
 		end
-		number(hit)
 	end
 	if info.crit and not info.ultimate and not info.calledOut then
 		techniqueTag(style, info.from)
 	end
-end
-
--- Single lacquer banner across the top of the courtyard; a new ultimate replaces the previous one.
-function CombatVFX.ultimate(style: Style, skill: string)
-	if banner then
-		release(banner)
-		banner = nil
-	end
-	local callout = CombatVFXConfig.Callouts.ultimate
-	local duration = seconds(T.BANNER_SECONDS)
-	local start = UDim2.new(0.5, -16, 0.08, 0)
-	local plate: CanvasGroup = make("CanvasGroup", {
-		Name = "UltimateBanner",
-		Size = UDim2.fromOffset(0, 46),
-		AutomaticSize = Enum.AutomaticSize.X,
-		Position = start,
-		AnchorPoint = Vector2.new(0.5, 0),
-		BackgroundColor3 = P.CrimsonDeep,
-		GroupTransparency = 1,
-		ZIndex = 10,
-	})
-	make("UICorner", { CornerRadius = UDim.new(0, 6) }, plate)
-	make("UIStroke", { Color = P.Gold, Thickness = 1.5 }, plate)
-	make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 18) }, plate)
-	make("UIListLayout", {
-		FillDirection = Enum.FillDirection.Horizontal,
-		VerticalAlignment = Enum.VerticalAlignment.Center,
-		Padding = UDim.new(0, 10),
-		SortOrder = Enum.SortOrder.LayoutOrder,
-	}, plate)
-	local seal: Frame = make("Frame", {
-		Size = UDim2.fromOffset(32, 32),
-		BackgroundColor3 = P.Parchment,
-		LayoutOrder = 1,
-		ZIndex = 11,
-	}, plate)
-	make("UICorner", { CornerRadius = UDim.new(0, 6) }, seal)
-	make("TextLabel", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		Text = style.glyph,
-		TextSize = 20,
-		TextColor3 = P.CrimsonDeep,
-		FontFace = TITLE_FONT,
-		ZIndex = 12,
-	}, seal)
-	local copy: Frame = make("Frame", {
-		Size = UDim2.fromOffset(0, 40),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundTransparency = 1,
-		LayoutOrder = 2,
-		ZIndex = 11,
-	}, plate)
-	make("TextLabel", {
-		Size = UDim2.fromOffset(0, 14),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundTransparency = 1,
-		Text = `{callout.text} · {style.school}`,
-		TextSize = 15,
-		TextColor3 = P.GoldPale,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		FontFace = BOLD_FONT,
-		ZIndex = 12,
-	}, copy)
-	make("TextLabel", {
-		Size = UDim2.fromOffset(0, 24),
-		Position = UDim2.fromOffset(0, 15),
-		AutomaticSize = Enum.AutomaticSize.X,
-		BackgroundTransparency = 1,
-		Text = `{callout.glyph} · {skill}`,
-		TextSize = 20,
-		TextColor3 = callout.color,
-		TextStrokeColor3 = callout.stroke,
-		TextStrokeTransparency = 0.4,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		FontFace = TITLE_FONT,
-		ZIndex = 12,
-	}, copy)
-	banner = plate
-	track(plate, duration + 0.05)
-	tween(plate, duration * 0.22, { GroupTransparency = 0, Position = UDim2.new(0.5, 0, 0.08, 0) })
-	task.delay(duration * 0.75, function()
-		if plate.Parent then
-			tween(plate, duration * 0.25, { GroupTransparency = 1, Position = UDim2.new(0.5, 16, 0.08, 0) })
-		end
-	end)
 end
 
 return CombatVFX
