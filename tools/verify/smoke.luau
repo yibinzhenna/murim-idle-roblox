@@ -2467,6 +2467,111 @@ else
 		end
 		break
 	end
+	-- Charge plaque: every story boss's technique reads in full. Each boss spawns already gathering force;
+	-- its plaque must show both names untruncated, at readable sizes, on a plate that stays on screen.
+	if not problem then
+		local source = fs.readFile("src/ReplicatedStorage/Shared/Techniques.luau")
+		local byBoss = luau.load(source, { debugName = "Techniques" })().ByBoss
+		local field = findPath(playerGui, "MurimArena/Root/Field")
+		local plaque = field and findPath(field, "CombatFeel/ChargePlaque")
+		local english = plaque and findPath(plaque, "English")
+		local hanzi = plaque and findPath(plaque, "Hanzi")
+		local ids = {}
+		for id in byBoss do
+			table.insert(ids, id)
+		end
+		table.sort(ids)
+		-- Widths in the plaque's own pixels. Merriweather ExtraBold averages under 0.7 em a letter and a
+		-- hanzi is one em, so these estimates err on the wide side.
+		local function room(label: any): number
+			return plaque.Size.X.Offset * label.Size.X.Scale + label.Size.X.Offset
+		end
+		local shown = 0
+		for index, id in ids do
+			if not (plaque and english and hanzi) then
+				break
+			end
+			local technique = byBoss[id]
+			local boss = unit("e1", "enemy", 1, 900, true)
+			boss.techniqueId = id
+			boss.charging = technique.chargeTurns
+			toClient(battleStart, {
+				id = 910000 + index,
+				mode = "story",
+				stage = 1,
+				stageName = "Smoke",
+				wave = 1,
+				wavesPerStage = 3,
+				roundCap = 15,
+				allies = { unit("a1", "ally", 1, 500, false) },
+				enemies = { boss },
+				reward = { gold = 1, gems = 0, scrolls = 0, xp = 1 },
+			})
+			if
+				not settled(function()
+					return plaque.Visible and english.Text == technique.english and hanzi.Text == technique.hanzi
+				end)
+			then
+				fail("combat fx", `charge plaque for {id} shows "{english.Text}" / {hanzi.Text}`)
+				continue
+			end
+			shown += 1
+			local englishWidth = #technique.english * english.TextSize * 0.7
+			local hanziWidth = (utf8.len(technique.hanzi) or 99) * hanzi.TextSize
+			local truncate = english.TextTruncate
+			local cut = truncate ~= nil and not string.find(tostring(truncate), "None", 1, true)
+			if cut or english.TextWrapped or english.TextScaled then
+				fail("combat fx", `charge plaque English for {id} may truncate, wrap or shrink`)
+			elseif englishWidth > room(english) or english.TextSize > english.Size.Y.Offset then
+				fail("combat fx", `"{technique.english}" needs {englishWidth}px of {room(english)}px on the plaque`)
+			elseif hanziWidth > room(hanzi) or hanzi.TextSize > hanzi.Size.Y.Offset then
+				fail("combat fx", `{technique.hanzi} needs {hanziWidth}px of {room(hanzi)}px on the plaque`)
+			elseif english.Position.Y.Offset + english.Size.Y.Offset > plaque.Size.Y.Offset then
+				fail("combat fx", "charge plaque English row hangs below the plate")
+			elseif hanzi.TextSize < 26 or english.TextSize < 15 then
+				fail("combat fx", `charge plaque text for {id} is {hanzi.TextSize}px / {english.TextSize}px`)
+			elseif LAYOUT then
+				local box = layoutOf(plaque)
+				if renderedText(english) < 14.95 or renderedText(hanzi) < 25.95 then
+					fail(
+						"combat fx",
+						`charge plaque for {id} renders at {renderedText(hanzi)}px / {renderedText(english)}px`
+					)
+				elseif box.x < 0 or box.y < 0 or box.x + box.w > VIEW_W or box.y + box.h > VIEW_H then
+					fail("combat fx", `charge plaque is off screen: {box.w}x{box.h} at ({box.x},{box.y})`)
+				elseif index == 1 then
+					measureText("charge plaque", "technique hanzi", hanzi, 26)
+					measureText("charge plaque", "technique English", english, 15)
+					table.insert(
+						measurements,
+						string.format(
+							"%-34s %.0fx%.0f at (%.0f,%.0f)",
+							"charge plaque: plate",
+							box.w,
+							box.h,
+							box.x,
+							box.y
+						)
+					)
+				end
+			end
+		end
+		if shown < 35 then
+			fail("combat fx", `the charge plaque showed for {shown} of {#ids} story bosses`)
+		end
+		-- The fight ends with the boss still gathering force: the plaque goes with it.
+		toClient(remoteNamed("BattleEnd"), {
+			id = 910000 + #ids,
+			mode = "story",
+			result = "defeat",
+			firstClear = false,
+		})
+		if plaque and not settled(function()
+			return not plaque.Visible
+		end) then
+			fail("combat fx", "the charge plaque outlasted the battle")
+		end
+	end
 	METHODS.SetAttribute(player, INTRO_FINISHED, gateBefore)
 	for remote in mutedRemotes do
 		mutedRemotes[remote] = nil
