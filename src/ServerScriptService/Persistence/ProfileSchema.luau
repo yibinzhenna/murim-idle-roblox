@@ -12,6 +12,7 @@ local Characters = require(ReplicatedStorage.Shared.Characters)
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local Gear = require(ReplicatedStorage.Shared.Gear)
 local GearConfig = require(ReplicatedStorage.GearConfig)
+local OnboardingConfig = require(ReplicatedStorage.Shared.OnboardingConfig)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 local SectConfig = require(ReplicatedStorage.Shared.SectConfig)
@@ -54,6 +55,7 @@ export type Profile = {
 	bounties: BountyConfig.SaveData,
 	rebirth: RebirthConfig.SaveData,
 	archive: ArchiveConfig.SaveData,
+	onboardingStep: number,
 }
 
 local ProfileSchema = {
@@ -92,6 +94,7 @@ function ProfileSchema.createDefault(): Profile
 		bounties = BountyConfig.createDefault(),
 		rebirth = RebirthConfig.createDefault(),
 		archive = ArchiveConfig.createDefault(),
+		onboardingStep = 0,
 	}
 end
 
@@ -227,11 +230,15 @@ function ProfileSchema.migrate(raw: unknown): (Profile, boolean)
 		rebirth = RebirthConfig.sanitize(data.rebirth),
 		-- Optional Archive of Deeds key added without a version bump; missing data starts with no deeds sealed.
 		archive = ArchiveConfig.sanitize(data.archive),
+		onboardingStep = 0,
 	}
 	-- Optional key added without a version bump; missing or invalid data falls back to an empty sect.
 	profile.sect = SectConfig.sanitize(data.sect, profile.characters, profile.realm)
 	-- Optional Heroes / Lineup key; nil means the default starter roster.
 	profile.heroes = LineupSaveData.sanitize(data.heroes)
+	-- Optional onboarding key added without a version bump; missing data starts the guide unless the player
+	-- already cleared Stage 1, who skips it.
+	profile.onboardingStep = OnboardingConfig.sanitize(data.onboardingStep, profile.stages.highestCleared)
 
 	return profile, storedVersion <= ProfileSchema.VERSION
 end
