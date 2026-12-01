@@ -23,6 +23,8 @@ local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
+script.Parent:WaitForChild("BreakthroughCinematicFX")
+local BreakthroughCinematicFX = require(script.Parent.BreakthroughCinematicFX)
 local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
 local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
 local Realms = require(ReplicatedStorage.Shared.Realms)
@@ -423,6 +425,10 @@ local function onStateSync(payload: unknown)
 	local realmName = if typeof(data.realmName) == "string"
 		then string.sub(data.realmName, 1, 48)
 		else Realms[realmIndex].name
+	-- BreakthroughCinematic: the Heavenly Tribulation cinematic takes over; the ink moment below is the fallback.
+	if BreakthroughCinematicFX.play(previous, realmIndex) then
+		return
+	end
 	playBreakthrough(previous, realmIndex, realmName)
 end
 

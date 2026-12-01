@@ -13,6 +13,7 @@
 	   Audio          tools/verify/audio.luau: intro gate, arena cues, hit variants, asset library.
 	   Info tips      tools/verify/infotip.luau: InfoContent entries, seal placements, text and tap sizes.
 	   Combat feel    tools/verify/combatfeel.luau: damage tiers, hit-stop window, ReduceMotion, pool caps.
+	   Breakthrough   tools/verify/breakthroughcinematic.luau: the 天劫 cinematic's timeline spec.
 	5. Boot smoke     tools/verify/smoke.luau against the built place (also plays the prologue cinematic,
 	                  the Skip plaque and an Act I dialogue scene), then again at 844x390 (phone) and
 	                  1024x768 (tablet) with the layout checks on.
@@ -364,6 +365,7 @@ local textSizeChecks, routedPanels = 0, 0
 local inkTextFiles, inkTextChecks = 0, 0
 local INK_TEXT_FILES: { [string]: boolean } = {
 	["src/ReplicatedStorage/Shared/InfoTip.luau"] = true,
+	["src/StarterPlayer/StarterPlayerScripts/BreakthroughCinematicFX.luau"] = true,
 	["src/StarterPlayer/StarterPlayerScripts/HeroesLineupUI.client.luau"] = true,
 	["src/StarterPlayer/StarterPlayerScripts/OnboardingUI.client.luau"] = true,
 	["src/StarterPlayer/StarterPlayerScripts/PrologueCinematic.luau"] = true,
@@ -561,6 +563,9 @@ tool("info tips", "lune", { "run", "tools/verify/infotip.luau" }, lastLines(2))
 
 -- Combat feel rules: damage tiers, hit-stop / knockback / shake, ReduceMotion, intro gate, pool caps.
 tool("combat feel", "lune", { "run", "tools/verify/combatfeel.luau" }, lastLines(2))
+
+-- BreakthroughCinematic: timeline spec (beat order, 4-6s, ReduceMotion, flash rate <= 3 Hz, seal from config).
+tool("breakthrough cinematic", "lune", { "run", "tools/verify/breakthroughcinematic.luau" }, lastLines(2))
 
 if not STATIC_ONLY then
 	tool("rojo build", "rojo", { "build", "-o", BUILD_PATH })
