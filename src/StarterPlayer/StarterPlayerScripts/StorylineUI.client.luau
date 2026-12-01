@@ -362,9 +362,12 @@ render = function()
 	actTitle.Text = `Act {act.numeral} · {act.title}`
 	local actCleared = math.clamp(highest - act.firstStage + 1, 0, act.lastStage - act.firstStage + 1)
 	local actTotal = act.lastStage - act.firstStage + 1
+	-- Act I has no act before it, and the first render runs before the server's snapshot arrives.
+	local previousAct = StorylineConfig.getAct(act.number - 1)
 	progressLabel.Text = if actOpen
 		then `Cleared {actCleared} / {actTotal}  ·  Team power {formatNumber(teamPower)}`
-		else `Sealed · Clear Act {(StorylineConfig.getAct(act.number - 1) :: Act).numeral} to enter`
+		elseif previousAct then `Sealed · Clear Act {previousAct.numeral} to enter`
+		else "Unrolling the chronicle…"
 	for number, tab in tabs do
 		local selected = number == selectedAct
 		local open = s ~= nil and StorylineConfig.isActUnlocked(s, number)

@@ -94,6 +94,13 @@ do
 	returning:SetAttribute(IntroGate.STORY_DONE_ATTRIBUTE, true)
 	IntroGate.watch(returning)
 	check(IntroGate.isOpen(returning), "returning player: open as soon as both inputs are known")
+
+	local broken = fakePlayer()
+	broken:SetAttribute(ONBOARDING.ATTRIBUTE, 0)
+	IntroGate.watch(broken)
+	check(not IntroGate.isOpen(broken), "broken intro: shut until the fault is reported")
+	broken:SetAttribute(IntroGate.ABORTED_ATTRIBUTE, true)
+	check(IntroGate.isOpen(broken), "an intro that failed and was cleared must open the gate")
 end
 
 -- Audio config --------------------------------------------------------------------------------------
