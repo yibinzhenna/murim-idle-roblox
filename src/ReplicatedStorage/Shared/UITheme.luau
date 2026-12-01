@@ -127,11 +127,42 @@ local UITheme = {
 		HanziMin = 26,
 		Hanzi = 28,
 		HanziSeal = 40,
+		-- Heroes / Generals hall
+		HeroName = 18,
+		CardLine = 15,
+		Tab = 17,
+		Filter = 16,
+		Badge = 15,
 	},
 }
 
 UITheme.Colors.HanziCream = Color3.fromRGB(245, 230, 196) -- #F5E6C4, on crimson / lacquer
 UITheme.Colors.HanziInk = Color3.fromRGB(30, 18, 13) -- #1E120D, on parchment
+UITheme.Colors.TextGold = Color3.fromRGB(232, 195, 106) -- #E8C36A, accent text on lacquer / wood
+
+-- What a piece of text sits on. Ink is only ever legible on light parchment; everything darker (lacquer,
+-- rosewood, stone, sect-coloured plaques) takes cream or gold text with an ink outline.
+export type TextSurface = "parchment" | "dark"
+export type TextTone = "base" | "accent" | "soft"
+
+-- The one text colour rule: `UITheme.textOn("dark", "accent")` -> gold, `textOn("parchment")` -> ink.
+function UITheme.textOn(surface: TextSurface, tone: TextTone?): Color3
+	local colors = UITheme.Colors
+	if surface == "parchment" then
+		if tone == "accent" then
+			return colors.Cinnabar
+		elseif tone == "soft" then
+			return colors.InkSoft
+		end
+		return colors.HanziInk
+	end
+	if tone == "accent" then
+		return colors.TextGold
+	elseif tone == "soft" then
+		return colors.TextDim
+	end
+	return colors.HanziCream
+end
 
 -- True when the text holds any non-ASCII (in this game: Chinese) character.
 function UITheme.isHanzi(text: string): boolean

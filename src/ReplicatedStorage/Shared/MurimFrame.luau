@@ -10,6 +10,8 @@ local Colors = UITheme.Colors
 local Faces = UITheme.Faces
 
 local MurimFrame = {}
+type TextSurface = "parchment" | "dark" -- mirrors UITheme.textOn
+type TextTone = "base" | "accent" | "soft"
 
 MurimFrame.PAPER_TOP = Color3.fromRGB(245, 233, 206) -- #F5E9CE
 MurimFrame.PAPER_BOTTOM = Color3.fromRGB(229, 210, 167) -- #E5D2A7
@@ -112,6 +114,21 @@ function MurimFrame.inkStroke(target: GuiObject, thickness: number?): UIStroke
 		Thickness = thickness or MurimFrame.STROKE,
 		LineJoinMode = Enum.LineJoinMode.Round,
 	}, target)
+end
+
+-- Applies the UITheme.textOn colour rule to a label or button: cream/gold with a soft ink outline on dark
+-- surfaces, plain ink (no outline) on parchment.
+function MurimFrame.textOn(target: GuiObject, surface: TextSurface, tone: TextTone?)
+	(target :: any).TextColor3 = UITheme.textOn(surface, tone)
+	if surface == "parchment" then
+		for _, child in target:GetChildren() do
+			if child:IsA("UIStroke") and child.ApplyStrokeMode == Enum.ApplyStrokeMode.Contextual then
+				child:Destroy()
+			end
+		end
+		return
+	end
+	MurimFrame.inkStroke(target, MurimFrame.STROKE).Transparency = 0.2
 end
 
 -- One horizontal rosewood roller with brass end caps, `ROLLER_HEIGHT` tall.
