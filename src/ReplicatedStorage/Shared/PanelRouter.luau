@@ -46,6 +46,9 @@ local rootOwners: { [Root]: { string } } = {}
 local rootTokens: { [Root]: number } = {}
 local listeners: { (string) -> () } = {}
 local shown: string = PanelRouter.NONE
+-- Every button that opens a panel, so a click that lands on a backdrop can still reach the button under it.
+local openers: { [Instance]: string } = {}
+local closerOwners: { [Instance]: { string } } = {}
 
 local function readAttribute(): string
 	local value = player:GetAttribute(PanelRouter.ATTRIBUTE)
@@ -187,6 +190,40 @@ function PanelRouter.backdrop(parent: Instance, transparency: number?): TextButt
 	return shade
 end
 
+-- Makes `button` toggle the panel `name` (the panel may register later, from another script).
+function PanelRouter.opener(button: TextButton, name: string)
+	openers[button] = name
+	button.Activated:Connect(function()
+		PanelRouter.toggle(name)
+	end)
+end
+
+-- The panel whose opener button sits under a click, if any. Backdrops cover the whole screen, including the
+-- dock and the bottom nav, so without this a click on another panel's button would only close the open one.
+local function openerUnder(input: InputObject?): string?
+	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+	if not input or not playerGui then
+		return nil
+	end
+	local ok, objects = pcall(function(): { GuiObject }
+		return playerGui:GetGuiObjectsAtPosition(input.Position.X, input.Position.Y)
+	end)
+	if not ok then
+		return nil
+	end
+	for _, object in objects do
+		local current: Instance? = object
+		while current and current ~= playerGui do
+			local name = openers[current]
+			if name then
+				return name
+			end
+			current = current.Parent
+		end
+	end
+	return nil
+end
+
 function PanelRouter.register(name: string, options: Options)
 	assert(panels[name] == nil, `panel {name} registered twice`)
 	local panel: Panel = {
@@ -215,14 +252,32 @@ function PanelRouter.register(name: string, options: Options)
 
 	local button = panel.button
 	if button then
-		button.Activated:Connect(function()
-			PanelRouter.toggle(name)
-		end)
+		PanelRouter.opener(button, name)
 	end
 	local closers: { TextButton } = panel.close or {}
 	for _, closer in closers do
-		closer.Activated:Connect(function()
-			PanelRouter.close(name)
+		-- Panels can share a closer (Gear and Shop share one backdrop), so each closer gets one handler that
+		-- acts for whichever of its panels is open; a handler per panel would undo the other's switch.
+		local owners = closerOwners[closer]
+		if owners then
+			table.insert(owners, name)
+			continue
+		end
+		local names = { name }
+		closerOwners[closer] = names
+		closer.Activated:Connect(function(input: InputObject?)
+			local open = readAttribute()
+			if not table.find(names, open) then
+				return
+			end
+			-- Only a full-screen backdrop passes the click through; an X always just closes.
+			local fullScreen = closer.Size.X.Scale >= 1 and closer.Size.Y.Scale >= 1
+			local target = if fullScreen then openerUnder(input) else nil
+			if target and target ~= open then
+				PanelRouter.open(target)
+			else
+				PanelRouter.close(open)
+			end
 		end)
 	end
 

@@ -379,7 +379,8 @@ for _, file in files do
 		end
 		-- The same positional argument after StyLua wrapped the call: a bare number above a colour.
 		local alone = string.match(line, "^%s*(%d+),%s*$")
-		if alone and string.find(lines[lineNumber + 1] or "", "^%s*[%a_]*C[%a_]*%.") then
+		local following = lines[lineNumber + 1] or ""
+		if alone and (string.find(following, "^%s*C%.") or string.find(following, "^%s*Colors%.")) then
 			table.insert(found, alone)
 		end
 		for _, size in found do
