@@ -279,7 +279,7 @@ local elementLabel = newLabel(
 	UDim2.fromOffset(328, 18),
 	"",
 	Faces.Body,
-	13,
+	15,
 	Colors.InkSoft
 )
 local weaponLabel =
@@ -300,7 +300,7 @@ newLabel(
 	UDim2.fromOffset(70, 22),
 	"Palette",
 	Faces.Body,
-	12,
+	15,
 	Colors.InkSoft
 )
 local swatches: { Frame } = {}
