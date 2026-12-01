@@ -354,6 +354,12 @@ local function playBreakthrough(fromIndex: number, toIndex: number, realmName: s
 	title.Position = if still then titleRest else titleRest + UDim2.fromOffset(0, 14)
 
 	local ended = false
+	local function remove()
+		moment:Destroy()
+		if currentMoment == moment then
+			currentMoment = nil
+		end
+	end
 	local function finish(fade: number)
 		if ended then
 			return
@@ -361,15 +367,15 @@ local function playBreakthrough(fromIndex: number, toIndex: number, realmName: s
 		ended = true
 		tween(content, fade, { GroupTransparency = 1 }, Enum.EasingDirection.In)
 		-- Timed, not tied to the tween finishing: the layer always goes away.
-		task.delay(fade, function()
-			moment:Destroy()
-			if currentMoment == moment then
-				currentMoment = nil
-			end
-		end)
+		task.delay(fade, remove)
 	end
 	moment.Activated:Connect(function()
-		finish(SKIP_FADE_SECONDS)
+		-- A tap while it is already fading out removes it at once.
+		if ended then
+			remove()
+		else
+			finish(SKIP_FADE_SECONDS)
+		end
 	end)
 	task.delay(FADE_AT, finish, FADE_SECONDS)
 
