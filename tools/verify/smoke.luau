@@ -2359,6 +2359,178 @@ else
 	end
 end
 
+-- 5a. Heavenly Tribulation Ladder: one rung per realm in Shared/Realms, the current one marked, a sane ETA
+-- with no Qi income, legible hanzi, and the climber going up a rung when a breakthrough lands.
+phase("realm ladder")
+do
+	local where = "realm ladder"
+	local sync = remoteNamed("StateSync")
+	local realmsModule = findPath(METHODS.GetService(game, "ReplicatedStorage"), "Shared/Realms")
+	local gui = findGui("RealmLadderUI")
+	local realms: any = nil
+	local live: any = nil
+	if sync and realmsModule then
+		asClient(function()
+			realms = requireModule(realmsModule)
+			signalOf(sync, "OnClientEvent"):Once(function(payload)
+				live = payload
+			end)
+		end)
+		waitUntil(6, function()
+			return live
+		end)
+	end
+	if not gui then
+		fail(where, "ScreenGui RealmLadderUI is missing")
+	elseif not (sync and realms and live) then
+		fail(where, "no StateSync / Shared.Realms to drive the ladder with")
+	else
+		mutedRemotes[sync] = true
+		local function send(realmIndex: number, qi: number)
+			local payload = copyAcrossBoundary(live)
+			payload.realmIndex, payload.realmName, payload.qi = realmIndex, realms[realmIndex].name, qi
+			toClient(sync, payload)
+			-- Longer than the ladder's minimum Qi/sec sample (0.4s of game time).
+			ltask.wait(2 / TIME_SCALE)
+		end
+		send(3, 500)
+		asClient(function()
+			METHODS.SetAttribute(player, "ActivePanel", "Ladder")
+		end)
+		ltask.wait(SETTLE)
+		checkPanels("open Ladder (realm ladder)", "Ladder")
+
+		-- On a phone the scroll lives inside the phone sheet, so everything is found by name.
+		local rungs = METHODS.FindFirstChild(gui, "Rungs", true)
+		local climber = rungs and METHODS.FindFirstChild(rungs, "Climber")
+		local function rungOf(index: number): any
+			return rungs and METHODS.FindFirstChild(rungs, "Rung_" .. realms[index].id)
+		end
+		local function checkRungs(current: number)
+			local marked = 0
+			for index, realm in realms do
+				local rung = rungOf(index)
+				local state = rung and S[rung].attrs.RungState
+				local expected = if index < current
+					then "passed"
+					elseif index == current then "current"
+					elseif index == current + 1 then "next"
+					else "locked"
+				if not rung then
+					fail(where, `realm {realm.id} has no rung`)
+					continue
+				elseif state ~= expected then
+					fail(where, `rung {realm.id} is "{state}" at realm {current}, expected "{expected}"`)
+				end
+				local hanzi = findPath(rung, "Plaque/Hanzi")
+				local status = findPath(rung, "Plaque/Status")
+				local mist = findPath(rung, "Plaque/Mist")
+				if not hanzi or hanzi.Text ~= realm.hanzi or hanzi.Text == "" then
+					fail(where, `rung {realm.id} hanzi is "{hanzi and hanzi.Text}", config says "{realm.hanzi}"`)
+				elseif current == 3 then
+					measureText(where, `{realm.id} hanzi`, hanzi, 26)
+				end
+				if state == "current" then
+					marked += 1
+					if not status or status.Text ~= "You are here" then
+						fail(where, `current rung {realm.id} is not marked "You are here"`)
+					end
+				end
+				if mist and mist.Visible ~= (expected == "locked") then
+					fail(where, `rung {realm.id} ({expected}) mist visible = {mist.Visible}`)
+				end
+			end
+			if marked ~= 1 then
+				fail(where, `{marked} rungs are marked current at realm {current}, expected exactly 1`)
+			end
+			if not climber or S[climber].attrs.Rung ~= current then
+				fail(where, `climber is on rung {climber and S[climber].attrs.Rung}, expected {current}`)
+			end
+		end
+		local function climberAt(index: number): boolean
+			local rung = rungOf(index)
+			return climber ~= nil
+				and rung ~= nil
+				and climber.Position.Y.Offset == rung.Position.Y.Offset + 46
+				and climber.GroupTransparency == 0
+		end
+		if not rungs then
+			fail(where, "the ladder has no Rungs list")
+		else
+			checkRungs(3)
+			if not climberAt(3) then
+				fail(where, "climber does not stand beside the current rung on open")
+			end
+			for _, name in { "TitleHanzi", "Title" } do
+				local title = METHODS.FindFirstChild(gui, name, true)
+				if not title or title.Text == "" then
+					fail(where, `header {name} is missing`)
+				elseif name == "TitleHanzi" then
+					measureText(where, "header hanzi", title, 26)
+				end
+			end
+
+			-- Next rung: Qi bar and ETA. Two syncs with the same Qi are 0 Qi/sec, which must read "—".
+			local trial = findPath(rungOf(4), "Plaque/Trial")
+			local eta = trial and METHODS.FindFirstChild(trial, "Eta")
+			local fill = trial and findPath(trial, "QiBar/Fill")
+			if not (eta and fill) then
+				fail(where, "the next rung has no Qi bar / ETA")
+			else
+				send(3, 500)
+				if eta.Text ~= "—" then
+					fail(where, `ETA at 0 Qi/sec reads "{eta.Text}", expected "—"`)
+				end
+				if math.abs(fill.Size.X.Scale - 500 / realms[4].qiRequired) > 0.001 then
+					fail(where, `Qi bar is at {fill.Size.X.Scale}, expected {500 / realms[4].qiRequired}`)
+				end
+				send(3, 600)
+				if not string.match(eta.Text, "^~%d+[smhd]") then
+					fail(where, `ETA with Qi income reads "{eta.Text}"`)
+				end
+				send(3, realms[4].qiRequired)
+				if eta.Text ~= "Ready" then
+					fail(where, `ETA with the threshold met reads "{eta.Text}"`)
+				end
+			end
+
+			-- Lightning strikes the next rung every few seconds of game time.
+			local lightning = METHODS.FindFirstChild(rungs, "Lightning")
+			local struck = lightning
+				and waitUntil(3, function()
+					return METHODS.FindFirstChild(lightning, "Bolt") ~= nil
+				end)
+			if not struck then
+				fail(where, "no lightning bolt was drawn above the next rung")
+			end
+
+			-- A breakthrough with the ladder open: the climber goes up one rung, by a climb or (ReduceMotion) a fade.
+			for _, case in { { 4, false, "climb" }, { 5, true, "fade" } } do
+				local index, still, kind = case[1], case[2], case[3]
+				METHODS.SetAttribute(player, "ReduceMotion", if still then true else nil)
+				send(index, realms[index].qiRequired)
+				checkRungs(index)
+				local arrived = waitUntil(3, function()
+					return S[climber].attrs.LastClimb == kind and climberAt(index)
+				end)
+				if not arrived then
+					fail(where, `breakthrough to realm {index}: climber did not arrive by a {kind}`)
+				end
+			end
+			METHODS.SetAttribute(player, "ReduceMotion", nil)
+			-- At the summit there is nothing left to strike.
+			send(#realms, realms[#realms].qiRequired)
+			checkRungs(#realms)
+		end
+		asClient(function()
+			METHODS.SetAttribute(player, "ActivePanel", "Battle")
+		end)
+		ltask.wait(SETTLE)
+		checkPanels("close Ladder (realm ladder)", nil)
+		mutedRemotes[sync] = nil
+	end
+end
+
 -- 5b. Elder Shen's onboarding scroll and its focus glow, at the first step ("I am ready").
 phase("onboarding")
 do

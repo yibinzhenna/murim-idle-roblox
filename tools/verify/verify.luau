@@ -547,6 +547,9 @@ end
 -- Pure-Luau state machine of the prologue cinematic (beats, cues, hold-to-skip, new-players-only rule).
 tool("prologue timeline", "lune", { "run", "tools/verify/prologue.luau" }, lastLines(2))
 
+-- Heavenly Tribulation Ladder rules (rung states, Qi/sec, ETA text) against Shared/Realms, headless.
+tool("realm ladder", "lune", { "run", "tools/verify/ladder.luau" }, lastLines(2))
+
 -- Intro audio gate, arena cue flags, hit variants and the verified asset library, headless.
 tool("audio gate", "lune", { "run", "tools/verify/audio.luau" }, lastLines(2))
 

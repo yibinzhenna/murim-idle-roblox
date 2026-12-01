@@ -6,6 +6,9 @@ export type Realm = {
 	qiRequired: number,
 	passiveQiPerSec: number,
 	meditateQiBonus: number,
+	-- Display only (Heavenly Tribulation Ladder): classical name and a one-line flavour caption.
+	hanzi: string,
+	flavor: string,
 }
 
 local Realms: { Realm } = {
@@ -15,6 +18,8 @@ local Realms: { Realm } = {
 		qiRequired = 0,
 		passiveQiPerSec = 1,
 		meditateQiBonus = 2,
+		hanzi = "煉氣一層",
+		flavor = "First breath of Qi stirs in the dantian.",
 	},
 	{
 		id = "qi_condensation_2",
@@ -22,6 +27,8 @@ local Realms: { Realm } = {
 		qiRequired = 100,
 		passiveQiPerSec = 2,
 		meditateQiBonus = 3,
+		hanzi = "煉氣二層",
+		flavor = "Qi flows through the twelve meridians.",
 	},
 	{
 		id = "qi_condensation_3",
@@ -29,6 +36,8 @@ local Realms: { Realm } = {
 		qiRequired = 300,
 		passiveQiPerSec = 4,
 		meditateQiBonus = 5,
+		hanzi = "煉氣三層",
+		flavor = "The breath gathers like a mountain spring.",
 	},
 	{
 		id = "foundation_establishment",
@@ -36,6 +45,8 @@ local Realms: { Realm } = {
 		qiRequired = 750,
 		passiveQiPerSec = 8,
 		meditateQiBonus = 10,
+		hanzi = "築基",
+		flavor = "A foundation of jade is laid within.",
 	},
 	{
 		id = "core_formation",
@@ -43,6 +54,8 @@ local Realms: { Realm } = {
 		qiRequired = 2000,
 		passiveQiPerSec = 15,
 		meditateQiBonus = 20,
+		hanzi = "結丹",
+		flavor = "Qi condenses into a golden core.",
 	},
 	{
 		id = "nascent_soul",
@@ -50,6 +63,8 @@ local Realms: { Realm } = {
 		qiRequired = 5000,
 		passiveQiPerSec = 30,
 		meditateQiBonus = 40,
+		hanzi = "元嬰",
+		flavor = "The soul awakens and walks the clouds.",
 	},
 	{
 		id = "heavenly_tribulation",
@@ -57,6 +72,8 @@ local Realms: { Realm } = {
 		qiRequired = 15000,
 		passiveQiPerSec = 60,
 		meditateQiBonus = 80,
+		hanzi = "渡劫",
+		flavor = "Stand beneath the lightning of Heaven.",
 	},
 }
 
