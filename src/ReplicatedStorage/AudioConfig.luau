@@ -148,6 +148,14 @@ AudioConfig.Cues = {
 	gong = cue("0", 0.34, 1.5, 1, { jitter = false }),
 	thunder = cue("0", 0.3, 0.35, 2, { pitch = 0.92 }),
 	crit_impact = cue("0", 0.24, 0.12, 2),
+	-- TODO(audio): prologue cinematic hooks (see Shared/PrologueTimeline.Sfx). Id 0 = silent until a real
+	-- asset id is pasted here or a Sound of the same name is authored in SoundService.MurimAudio.
+	prologue_ink_drop = cue("0", 0.22, 0.2, 1, { jitter = false }), -- TODO: one water/ink drop
+	prologue_cup_shatter = cue("0", 0.3, 0.5, 1, { jitter = false }), -- TODO: porcelain cup shattering
+	prologue_blade = cue("0", 0.3, 0.5, 1, { jitter = false }), -- TODO: single blade strike / stab
+	prologue_paper_tear = cue("0", 0.3, 0.5, 1, { jitter = false }), -- TODO: long paper tear
+	prologue_heartbeat = cue("0", 0.28, 0.3, 1, { jitter = false }), -- TODO: one low heartbeat thump
+	prologue_title_slam = cue("0", 0.34, 1, 1, { jitter = false }), -- TODO: taiko / gong hit for the title
 } :: { [string]: Cue }
 
 function AudioConfig.normalizeId(value: unknown): string?
