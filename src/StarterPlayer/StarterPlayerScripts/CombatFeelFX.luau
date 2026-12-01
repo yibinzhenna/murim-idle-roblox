@@ -164,6 +164,20 @@ local function round(parent: Instance, radius: UDim?)
 	make("UICorner", { CornerRadius = radius or UDim.new(0.5, 0) }, parent)
 end
 
+-- Lacquer fill of a banner. It is its own frame because a UIGradient placed on a CanvasGroup tints
+-- everything the group draws, text included.
+local function lacquer(plate: CanvasGroup, z: number): UIGradient
+	local fill: Frame = make("Frame", {
+		Name = "Fill",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = WHITE,
+		BorderSizePixel = 0,
+		ZIndex = z,
+	}, plate)
+	round(fill, UDim.new(0, 8))
+	return make("UIGradient", { Rotation = 90 }, fill)
+end
+
 -- Builders (run once, in mount) -------------------------------------------------------------------------
 
 local function buildNumber(parent: Frame): NumberSlot
@@ -287,7 +301,7 @@ local function buildBanner(parent: Frame): Banner
 		Size = UDim2.fromOffset(470, 96),
 		Position = BANNER_REST,
 		AnchorPoint = Vector2.new(0.5, 0),
-		BackgroundColor3 = WHITE,
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		GroupTransparency = 1,
 		Visible = false,
@@ -296,7 +310,7 @@ local function buildBanner(parent: Frame): Banner
 	local scale: UIScale = make("UIScale", {}, plate)
 	round(plate, UDim.new(0, 8))
 	local trim: UIStroke = make("UIStroke", { Color = Colors.Gold, Thickness = 2.5 }, plate)
-	local fill: UIGradient = make("UIGradient", { Rotation = 90 }, plate)
+	local fill = lacquer(plate, 11)
 	-- Incised inner line of the lacquer board.
 	local groove: Frame = make("Frame", {
 		Name = "Groove",
@@ -394,7 +408,7 @@ local function buildStamp(parent: Frame): Stamp
 		Size = UDim2.fromOffset(330, 76),
 		Position = STAMP_REST,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundColor3 = WHITE,
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		GroupTransparency = 1,
 		Rotation = -3,
@@ -404,7 +418,7 @@ local function buildStamp(parent: Frame): Stamp
 	local scale: UIScale = make("UIScale", {}, plate)
 	round(plate, UDim.new(0, 8))
 	make("UIStroke", { Color = Colors.Gold, Thickness = 3 }, plate)
-	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(Colors.LacquerLight, Colors.Lacquer) }, plate)
+	lacquer(plate, 13).Color = ColorSequence.new(Colors.LacquerLight, Colors.Lacquer)
 	local groove: Frame = make("Frame", {
 		Size = UDim2.new(1, -12, 1, -12),
 		Position = UDim2.fromOffset(6, 6),
