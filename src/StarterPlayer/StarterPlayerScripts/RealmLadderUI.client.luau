@@ -18,6 +18,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
+local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
@@ -166,6 +167,7 @@ screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 6
 
 local toggle = MurimFrame.dockButton(screenGui, playerGui, "Ladder", "劫", "Ladder")
+InfoTip.attachDock(toggle, "Ladder")
 
 local shade = PanelRouter.backdrop(screenGui)
 PanelRouter.hide(shade)

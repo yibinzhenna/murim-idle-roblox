@@ -25,6 +25,7 @@ local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 local SectConfig = require(script.Parent.SectConfig)
 local StorylineConfig = require(script.Parent.StorylineConfig)
 local SummoningConfig = require(script.Parent.SummoningConfig)
+local Summons = require(script.Parent.Summons)
 
 export type Entry = {
 	title: string,
@@ -37,8 +38,8 @@ local InfoContent = {}
 
 InfoContent.MIN_BULLETS = 2
 InfoContent.MAX_BULLETS = 4
--- The eight HUD dock plaques (MurimFrame.DOCK_SLOTS); each carries the seal of the same id.
-InfoContent.DOCK_IDS = { "Bounty", "Rebirth", "Deeds", "Codex", "Gear", "Shop", "Alchemy", "Sect" }
+-- The HUD dock plaques (MurimFrame.DOCK_SLOTS); each carries the seal of the same id.
+InfoContent.DOCK_IDS = { "Bounty", "Rebirth", "Deeds", "Codex", "Ladder", "Gear", "Shop", "Alchemy", "Sect" }
 
 InfoContent.Entries = {} :: { [string]: Entry }
 
@@ -265,6 +266,23 @@ define("Shop", function(): Entry
 		what = "The Pavilion of Treasures, where Gems buy Coins, Spirit Stones and Refinement Scrolls.",
 		how = how,
 		tip = "Gems come from bounties, deeds and story stages. Spend them where you are stuck.",
+	}
+end)
+
+define("Ladder", function(): Entry
+	local first, last = Realms[1], Realms[#Realms]
+	return {
+		title = "Tribulation Ladder",
+		what = "The road of cultivation: every realm you have passed, and the ones still above you.",
+		how = {
+			`{num(#Realms)} realms, from {first.name} up to {last.name}, which asks for {num(last.qiRequired)} Qi.`,
+			"The bar on the next rung shows your Qi so far. The time beside it is a guess from how fast your Qi flows right now.",
+			"When the bar is full, press Break Through. The server checks your Qi, so it only works once you truly have enough.",
+			`A breakthrough keeps your Qi, pays {num(Summons.BREAKTHROUGH_REWARD)} Spirit Stones and quickens your own Qi, from {num(
+				first.passiveQiPerSec
+			)} a second at the bottom to {num(last.passiveQiPerSec)} at the top.`,
+		},
+		tip = "Pills and disciples fill the bar faster.",
 	}
 end)
 

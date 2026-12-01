@@ -8,7 +8,7 @@
 	  * every entry has a title, a "what it is" line, 2-4 "how it works" bullets and a tip, with no unfilled
 	    value in the text and nothing too long to scan;
 	  * every seal placed in src/ (`InfoTip.attach` / `InfoTip.attachDock`) names an entry, every entry is
-	    placed, and each of the eight HUD dock plaques carries exactly one seal;
+	    placed, and each HUD dock plaque (MurimFrame.DOCK_SLOTS) carries exactly one seal;
 	  * the card's text sizes, the seal's size and its tap target follow the house rules.
 	-v prints every entry as the player reads it.
 ]]
@@ -244,7 +244,7 @@ local slots: { string } = {}
 for name in string.gmatch(slotBlock, "([%a_]+)%s*=%s*%d+") do
 	table.insert(slots, name)
 end
-check(#slots == 8, `expected 8 dock slots in MurimFrame.DOCK_SLOTS, found {#slots}`)
+check(#slots >= 8, `expected at least 8 dock slots in MurimFrame.DOCK_SLOTS, found {#slots}`)
 check(#InfoContent.DOCK_IDS == #slots, `InfoContent.DOCK_IDS lists {#InfoContent.DOCK_IDS} ids for {#slots} dock slots`)
 for _, name in slots do
 	check(table.find(InfoContent.DOCK_IDS, name) ~= nil, `dock slot {name} is missing from InfoContent.DOCK_IDS`)
@@ -310,6 +310,7 @@ local seal, hit = constants.SEAL_SIZE or 0, constants.HIT_SIZE or 0
 local touchMin = numberOf(viewportSource, "Viewport%.TOUCH_MIN%s*=%s*(%d+)")
 local gapMin = numberOf(viewportSource, "Viewport%.GAP_MIN%s*=%s*(%d+)")
 local dockGap = numberOf(frameSource, "MurimFrame%.DOCK_GAP%s*=%s*(%d+)")
+local dockPad = numberOf(frameSource, "MurimFrame%.DOCK_PAD%s*=%s*(%d+)")
 local overhang = numberOf(tipSource, "\nlocal DOCK_OVERHANG%s*=%s*(%d+)")
 check(seal >= SEAL_MIN and seal <= SEAL_MAX, `InfoTip.SEAL_SIZE is {seal}px, expected {SEAL_MIN}-{SEAL_MAX}px`)
 check(hit >= seal, `InfoTip.HIT_SIZE ({hit}px) is smaller than the seal ({seal}px)`)
@@ -317,6 +318,14 @@ check(touchMin >= 44, `Viewport.TOUCH_MIN is {touchMin}px, under 44px`)
 check(
 	string.find(tipSource, "if phone then Viewport.TOUCH_MIN else InfoTip.HIT_SIZE", 1, true) ~= nil,
 	"InfoTip no longer sizes a phone seal's tap target with Viewport.TOUCH_MIN"
+)
+-- A seal's tap target only reaches up and to the right of its plaque, and never further than the dock board's own
+-- padding, so it stays on the board at every size (the board is what sits beside the Story medallion).
+check(overhang <= dockPad, `DOCK_OVERHANG {overhang}px reaches past the dock board's {dockPad}px padding`)
+check(gapMin / 2 <= dockPad, `the phone overhang {gapMin / 2}px reaches past the dock board's {dockPad}px padding`)
+check(
+	string.find(tipSource, "placement.button.Position = UDim2.new(1, over, 0, -over)", 1, true) ~= nil,
+	"a dock seal's tap target must hang off the plaque's top-right corner only"
 )
 -- Two neighbouring plaques' seals may each reach at most half of the gap between them.
 check(overhang * 2 <= dockGap, `DOCK_OVERHANG {overhang}px reaches past half of the {dockGap}px dock gap`)

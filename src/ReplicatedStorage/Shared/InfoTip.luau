@@ -8,8 +8,9 @@
 	Shared/InfoContent, keyed by `id`.
 
 	The seal is drawn SEAL_SIZE wide, but the button around it is HIT_SIZE (Viewport.TOUCH_MIN on a phone).
-	On a dock plaque that button stays inside the plaque apart from a few pixels of the gap around it, so it
-	never reaches a neighbouring plaque.
+	On a dock plaque that button stays inside the plaque apart from a few pixels above and to its right: less
+	than half the gap to the next plaque and less than the dock board's padding, so it never reaches a
+	neighbouring plaque or leaves the board.
 
 	The card is an overlay in its own ScreenGui above every panel. It is not a PanelRouter panel and never
 	touches ActivePanel: one card at a time, closed by a tap outside it, its close seal, Escape / gamepad B,
