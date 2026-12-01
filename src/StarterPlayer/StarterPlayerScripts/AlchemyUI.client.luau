@@ -15,6 +15,7 @@ local PillConfig = require(ReplicatedStorage.Shared.PillConfig)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
 type Snapshot = AlchemyConfig.Snapshot
 
@@ -114,8 +115,9 @@ panel.Position = HIDDEN_POSITION
 panel.Size = UDim2.fromOffset(360, 440)
 panel.BackgroundColor3 = Colors.Parchment
 panel.GroupTransparency = 1
-panel.Visible = false
+panel.Active = true
 panel.Parent = screenGui
+local backdrop = PanelRouter.backdrop(screenGui, 0.7)
 corner(panel, UITheme.Sizes.CornerRadius)
 stroke(panel, Colors.GoldMuted, 0.2)
 
@@ -198,26 +200,27 @@ local function row(order: number, height: number, glyph: string, title: string, 
 	local tile = label(frame, glyph, {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 8, 0.5, 0),
-		Size = UDim2.fromOffset(30, 30),
+		Size = UDim2.fromOffset(38, 38),
 		BackgroundTransparency = 0.1,
 		BackgroundColor3 = Colors.JadeDark:Lerp(INK, 0.45),
-		TextColor3 = Colors.Parchment,
+		TextColor3 = UITheme.Colors.HanziCream,
 		TextXAlignment = Enum.TextXAlignment.Center,
-		TextSize = 18,
+		FontFace = UITheme.Faces.Hanzi,
+		TextSize = UITheme.TextSize.HanziMin,
 	})
 	corner(tile, 4)
 
 	label(frame, title, {
-		Position = UDim2.fromOffset(46, 4),
-		Size = UDim2.new(1, -130, 0, 18),
-		TextSize = UITheme.Sizes.SmallText + 1,
+		Position = UDim2.fromOffset(54, 3),
+		Size = UDim2.new(1, -138, 0, 19),
+		TextSize = UITheme.TextSize.Small,
 	})
 	for index, line in lines do
 		label(frame, line, {
-			Position = UDim2.fromOffset(46, 4 + index * 17),
-			Size = UDim2.new(1, -130, 0, 16),
+			Position = UDim2.fromOffset(54, 4 + index * 18),
+			Size = UDim2.new(1, -138, 0, 17),
 			TextColor3 = INK_SOFT,
-			TextSize = UITheme.Sizes.SmallText - 1,
+			TextSize = UITheme.TextSize.Min,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 		})
 	end
@@ -294,7 +297,7 @@ local function render()
 		local detail = if rate > 0
 			then `{data.herbs[herb.id] or 0} / {HerbConfig.MAX_STORED}  ·  +{math.floor(rate * 10 + 0.5) / 10}/h`
 			else `Ripens at {(Realms[herb.unlockRealm] or Realms[1]).name}`
-		row(order, 42, herb.glyph, `{herb.name}  ·  {herb.rarity}`, { detail })
+		row(order, 46, herb.glyph, `{herb.name}  ·  {herb.rarity}`, { detail })
 	end
 
 	order += 1
@@ -302,7 +305,7 @@ local function render()
 	for _, pill in PillConfig.List do
 		order += 1
 		local held = data.pills[pill.id] or 0
-		local frame = row(order, 60, pill.glyph, `{pill.name}  ·  held {held}`, {
+		local frame = row(order, 64, pill.glyph, `{pill.name}  ·  held {held}`, {
 			describeEffect(pill),
 			describeRecipe(pill),
 		})
@@ -334,24 +337,26 @@ end
 local function setOpen(open: boolean)
 	isOpen = open
 	if open then
-		panel.Visible = true
 		render()
 		send(Actions.Sync)
 		TweenService:Create(panel, FADE, { GroupTransparency = 0, Position = SHOWN_POSITION }):Play()
 	else
-		local fade = TweenService:Create(panel, FADE, { GroupTransparency = 1, Position = HIDDEN_POSITION })
-		fade.Completed:Connect(function()
-			if not isOpen then
-				panel.Visible = false
-			end
-		end)
-		fade:Play()
+		TweenService:Create(panel, FADE, { GroupTransparency = 1, Position = HIDDEN_POSITION }):Play()
 	end
 end
 
-toggle.Activated:Connect(function()
-	setOpen(not isOpen)
-end)
+PanelRouter.register("Alchemy", {
+	roots = { backdrop, panel },
+	button = toggle,
+	close = { backdrop },
+	closeDelay = FADE.Time,
+	onOpen = function()
+		setOpen(true)
+	end,
+	onClose = function()
+		setOpen(false)
+	end,
+})
 
 local function readCounts(value: any): { [string]: number }
 	local counts: { [string]: number } = {}

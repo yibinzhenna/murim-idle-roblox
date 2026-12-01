@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local EconomyConfig = require(ReplicatedStorage.EconomyConfig)
 local GearConfig = require(ReplicatedStorage.GearConfig)
 local GearRemotes = require(ReplicatedStorage.GearRemotes)
@@ -18,8 +19,8 @@ type Snapshot = GearRemotes.Snapshot
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
-local actionRemote = GearRemotes.getRemote(GearRemotes.ACTION)
-local syncRemote = GearRemotes.getRemote(GearRemotes.SYNC)
+-- Fetched in the background: HeroesLineupUI requires this module and must not wait on the server.
+local actionRemote: RemoteEvent? = nil
 local Actions = GearRemotes.Actions
 
 local C = {
@@ -74,7 +75,7 @@ local function label(parent: Instance, text: string, props: { [string]: any }): 
 		BackgroundTransparency = 1,
 		Text = text,
 		FontFace = SANS,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.Ink,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextWrapped = true,
@@ -149,7 +150,9 @@ function GearPanel.onChanged(callback: () -> ())
 end
 
 local function send(action: string, ...: any)
-	actionRemote:FireServer(action, ...)
+	if actionRemote then
+		actionRemote:FireServer(action, ...)
+	end
 end
 
 local screenGui = new("ScreenGui", {
@@ -223,7 +226,7 @@ end
 local closeButton = new("TextButton", {
 	Text = "X",
 	FontFace = SANS_BOLD,
-	TextSize = 14,
+	TextSize = 15,
 	TextColor3 = C.White,
 	BackgroundColor3 = C.Crimson,
 	BorderSizePixel = 0,
@@ -262,13 +265,13 @@ local function render()
 		Position = UDim2.fromOffset(12, 6),
 		Size = UDim2.fromOffset(250, 24),
 		FontFace = SANS_BOLD,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.GoldPale,
 	})
 	label(card, GearPanel.describeSlot(heroId, slotId), {
 		Position = UDim2.fromOffset(12, 30),
 		Size = UDim2.fromOffset(250, 26),
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.Tan,
 	})
 	if equipped then
@@ -314,7 +317,7 @@ local function render()
 		label(row, `{formatStats(GearConfig.getItemStats(item.id, 0))}   ·   Owned {owned}`, {
 			Position = UDim2.fromOffset(22, 24),
 			Size = UDim2.fromOffset(240, 20),
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.InkSoft,
 		})
 		button(row, `Forge {item.forgeCost}`, C.LacquerSoft, 268, 8, function()
@@ -330,7 +333,7 @@ local function render()
 	label(body, noticeText, {
 		Position = UDim2.new(0, 14, 1, -34),
 		Size = UDim2.new(1, -28, 0, 28),
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.InkSoft,
 	})
 end
@@ -359,7 +362,7 @@ if camera then
 	camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
 end
 
-syncRemote.OnClientEvent:Connect(function(nextSnapshot: Snapshot, notice: GearRemotes.Notice?)
+local function onSync(nextSnapshot: Snapshot, notice: GearRemotes.Notice?)
 	snapshot = nextSnapshot
 	if notice then
 		noticeText = notice.text
@@ -370,14 +373,18 @@ syncRemote.OnClientEvent:Connect(function(nextSnapshot: Snapshot, notice: GearRe
 	for _, callback in listeners do
 		task.spawn(callback)
 	end
-end)
+end
 
-player:GetAttributeChangedSignal("ActivePanel"):Connect(function()
-	if player:GetAttribute("ActivePanel") ~= "Heroes" then
+PanelRouter.onChanged(function(active: string)
+	if active ~= "Heroes" then
 		GearPanel.close()
 	end
 end)
 
-actionRemote:FireServer(Actions.Sync)
+task.spawn(function()
+	GearRemotes.getRemote(GearRemotes.SYNC).OnClientEvent:Connect(onSync)
+	actionRemote = GearRemotes.getRemote(GearRemotes.ACTION)
+	send(Actions.Sync)
+end)
 
 return GearPanel

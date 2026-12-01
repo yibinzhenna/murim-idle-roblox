@@ -21,6 +21,15 @@ local ltask = require("@lune/task")
 
 local placePath = process.args[1]
 local VERBOSE = table.find(process.args, "-v") ~= nil
+-- Fault injection: `--skip-server=Name` leaves one server script unbooted, so its remotes never exist. The UI
+-- must still open every panel (a panel that waits on the server before it listens never appears).
+local SKIP_SERVER: { [string]: boolean } = {}
+for _, arg in process.args do
+	local name = string.match(arg, "^%-%-skip%-server=(.+)$")
+	if name then
+		SKIP_SERVER[name] = true
+	end
+end
 if not placePath then
 	print("usage: lune run tools/verify/smoke.luau <place.rbxl> [-v]")
 	process.exit(2)
@@ -1313,7 +1322,7 @@ end
 phase("server boot")
 local serverScripts = 0
 for _, inst in METHODS.GetDescendants(ServerScriptService) do
-	if S[inst].class == "Script" then
+	if S[inst].class == "Script" and not SKIP_SERVER[S[inst].name] then
 		serverScripts += 1
 		runScript(inst, "server")
 	end
@@ -1440,16 +1449,140 @@ local function asClient(fn: () -> ())
 	end
 end
 
+-- Every panel root is tagged by PanelRouter with the names of the panels it belongs to.
+local PANEL_TAG = "MurimPanel"
+local panelRoots: { { inst: any, names: { string } } } = {}
+local panelNames: { [string]: boolean } = {}
+for _, inst in METHODS.GetDescendants(playerGui) do
+	local tag = S[inst].attrs[PANEL_TAG]
+	if type(tag) == "string" then
+		local names = string.split(tag, ",")
+		table.insert(panelRoots, { inst = inst, names = names })
+		for _, name in names do
+			panelNames[name] = true
+		end
+	end
+end
+
+local function rootShown(inst: any): boolean
+	if classIsA(S[inst].class, "LayerCollector") then
+		return inst.Enabled ~= false
+	end
+	return inst.Visible ~= false
+end
+
+-- Fails unless exactly the roots of `open` (nil: none) are shown.
+local function checkPanels(where: string, open: string?)
+	for _, root in panelRoots do
+		local owned = open ~= nil and table.find(root.names, open) ~= nil
+		local shown = rootShown(root.inst)
+		if owned and not shown then
+			fail(where, `panel {open}: root {METHODS.GetFullName(root.inst)} is hidden`)
+		elseif owned and not isShown(root.inst) then
+			fail(where, `panel {open}: root {METHODS.GetFullName(root.inst)} has a hidden ancestor`)
+		elseif shown and not owned then
+			fail(
+				where,
+				`panel {table.concat(root.names, "/")} is still shown (root {METHODS.GetFullName(root.inst)}) while {open or "no panel"} is open`
+			)
+		end
+	end
+end
+
+local function activePanel(): string?
+	local value = S[player].attrs.ActivePanel
+	return if type(value) == "string" and value ~= "" and value ~= "Battle" then value else nil
+end
+
+local SETTLE = 0.35
 for _, panel in expect.panels do
+	if panel ~= "Battle" and not panelNames[panel] then
+		fail("panels", `panel {panel} is not registered with PanelRouter`)
+	end
+end
+checkPanels("boot", nil)
+local allPanels: { string } = {}
+for name in panelNames do
+	table.insert(allPanels, name)
+end
+table.sort(allPanels)
+for _, panel in allPanels do
 	asClient(function()
 		METHODS.SetAttribute(player, "ActivePanel", panel)
 	end)
-	ltask.wait(0.25)
+	ltask.wait(SETTLE)
+	checkPanels(`open {panel}`, panel)
 end
 asClient(function()
 	METHODS.SetAttribute(player, "ActivePanel", "Battle")
 end)
-ltask.wait(0.2)
+ltask.wait(SETTLE)
+checkPanels("close all", nil)
+
+-- Click path: each nav medallion and dock plaque opens exactly its own panel over whatever was open, and a
+-- second press closes it.
+phase("panel buttons")
+local function press(inst: any)
+	asClient(function()
+		fireIfExists(inst, "Activated", nil, 1)
+	end)
+	ltask.wait(SETTLE)
+end
+local openers: { any } = {}
+for _, inst in METHODS.GetDescendants(playerGui) do
+	if classIsA(S[inst].class, "GuiButton") and S[inst].attrs.MurimDock then
+		table.insert(openers, inst)
+	end
+end
+for _, path in expect.panelButtons do
+	local node: any = playerGui
+	for _, part in string.split(path, "/") do
+		node = node and METHODS.FindFirstChild(node, part)
+	end
+	if node then
+		table.insert(openers, node)
+	else
+		fail("panel buttons", `missing button PlayerGui/{path}`)
+	end
+end
+local previous: any = nil
+for _, opener in openers do
+	local where = `press {METHODS.GetFullName(opener)}`
+	press(opener)
+	local opened = activePanel()
+	if not opened then
+		fail(where, "no panel opened")
+	else
+		checkPanels(where, opened)
+	end
+	previous = opener
+end
+if previous then
+	press(previous)
+	checkPanels(`second press {METHODS.GetFullName(previous)}`, nil)
+end
+for _, opener in openers do
+	press(opener)
+	press(opener)
+	if activePanel() then
+		fail(`press {METHODS.GetFullName(opener)} twice`, `panel {activePanel()} stayed open`)
+	end
+end
+for path, panel in expect.buttonOpens do
+	local node: any = playerGui
+	for _, part in string.split(path, "/") do
+		node = node and METHODS.FindFirstChild(node, part)
+	end
+	if node then
+		press(node)
+		if activePanel() ~= panel then
+			fail(`press PlayerGui/{path}`, `expected panel {panel}, got {activePanel() or "none"}`)
+		end
+		checkPanels(`press PlayerGui/{path}`, panel)
+		press(node)
+	end
+end
+checkPanels("after panel buttons", nil)
 
 phase("buttons")
 local pressed = 0
@@ -1475,8 +1608,11 @@ for _ = 1, 3 do
 end
 ltask.wait(1.5)
 
-for _, pending in pendingWaits do
-	fail(pending.where, pending.what)
+-- With a server script deliberately skipped, waits on its remotes are expected to hang.
+if next(SKIP_SERVER) == nil then
+	for _, pending in pendingWaits do
+		fail(pending.where, pending.what)
+	end
 end
 
 -- Report --------------------------------------------------------------------------------------------

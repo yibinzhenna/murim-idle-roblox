@@ -13,6 +13,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
@@ -78,6 +79,8 @@ local FACTIONS: { [string]: { robe: Color3, trim: Color3 } } = {
 local TITLE_FONT = UITheme.Faces.Title
 local BOLD_FONT = UITheme.Faces.Button
 local BODY_FONT = UITheme.Faces.Body
+local NUMBER_FONT = UITheme.Faces.Numbers
+local TextSize = UITheme.TextSize
 
 local REF_HEIGHT = 720
 local MIN_WIDTH = 1280
@@ -228,7 +231,7 @@ local rootScale: UIScale = make("UIScale", {}, root)
 local function rescale()
 	local camera = Workspace.CurrentCamera
 	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
-	local scale = math.clamp(viewport.Y / REF_HEIGHT, 0.45, 2)
+	local scale = math.clamp(viewport.Y / REF_HEIGHT, 0.6, 2)
 	if viewport.X / scale < MIN_WIDTH then
 		scale = viewport.X / MIN_WIDTH
 	end
@@ -297,9 +300,11 @@ local function buildBanner(parent: Instance, spec: { x: number, color: Color3, g
 	stroke(banner, C.Trim, 1.5)
 	local notch = frame(banner, UDim2.fromOffset(32, 32), UDim2.new(0.5, -16, 1, -14), C.Wall, 4)
 	notch.Rotation = 45
-	local seal = frame(banner, UDim2.fromOffset(32, 32), UDim2.new(0.5, -16, 0, 22), C.Cream, 4)
+	local seal = frame(banner, UDim2.fromOffset(40, 40), UDim2.new(0.5, -20, 0, 20), C.Cream, 4)
 	round(seal)
-	label(seal, spec.glyph, UDim2.fromScale(1, 1), UDim2.new(), 20, C.Espresso, TITLE_FONT, 5)
+	local glyph =
+		label(seal, spec.glyph, UDim2.fromScale(1, 1), UDim2.new(), TextSize.HanziMin, C.Espresso, TITLE_FONT, 5)
+	UITheme.applyHanzi(glyph, TextSize.HanziMin, true)
 	local rod = frame(parent, UDim2.fromOffset(60, 6), UDim2.new(spec.x, -30, 0, 17), C.Trim, 4)
 	round(rod, 3)
 end
@@ -565,7 +570,7 @@ local function spawnUnit(snapshot: UnitSnapshot)
 		local tag = frame(container, UDim2.fromOffset(44, 16), UDim2.new(0.5, -22, 0, -12), C.Crimson, 4)
 		round(tag)
 		stroke(tag, C.Trim, 1.5)
-		label(tag, "BOSS", UDim2.fromScale(1, 1), UDim2.new(), 11, C.Cream, BOLD_FONT, 5)
+		label(tag, "BOSS", UDim2.fromScale(1, 1), UDim2.new(), 15, C.Cream, BOLD_FONT, 5)
 	end
 
 	views[snapshot.uid] = {
@@ -620,9 +625,9 @@ end)
 local nameLabel = label(
 	playerBadge,
 	player.DisplayName,
-	UDim2.fromOffset(200, 22),
-	UDim2.fromOffset(74, 2),
-	18,
+	UDim2.fromOffset(220, 24),
+	UDim2.fromOffset(74, 0),
+	TextSize.PlayerName,
 	C.Cream,
 	BOLD_FONT,
 	31
@@ -630,21 +635,30 @@ local nameLabel = label(
 nameLabel.TextXAlignment = Enum.TextXAlignment.Left
 outline(nameLabel)
 
-local cpBar = frame(playerBadge, UDim2.fromOffset(170, 24), UDim2.fromOffset(74, 28), C.Crimson, 31)
+local cpBar = frame(playerBadge, UDim2.fromOffset(190, 30), UDim2.fromOffset(74, 28), C.Crimson, 31)
 round(cpBar)
 stroke(cpBar, C.Trim, 1.5)
-local cpSeal = frame(cpBar, UDim2.fromOffset(30, 30), UDim2.new(0, -6, 0.5, -15), C.Espresso, 32)
+local cpSeal = frame(cpBar, UDim2.fromOffset(36, 36), UDim2.new(0, -6, 0.5, -18), C.Espresso, 32)
 round(cpSeal)
 stroke(cpSeal, C.Trim, 1.5)
-label(cpSeal, "CP", UDim2.fromScale(1, 1), UDim2.new(), 12, C.Trim, BOLD_FONT, 33)
-local cpValue = label(cpBar, "0", UDim2.new(1, -32, 1, 0), UDim2.fromOffset(28, 0), 16, C.Cream, BOLD_FONT, 32)
+label(cpSeal, "CP", UDim2.fromScale(1, 1), UDim2.new(), 15, C.Trim, BOLD_FONT, 33)
+local cpValue =
+	label(cpBar, "0", UDim2.new(1, -36, 1, 0), UDim2.fromOffset(32, 0), TextSize.CP, C.Cream, NUMBER_FONT, 32)
 outline(cpValue)
 
-local ribbon = frame(playerBadge, UDim2.fromOffset(210, 20), UDim2.fromOffset(4, 68), C.Parchment, 31)
+local ribbon = frame(playerBadge, UDim2.fromOffset(264, 26), UDim2.fromOffset(4, 70), C.Parchment, 31)
 round(ribbon, 4)
 stroke(ribbon, C.Espresso, 1.5)
-local ribbonText =
-	label(ribbon, "Lv 1 · Wandering Blade", UDim2.fromScale(1, 1), UDim2.new(), 13, C.Espresso, BOLD_FONT, 32)
+local ribbonText = label(
+	ribbon,
+	"Lv 1 · Wandering Blade",
+	UDim2.fromScale(1, 1),
+	UDim2.new(),
+	TextSize.LevelLine,
+	C.Espresso,
+	BOLD_FONT,
+	32
+)
 local xpTrack = frame(ribbon, UDim2.new(1, -8, 0, 2), UDim2.new(0, 4, 1, -3), C.ParchmentDeep, 32)
 local xpFill = frame(xpTrack, UDim2.fromScale(0, 1), UDim2.new(), C.Jade, 33)
 
@@ -667,13 +681,13 @@ end
 
 -- Currency pills
 
-local wallet = frame(root, UDim2.fromOffset(440, 36), UDim2.new(1, -14, 0, 16))
+local wallet = frame(root, UDim2.fromOffset(440, 40), UDim2.new(1, -14, 0, 14))
 wallet.AnchorPoint = Vector2.new(1, 0)
 wallet.ZIndex = 30
 make("UIListLayout", {
 	FillDirection = Enum.FillDirection.Horizontal,
 	HorizontalAlignment = Enum.HorizontalAlignment.Right,
-	Padding = UDim.new(0, 18),
+	Padding = UDim.new(0, 14),
 	SortOrder = Enum.SortOrder.LayoutOrder,
 }, wallet)
 
@@ -705,13 +719,14 @@ local function scrollIcon(parent: Instance, z: number)
 end
 
 local function currencyPill(order: number, icon: (Instance, number) -> ()): TextLabel
-	local pill = frame(wallet, UDim2.fromOffset(122, 30), UDim2.new(), C.Espresso, 31)
+	local pill = frame(wallet, UDim2.fromOffset(132, 36), UDim2.new(), C.Espresso, 31)
 	pill.LayoutOrder = order
 	pill.BackgroundTransparency = 0.12
 	round(pill)
 	stroke(pill, C.Trim, 1.5)
 	icon(pill, 32)
-	local value = label(pill, "0", UDim2.new(1, -30, 1, 0), UDim2.fromOffset(22, 0), 16, C.Cream, BOLD_FONT, 32)
+	local value =
+		label(pill, "0", UDim2.new(1, -36, 1, 0), UDim2.fromOffset(24, 0), TextSize.Currency, C.Cream, NUMBER_FONT, 32)
 	value.TextXAlignment = Enum.TextXAlignment.Right
 	return value
 end
@@ -722,7 +737,7 @@ local scrollValue = currencyPill(3, scrollIcon)
 
 -- Stage panel (idle) / VS header (story)
 
-local stagePanel = frame(root, UDim2.fromOffset(400, 150), UDim2.new(0.5, -200, 0, 8))
+local stagePanel = frame(root, UDim2.fromOffset(400, 176), UDim2.new(0.5, -200, 0, 8))
 stagePanel.Name = "StagePanel"
 stagePanel.ZIndex = 30
 
@@ -739,20 +754,21 @@ local vsHeader: CanvasGroup = make("CanvasGroup", {
 	ZIndex = 31,
 }, stagePanel)
 
-local plaque = frame(idleHeader, UDim2.fromOffset(200, 34), UDim2.new(0.5, -100, 0, 2), C.Crimson, 2)
+local plaque = frame(idleHeader, UDim2.fromOffset(240, 40), UDim2.new(0.5, -120, 0, 2), C.Crimson, 2)
 round(plaque, 6)
 stroke(plaque, C.Trim, 2)
-local stageTitle = label(plaque, "Stage 1", UDim2.fromScale(1, 1), UDim2.new(), 20, C.Cream, TITLE_FONT, 3)
+local stageTitle =
+	label(plaque, "Stage 1", UDim2.fromScale(1, 1), UDim2.new(), TextSize.StageTitle, C.Cream, TITLE_FONT, 3)
 outline(stageTitle)
 
 local function stageNode(x: number): TextLabel
-	local node = frame(idleHeader, UDim2.fromOffset(26, 26), UDim2.new(0.5, x - 13, 0, 42), C.Espresso, 3)
+	local node = frame(idleHeader, UDim2.fromOffset(30, 30), UDim2.new(0.5, x - 15, 0, 46), C.Espresso, 3)
 	round(node)
 	stroke(node, C.Trim, 1.5)
-	return label(node, "1", UDim2.fromScale(1, 1), UDim2.new(), 13, C.Cream, BOLD_FONT, 4)
+	return label(node, "1", UDim2.fromScale(1, 1), UDim2.new(), TextSize.Bar, C.Cream, NUMBER_FONT, 4)
 end
 
-local progressTrack = frame(idleHeader, UDim2.fromOffset(250, 10), UDim2.new(0.5, -125, 0, 50), C.Espresso, 2)
+local progressTrack = frame(idleHeader, UDim2.fromOffset(250, 10), UDim2.new(0.5, -125, 0, 56), C.Espresso, 2)
 round(progressTrack)
 stroke(progressTrack, C.Trim, 1)
 local progressFill = frame(progressTrack, UDim2.fromScale(0, 1), UDim2.new(), C.Coin, 3)
@@ -760,35 +776,44 @@ round(progressFill)
 local stageFrom = stageNode(-140)
 local stageTo = stageNode(140)
 
-local waveBar = frame(idleHeader, UDim2.fromOffset(238, 20), UDim2.new(0.5, -170, 0, 76), C.BarBack, 2)
+local waveBar = frame(idleHeader, UDim2.fromOffset(238, 26), UDim2.new(0.5, -170, 0, 84), C.BarBack, 2)
 round(waveBar, 4)
 stroke(waveBar, C.Espresso, 1.5)
 local waveFill = frame(waveBar, UDim2.fromScale(1, 1), UDim2.new(), C.HpEnemy, 3)
 round(waveFill, 4)
-local waveText = label(waveBar, "Wave 1/5", UDim2.fromScale(1, 1), UDim2.new(), 13, C.Cream, BOLD_FONT, 4)
+local waveText = label(waveBar, "Wave 1/5", UDim2.fromScale(1, 1), UDim2.new(), TextSize.Bar, C.Cream, BOLD_FONT, 4)
 outline(waveText)
 
-local rewardPill = frame(idleHeader, UDim2.fromOffset(100, 24), UDim2.new(0.5, 78, 0, 74), C.Parchment, 2)
+local rewardPill = frame(idleHeader, UDim2.fromOffset(104, 28), UDim2.new(0.5, 80, 0, 83), C.Parchment, 2)
 round(rewardPill)
 stroke(rewardPill, C.Espresso, 1.5)
 coinIcon(rewardPill, 3)
 local rewardText =
-	label(rewardPill, "+0", UDim2.new(1, -22, 1, 0), UDim2.fromOffset(20, 0), 13, C.Espresso, BOLD_FONT, 4)
-local rewardCaption =
-	label(idleHeader, "Clear reward", UDim2.fromOffset(100, 12), UDim2.new(0.5, 78, 0, 100), 10, C.Cream, BODY_FONT, 3)
+	label(rewardPill, "+0", UDim2.new(1, -22, 1, 0), UDim2.fromOffset(20, 0), TextSize.Bar, C.Espresso, NUMBER_FONT, 4)
+local rewardCaption = label(
+	idleHeader,
+	"Clear reward",
+	UDim2.fromOffset(120, 18),
+	UDim2.new(0.5, 72, 0, 113),
+	TextSize.Caption,
+	C.Cream,
+	BOLD_FONT,
+	3
+)
 outline(rewardCaption)
 
 -- VS header
 local function vsBar(x: number, color: Color3, align: Enum.TextXAlignment): (Frame, TextLabel, TextLabel)
-	local nameText = label(vsHeader, "", UDim2.fromOffset(160, 18), UDim2.new(0.5, x, 0, 6), 15, C.Cream, BOLD_FONT, 3)
+	local nameText =
+		label(vsHeader, "", UDim2.fromOffset(160, 20), UDim2.new(0.5, x, 0, 2), TextSize.Bar, C.Cream, BOLD_FONT, 3)
 	nameText.TextXAlignment = align
 	outline(nameText)
-	local track = frame(vsHeader, UDim2.fromOffset(160, 18), UDim2.new(0.5, x, 0, 28), C.BarBack, 2)
+	local track = frame(vsHeader, UDim2.fromOffset(160, 24), UDim2.new(0.5, x, 0, 26), C.BarBack, 2)
 	round(track, 4)
 	stroke(track, C.Espresso, 1.5)
 	local fill = frame(track, UDim2.fromScale(1, 1), UDim2.new(), color, 3)
 	round(fill, 4)
-	local hpText = label(track, "", UDim2.fromScale(1, 1), UDim2.new(), 12, C.Cream, BOLD_FONT, 4)
+	local hpText = label(track, "", UDim2.fromScale(1, 1), UDim2.new(), TextSize.Bar, C.Cream, NUMBER_FONT, 4)
 	outline(hpText)
 	return fill, nameText, hpText
 end
@@ -799,21 +824,23 @@ squadName.Text = player.DisplayName
 local vsSeal = frame(vsHeader, UDim2.fromOffset(40, 40), UDim2.new(0.5, -20, 0, 10), C.Crimson, 5)
 round(vsSeal)
 stroke(vsSeal, C.Trim, 2)
-label(vsSeal, "VS", UDim2.fromScale(1, 1), UDim2.new(), 16, C.Cream, TITLE_FONT, 6)
-local roundPill = frame(vsHeader, UDim2.fromOffset(120, 24), UDim2.new(0.5, -60, 0, 58), C.Parchment, 2)
+label(vsSeal, "VS", UDim2.fromScale(1, 1), UDim2.new(), TextSize.Button, C.Cream, TITLE_FONT, 6)
+local roundPill = frame(vsHeader, UDim2.fromOffset(136, 26), UDim2.new(0.5, -68, 0, 58), C.Parchment, 2)
 round(roundPill)
 stroke(roundPill, C.Espresso, 1.5)
-local roundText = label(roundPill, "Round 1/15", UDim2.fromScale(1, 1), UDim2.new(), 14, C.Espresso, BOLD_FONT, 3)
-local vsStageText = label(vsHeader, "", UDim2.new(1, 0, 0, 16), UDim2.fromOffset(0, 86), 13, C.Cream, TITLE_FONT, 3)
+local roundText =
+	label(roundPill, "Round 1/15", UDim2.fromScale(1, 1), UDim2.new(), TextSize.Bar, C.Espresso, BOLD_FONT, 3)
+local vsStageText =
+	label(vsHeader, "", UDim2.new(1, 0, 0, 22), UDim2.fromOffset(0, 90), TextSize.Body, C.Cream, TITLE_FONT, 3)
 outline(vsStageText)
 
 local challengeButton: TextButton = make("TextButton", {
-	Size = UDim2.fromOffset(150, 28),
-	Position = UDim2.new(0.5, -75, 0, 116),
+	Size = UDim2.fromOffset(190, 34),
+	Position = UDim2.new(0.5, -95, 0, 138),
 	BackgroundColor3 = C.Crimson,
 	Text = "Challenge Boss",
 	TextColor3 = C.Cream,
-	TextSize = 14,
+	TextSize = TextSize.Button,
 	FontFace = BOLD_FONT,
 	AutoButtonColor = true,
 	ZIndex = 33,
@@ -1016,7 +1043,7 @@ lineText.TextXAlignment = Enum.TextXAlignment.Left
 lineText.TextYAlignment = Enum.TextYAlignment.Top
 
 local advanceMark =
-	label(scrollInner, "▼", UDim2.fromOffset(20, 16), UDim2.new(1, -30, 1, -24), 14, C.Crimson, BODY_FONT, 53)
+	label(scrollInner, "▼", UDim2.fromOffset(20, 16), UDim2.new(1, -30, 1, -24), 15, C.Crimson, BODY_FONT, 53)
 
 local dialogueButton: TextButton = make("TextButton", {
 	Size = UDim2.new(1, 0, 1, 0),
@@ -1147,7 +1174,7 @@ dialogueButton.Activated:Connect(advanceDialogue)
 
 -- Skip / speed controls (bottom-left strip below the field, beside Summon) ------------------------
 
-local controls = frame(root, UDim2.fromOffset(150, 30), UDim2.new(0, 104, 1, -58))
+local controls = frame(root, UDim2.fromOffset(170, 36), UDim2.new(0, 124, 1, -58))
 controls.AnchorPoint = Vector2.new(0, 1)
 controls.ZIndex = 45
 make("UIListLayout", {
@@ -1157,11 +1184,11 @@ make("UIListLayout", {
 
 local function controlButton(text: string): TextButton
 	local button: TextButton = make("TextButton", {
-		Size = UDim2.fromOffset(64, 30),
+		Size = UDim2.fromOffset(76, 36),
 		BackgroundColor3 = C.Espresso,
 		Text = text,
 		TextColor3 = C.Parchment,
-		TextSize = 15,
+		TextSize = TextSize.Button,
 		FontFace = BOLD_FONT,
 		ZIndex = 46,
 	}, controls)
@@ -1181,7 +1208,7 @@ end)
 
 -- Bottom navigation ---------------------------------------------------------------------------------
 
-local nav = frame(root, UDim2.fromOffset(330, 104), UDim2.new(0.5, -165, 1, -110))
+local nav = frame(root, UDim2.fromOffset(354, 116), UDim2.new(0.5, -177, 1, -122))
 nav.Name = "BottomNav"
 nav.ZIndex = 45
 
@@ -1191,27 +1218,28 @@ local navButtons: { [string]: NavButton } = {}
 local function medallion(name: string, glyph: string, index: number): TextButton
 	local button: TextButton = make("TextButton", {
 		Name = name,
-		Size = UDim2.fromOffset(96, 104),
-		Position = UDim2.fromOffset((index - 1) * 117, 0),
+		Size = UDim2.fromOffset(104, 116),
+		Position = UDim2.fromOffset((index - 1) * 125, 0),
 		BackgroundTransparency = 1,
 		Text = "",
 		ZIndex = 46,
 	}, nav)
 	local scale: UIScale = make("UIScale", {}, button)
-	local ring = frame(button, UDim2.fromOffset(78, 78), UDim2.new(0.5, -39, 0, 0), C.Trim, 47)
+	local ring = frame(button, UDim2.fromOffset(84, 84), UDim2.new(0.5, -42, 0, 0), C.Trim, 47)
 	round(ring)
 	stroke(ring, C.Espresso, 2)
-	local inner = frame(ring, UDim2.fromOffset(68, 68), UDim2.fromOffset(5, 5), C.Espresso, 48)
+	local inner = frame(ring, UDim2.fromOffset(74, 74), UDim2.fromOffset(5, 5), C.Espresso, 48)
 	round(inner)
-	local core = frame(inner, UDim2.fromOffset(58, 58), UDim2.fromOffset(5, 5), C.Crimson, 49)
+	local core = frame(inner, UDim2.fromOffset(64, 64), UDim2.fromOffset(5, 5), C.Crimson, 49)
 	round(core)
 	stroke(core, C.Trim, 1)
-	local glyphText = label(core, glyph, UDim2.fromScale(1, 1), UDim2.new(), 28, C.Cream, TITLE_FONT, 50)
-	outline(glyphText, C.CrimsonDeep)
-	local plate = frame(button, UDim2.fromOffset(86, 20), UDim2.new(0.5, -43, 0, 80), C.Parchment, 50)
+	local glyphText =
+		label(core, glyph, UDim2.fromScale(1, 1), UDim2.new(), TextSize.HanziSeal, C.Cream, TITLE_FONT, 50)
+	UITheme.applyHanzi(glyphText, TextSize.HanziSeal)
+	local plate = frame(button, UDim2.fromOffset(100, 28), UDim2.new(0.5, -50, 0, 86), C.Parchment, 50)
 	round(plate)
 	stroke(plate, C.Espresso, 1.5)
-	local caption = label(plate, name, UDim2.fromScale(1, 1), UDim2.new(), 13, C.Espresso, BOLD_FONT, 51)
+	local caption = label(plate, name, UDim2.fromScale(1, 1), UDim2.new(), TextSize.NavLabel, C.Espresso, BOLD_FONT, 51)
 	navButtons[name] = { button = button, plate = plate, caption = caption, scale = scale }
 	return button
 end
@@ -1231,14 +1259,14 @@ end
 
 local summonButton: TextButton = make("TextButton", {
 	Name = "Summon",
-	Size = UDim2.fromOffset(76, 96),
+	Size = UDim2.fromOffset(96, 102),
 	AnchorPoint = Vector2.new(0, 1),
 	Position = UDim2.new(0, 16, 1, -12),
 	BackgroundTransparency = 1,
 	Text = "",
 	ZIndex = 45,
 }, root)
-local summonFrame = frame(summonButton, UDim2.fromOffset(70, 70), UDim2.fromOffset(3, 0), C.Parchment, 46)
+local summonFrame = frame(summonButton, UDim2.fromOffset(70, 70), UDim2.fromOffset(13, 0), C.Parchment, 46)
 round(summonFrame, 6)
 stroke(summonFrame, C.Espresso, 3)
 local summonTrim = frame(summonFrame, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), nil, 47)
@@ -1256,38 +1284,46 @@ stroke(bell, C.Espresso, 2)
 local cord = frame(summonFrame, UDim2.fromOffset(28, 4), UDim2.fromOffset(18, 50), C.Crimson, 48)
 cord.Rotation = -18
 round(cord, 2)
-local summonPlate = frame(summonButton, UDim2.fromOffset(76, 20), UDim2.fromOffset(0, 74), C.Crimson, 48)
+local summonPlate = frame(summonButton, UDim2.fromOffset(96, 28), UDim2.fromOffset(0, 74), C.Crimson, 48)
 round(summonPlate)
 stroke(summonPlate, C.Trim, 1.5)
-label(summonPlate, "Summon", UDim2.fromScale(1, 1), UDim2.new(), 13, C.Cream, BOLD_FONT, 49)
+label(summonPlate, "Summon", UDim2.fromScale(1, 1), UDim2.new(), TextSize.NavLabel, C.Cream, BOLD_FONT, 49)
 
 -- Story stage selector ------------------------------------------------------------------------------
 
 local modalShade = frame(root, UDim2.fromScale(1, 1), UDim2.new(), C.Ink, 60)
 modalShade.BackgroundTransparency = 0.45
-modalShade.Visible = false
 modalShade.Active = true
+local modalBackdrop: TextButton = make("TextButton", {
+	Name = "Backdrop",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	Text = "",
+	AutoButtonColor = false,
+	ZIndex = 60,
+}, modalShade)
 
-local modal = frame(modalShade, UDim2.fromOffset(540, 440), UDim2.new(0.5, -270, 0.5, -210), C.Espresso, 61)
+local modal = frame(modalShade, UDim2.fromOffset(660, 500), UDim2.new(0.5, -330, 0.5, -240), C.Espresso, 61)
 round(modal, 6)
+modal.Active = true
 local modalInner = frame(modal, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), C.Parchment, 62)
 round(modalInner, 6)
 stroke(modalInner, C.Trim, 2)
 
-local modalTitle = frame(modal, UDim2.fromOffset(190, 34), UDim2.new(0.5, -95, 0, -14), C.Crimson, 66)
+local modalTitle = frame(modal, UDim2.fromOffset(280, 46), UDim2.new(0.5, -140, 0, -20), C.Crimson, 66)
 round(modalTitle)
 stroke(modalTitle, C.Trim, 2)
 local modalTitleText =
-	label(modalTitle, "Story Stages", UDim2.fromScale(1, 1), UDim2.new(), 18, C.Cream, TITLE_FONT, 67)
+	label(modalTitle, "Story Stages", UDim2.fromScale(1, 1), UDim2.new(), TextSize.ModalTitle, C.Cream, TITLE_FONT, 67)
 outline(modalTitleText, C.CrimsonDeep)
 
 local closeModal: TextButton = make("TextButton", {
-	Size = UDim2.fromOffset(32, 32),
-	Position = UDim2.new(1, -22, 0, -10),
+	Size = UDim2.fromOffset(40, 40),
+	Position = UDim2.new(1, -28, 0, -12),
 	BackgroundColor3 = C.Espresso,
 	Text = UITheme.Glyphs.Close,
 	TextColor3 = C.Cream,
-	TextSize = 16,
+	TextSize = TextSize.Heading,
 	FontFace = BOLD_FONT,
 	ZIndex = 67,
 }, modal)
@@ -1295,8 +1331,8 @@ round(closeModal)
 stroke(closeModal, C.Trim, 1.5)
 
 local stageList: ScrollingFrame = make("ScrollingFrame", {
-	Size = UDim2.new(1, -36, 1, -56),
-	Position = UDim2.fromOffset(18, 34),
+	Size = UDim2.new(1, -36, 1, -92),
+	Position = UDim2.fromOffset(18, 36),
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ScrollBarThickness = 5,
@@ -1310,42 +1346,60 @@ make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.Layo
 type StageRow = { button: TextButton, status: TextLabel, row: Frame }
 local stageRows: { [number]: StageRow } = {}
 
-local function setPanel(name: string)
-	player:SetAttribute("ActivePanel", name)
-	local events = ReplicatedStorage:FindFirstChild("MurimUIEvents")
-	if events and events:IsA("BindableEvent") then
-		events:Fire(name)
-	end
-end
-
 local function ensureStageRow(index: number): StageRow
 	local existing = stageRows[index]
 	if existing then
 		return existing
 	end
 	local story = BattleConfig.getStoryStage(index)
-	local row = frame(stageList, UDim2.new(1, -8, 0, 62), UDim2.new(), C.ParchmentDeep, 64)
+	local row = frame(stageList, UDim2.new(1, -8, 0, 78), UDim2.new(), C.ParchmentDeep, 64)
 	row.LayoutOrder = index
 	round(row, 6)
 	stroke(row, C.Trim, 1)
-	local seal = frame(row, UDim2.fromOffset(40, 40), UDim2.fromOffset(10, 11), C.Espresso, 65)
+	local seal = frame(row, UDim2.fromOffset(48, 48), UDim2.fromOffset(10, 15), C.Espresso, 65)
 	round(seal)
 	stroke(seal, C.Trim, 1.5)
-	label(seal, tostring(index), UDim2.fromScale(1, 1), UDim2.new(), 16, C.Cream, BOLD_FONT, 66)
-	local title = label(row, story.name, UDim2.fromOffset(230, 22), UDim2.fromOffset(60, 8), 16, C.Ink, TITLE_FONT, 65)
+	label(seal, tostring(index), UDim2.fromScale(1, 1), UDim2.new(), TextSize.Heading, C.Cream, NUMBER_FONT, 66)
+	local title = label(
+		row,
+		story.name,
+		UDim2.new(1, -200, 0, 28),
+		UDim2.fromOffset(70, 8),
+		TextSize.StoryTitle,
+		C.Ink,
+		TITLE_FONT,
+		65
+	)
 	title.TextXAlignment = Enum.TextXAlignment.Left
-	local bossLine =
-		label(row, story.boss.name, UDim2.fromOffset(230, 16), UDim2.fromOffset(60, 32), 13, C.Crimson, BOLD_FONT, 65)
+	local bossLine = label(
+		row,
+		story.boss.name,
+		UDim2.new(1, -330, 0, 22),
+		UDim2.fromOffset(70, 42),
+		TextSize.StoryBoss,
+		C.Crimson,
+		BOLD_FONT,
+		65
+	)
 	bossLine.TextXAlignment = Enum.TextXAlignment.Left
-	local status = label(row, "", UDim2.fromOffset(120, 14), UDim2.new(1, -230, 0, 40), 11, C.Espresso, BODY_FONT, 65)
+	local status = label(
+		row,
+		"",
+		UDim2.fromOffset(130, 22),
+		UDim2.new(1, -262, 0, 42),
+		TextSize.StoryReward,
+		C.Espresso,
+		BODY_FONT,
+		65
+	)
 	status.TextXAlignment = Enum.TextXAlignment.Right
 	local button: TextButton = make("TextButton", {
-		Size = UDim2.fromOffset(96, 30),
-		Position = UDim2.new(1, -106, 0.5, -15),
+		Size = UDim2.fromOffset(112, 38),
+		Position = UDim2.new(1, -122, 0.5, -19),
 		BackgroundColor3 = C.Crimson,
 		Text = "Challenge",
 		TextColor3 = C.Cream,
-		TextSize = 14,
+		TextSize = TextSize.Button,
 		FontFace = BOLD_FONT,
 		ZIndex = 66,
 	}, row)
@@ -1355,8 +1409,7 @@ local function ensureStageRow(index: number): StageRow
 		local s = syncState
 		if s and index <= s.currentStage then
 			BattleRemotes.get(BattleRemotes.ChallengeStage):FireServer(index)
-			modalShade.Visible = false
-			setPanel("Battle")
+			PanelRouter.close()
 		end
 	end)
 	local entry = { button = button, status = status, row = row }
@@ -1394,8 +1447,6 @@ end
 
 local function openStages()
 	refreshStageList()
-	modalShade.Visible = true
-	setPanel("Story")
 	local s = syncState
 	local target = if s then stageRows[s.currentStage] else nil
 	if target then
@@ -1406,10 +1457,12 @@ local function openStages()
 	end
 end
 
-closeModal.Activated:Connect(function()
-	modalShade.Visible = false
-	setPanel("Battle")
-end)
+PanelRouter.register("Story", {
+	roots = { modalShade },
+	button = storyNav,
+	close = { closeModal, modalBackdrop },
+	onOpen = openStages,
+})
 
 -- Sync rendering ------------------------------------------------------------------------------------
 
@@ -1438,7 +1491,7 @@ local function onSync(payload: BattleRemotes.SyncPayload)
 	challengeStroke.Color = if ready then C.Coin else C.Trim
 	challengeStroke.Thickness = if ready then 3 else 2
 
-	if modalShade.Visible then
+	if PanelRouter.isOpen("Story") then
 		refreshStageList()
 	end
 	refreshBars()
@@ -1621,42 +1674,34 @@ challengeButton.Activated:Connect(function()
 end)
 
 battleNav.Activated:Connect(function()
-	modalShade.Visible = false
-	setPanel("Battle")
+	PanelRouter.close()
 end)
-local function togglePanel(name: string)
-	modalShade.Visible = false
-	setPanel(if player:GetAttribute("ActivePanel") == name then "Battle" else name)
-end
-
 heroesNav.Activated:Connect(function()
-	togglePanel("Heroes")
+	PanelRouter.toggle("Heroes")
 end)
-storyNav.Activated:Connect(openStages)
 
 local storylineButton: TextButton = make("TextButton", {
-	Size = UDim2.fromOffset(240, 32),
-	Position = UDim2.new(0.5, -120, 1, -18),
+	Size = UDim2.fromOffset(300, 40),
+	Position = UDim2.new(0.5, -150, 1, -52),
 	BackgroundColor3 = C.Crimson,
-	Text = "山門  Act I · Mountain Gate",
+	Text = "Act I · Mountain Gate",
 	TextColor3 = C.Cream,
-	TextSize = 15,
+	TextSize = TextSize.Button,
 	FontFace = BOLD_FONT,
 	ZIndex = 67,
 }, modal)
 round(storylineButton)
 stroke(storylineButton, C.Trim, 1.5)
 storylineButton.Activated:Connect(function()
-	togglePanel("Storyline")
+	PanelRouter.toggle("Storyline")
 end)
 
 summonButton.Activated:Connect(function()
-	togglePanel("SummoningHall")
+	PanelRouter.toggle("SummoningHall")
 end)
 
-player:GetAttributeChangedSignal("ActivePanel"):Connect(function()
-	local panel = player:GetAttribute("ActivePanel")
-	highlightNav(if type(panel) == "string" and navButtons[panel] then panel else "Battle")
+PanelRouter.onChanged(function(panel: string)
+	highlightNav(if navButtons[panel] then panel else "Battle")
 end)
 highlightNav("Battle")
 

@@ -207,7 +207,7 @@ local function buildChapterCard(parent: Instance): CanvasGroup
 	glyph.Size = UDim2.new(1, 0, 0, 90)
 	glyph.Parent = card
 
-	local chapter = createLabel("Chapter", "P R O L O G U E", Faces.Body, 14, Colors.ParchmentDim)
+	local chapter = createLabel("Chapter", "P R O L O G U E", Faces.Body, 15, Colors.ParchmentDim)
 	chapter.Position = UDim2.fromOffset(0, 100)
 	chapter.Size = UDim2.new(1, 0, 0, 20)
 	chapter.Parent = card
@@ -275,7 +275,7 @@ local function buildPortrait(parent: Instance): PortraitRefs
 	emblem.Size = UDim2.fromScale(1, 1)
 	emblem.Parent = seal
 
-	local rarity = createLabel("Rarity", "", Faces.Body, 12, Colors.ParchmentDim)
+	local rarity = createLabel("Rarity", "", Faces.Body, 15, Colors.ParchmentDim)
 	rarity.AnchorPoint = Vector2.new(0.5, 0)
 	rarity.Position = UDim2.new(0.5, 0, 0, 160)
 	rarity.Size = UDim2.new(1, -16, 0, 16)
@@ -385,7 +385,7 @@ local function buildGui(): Refs
 	local tagStroke = addStroke(tag, Colors.GoldMuted, 0.4, 1)
 	addPadding(tag, 0, 10)
 
-	local tagLabel = createLabel("TagText", "", Faces.Body, 13, Colors.ParchmentDim)
+	local tagLabel = createLabel("TagText", "", Faces.Body, 15, Colors.ParchmentDim)
 	tagLabel.AutomaticSize = Enum.AutomaticSize.X
 	tagLabel.Size = UDim2.fromScale(0, 1)
 	tagLabel.Parent = tag
@@ -411,7 +411,7 @@ local function buildGui(): Refs
 	bodyLabel.LineHeight = 1.15
 	bodyLabel.Parent = panel
 
-	local continueHint = createLabel("ContinueHint", "click to continue", Faces.Body, 12, Colors.GoldMuted)
+	local continueHint = createLabel("ContinueHint", "click to continue", Faces.Body, 15, Colors.GoldMuted)
 	continueHint.AnchorPoint = Vector2.new(1, 1)
 	continueHint.Position = UDim2.fromScale(1, 1)
 	continueHint.Size = UDim2.fromOffset(140, 18)
@@ -452,7 +452,7 @@ local function buildGui(): Refs
 	skipButton.Text = "Skip Prologue  ›"
 	skipButton.TextColor3 = Colors.ParchmentDim
 	skipButton.FontFace = Faces.Body
-	skipButton.TextSize = 14
+	skipButton.TextSize = 15
 	skipButton.AutoButtonColor = false
 	skipButton.Visible = false
 	skipButton.ZIndex = 4

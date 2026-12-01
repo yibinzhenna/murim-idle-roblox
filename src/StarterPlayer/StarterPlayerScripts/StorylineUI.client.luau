@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
 local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
 script.Parent:WaitForChild("StorylineDialogue") -- sibling modules may be cloned after this script starts
@@ -30,7 +31,6 @@ local syncRemote = StorylineRemotes.getRemote(StorylineRemotes.SYNC)
 local resultRemote = StorylineRemotes.getRemote(StorylineRemotes.RESULT)
 local Actions = StorylineRemotes.Actions
 local PANEL_NAME = StorylineRemotes.PANEL_NAME
-local ACTIVE_PANEL = StorylineRemotes.ACTIVE_PANEL_ATTRIBUTE
 
 local C = {
 	Parchment = UITheme.Colors.Parchment,
@@ -88,7 +88,7 @@ local function text(parent: Instance, props: { [string]: any }): TextLabel
 	local label = new("TextLabel", {
 		BackgroundTransparency = 1,
 		FontFace = SANS,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.Ink,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
@@ -146,9 +146,10 @@ local gui = new("ScreenGui", {
 	IgnoreGuiInset = true,
 	DisplayOrder = 8,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	Enabled = false,
 })
-local shade = new("Frame", {
+local shade: TextButton = new("TextButton", {
+	Text = "",
+	AutoButtonColor = false,
 	Size = UDim2.fromScale(1, 1),
 	BackgroundColor3 = C.Ink,
 	BackgroundTransparency = 1,
@@ -161,6 +162,7 @@ local panel: CanvasGroup = new("CanvasGroup", {
 	Position = UDim2.fromScale(0.5, 0.5),
 	BackgroundTransparency = 1,
 	GroupTransparency = 1,
+	Active = true,
 }, gui)
 local panelScale = new("UIScale", {}, panel)
 
@@ -183,11 +185,9 @@ corner(seal, 6)
 stroke(seal, C.Gold, 1.5)
 local sealGlyph = text(seal, {
 	Size = UDim2.fromScale(1, 1),
-	FontFace = SERIF_BOLD,
-	TextSize = 20,
-	TextColor3 = C.Cream,
 	TextXAlignment = Enum.TextXAlignment.Center,
 })
+UITheme.applyHanzi(sealGlyph, 26)
 local actTitle = text(body, {
 	Size = UDim2.fromOffset(360, 32),
 	Position = UDim2.fromOffset(92, 24),
@@ -237,7 +237,7 @@ for _, act in StorylineConfig.Acts do
 		Size = UDim2.new(1 / #StorylineConfig.Acts, -8, 1, 0),
 		LayoutOrder = act.number,
 		FontFace = SANS_BOLD,
-		TextSize = 14,
+		TextSize = 15,
 		TextWrapped = true,
 		Text = `Act {act.numeral} · {act.title}`,
 	}, tabBar)
@@ -321,13 +321,13 @@ for _, episode in StorylineConfig.Episodes do
 			Size = UDim2.new(1, -200, 0, 18),
 			Position = UDim2.fromOffset(68, 30),
 			Text = `{stage.boss.name} · Rec. power {formatNumber(StorylineConfig.recommendedPower(index))}`,
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.InkSoft,
 		})
 		local status = text(row, {
 			Size = UDim2.new(1, -200, 0, 16),
 			Position = UDim2.fromOffset(68, 49),
-			TextSize = 14,
+			TextSize = 15,
 			FontFace = SANS_BOLD,
 		})
 		local button: TextButton = new("TextButton", {
@@ -414,18 +414,12 @@ local function setOpen(open: boolean)
 		end
 		rescale()
 		render()
-		gui.Enabled = true
 		send(Actions.Sync)
 		TweenService:Create(shade, FADE, { BackgroundTransparency = 0.45 }):Play()
 		TweenService:Create(panel, FADE, { GroupTransparency = 0 }):Play()
 	else
 		TweenService:Create(shade, FADE, { BackgroundTransparency = 1 }):Play()
 		TweenService:Create(panel, FADE, { GroupTransparency = 1 }):Play()
-		task.delay(FADE.Time, function()
-			if not isOpen then
-				gui.Enabled = false
-			end
-		end)
 	end
 end
 
@@ -446,7 +440,7 @@ end
 local function playScene(scene: StorylineDialogue.Scene)
 	gui.Enabled = false
 	StorylineDialogue.play(scene)
-	gui.Enabled = isOpen
+	gui.Enabled = true
 end
 
 onChallenge = function(index: number)
@@ -507,10 +501,6 @@ end
 
 -- Wiring -----------------------------------------------------------------------------------------
 
-closeButton.Activated:Connect(function()
-	player:SetAttribute(ACTIVE_PANEL, "")
-end)
-
 syncRemote.OnClientEvent:Connect(function(payload: Snapshot)
 	snapshot = payload
 	render()
@@ -518,10 +508,6 @@ end)
 
 resultRemote.OnClientEvent:Connect(function(payload: Result)
 	latestResult = payload
-end)
-
-player:GetAttributeChangedSignal(ACTIVE_PANEL):Connect(function()
-	setOpen(player:GetAttribute(ACTIVE_PANEL) == PANEL_NAME)
 end)
 
 local function watchViewport()
@@ -537,4 +523,14 @@ Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
 render()
 gui.Parent = playerGui
 send(Actions.Sync)
-setOpen(player:GetAttribute(ACTIVE_PANEL) == PANEL_NAME)
+PanelRouter.register(PANEL_NAME, {
+	roots = { shade, panel },
+	close = { closeButton, shade },
+	closeDelay = FADE.Time,
+	onOpen = function()
+		setOpen(true)
+	end,
+	onClose = function()
+		setOpen(false)
+	end,
+})

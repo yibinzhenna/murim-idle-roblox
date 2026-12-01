@@ -496,7 +496,7 @@ local function toggleButton(parent: Instance, text: string, attribute: string, z
 	button.Size = UDim2.fromOffset(48, 30)
 	button.AutoButtonColor = true
 	button.Text = text
-	button.TextSize = 14
+	button.TextSize = 15
 	button.Font = BOLD_FONT
 	button.ZIndex = z
 	button:SetAttribute(AudioConfig.BUTTON_CUE_ATTRIBUTE, "none")
@@ -551,7 +551,7 @@ local function fallbackRoot(): Frame
 	local function rescale()
 		local camera = Workspace.CurrentCamera
 		local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
-		local value = math.clamp(viewport.Y / REF_HEIGHT, 0.45, 2)
+		local value = math.clamp(viewport.Y / REF_HEIGHT, 0.6, 2)
 		if viewport.X / value < MIN_WIDTH then
 			value = viewport.X / MIN_WIDTH
 		end

@@ -13,6 +13,22 @@
 		"Heroes",
 		"SummoningHall",
 		"Storyline",
-		"Battle"
-	]
+		"Story",
+		"Bounties",
+		"IdleSpoils",
+		"ArchiveDeeds",
+		"Rebirth",
+		"Alchemy",
+		"Sect",
+		"Codex",
+		"Gear",
+		"Shop"
+	],
+	"panelButtons": [
+		"MurimArena/Root/BottomNav/Heroes",
+		"MurimArena/Root/BottomNav/Story"
+	],
+	"buttonOpens": {
+		"MurimArena/Root/BottomNav/Heroes": "Heroes"
+	}
 }

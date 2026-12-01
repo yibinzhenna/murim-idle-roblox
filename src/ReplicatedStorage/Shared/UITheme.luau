@@ -70,6 +70,8 @@ local UITheme = {
 		Serif = Font.new(MERRIWEATHER, Enum.FontWeight.SemiBold), -- prose and quotes
 		Numbers = Font.new(OSWALD, Enum.FontWeight.Bold), -- CP, stage, wave, prices, rates
 		Mono = Font.new(OSWALD, Enum.FontWeight.Bold), -- old alias of Numbers
+		-- Chinese glyphs come from the engine's CJK fallback; a bold weight fuses their strokes.
+		Hanzi = Font.new(MERRIWEATHER, Enum.FontWeight.Regular),
 	},
 
 	-- Plain ASCII so no modal ever shows a missing-glyph box.
@@ -89,13 +91,67 @@ local UITheme = {
 	Sizes = {
 		TitleText = 24,
 		BodyText = 16,
-		SmallText = 14,
-		MinText = 14, -- nothing on screen is smaller than this
+		SmallText = 15,
+		MinText = 15, -- nothing on screen is smaller than this
 		StrokeThickness = 1.5,
 		Padding = 12,
 		CornerRadius = 6,
 		CornerRadiusSmall = 4,
 	},
+
+	-- The type scale. Every TextSize in client UI comes from here (the verifier rejects literals under Min).
+	TextSize = {
+		Min = 15,
+		Caption = 15,
+		Small = 16,
+		Body = 17,
+		Button = 18,
+		Heading = 22,
+		Title = 26,
+		ModalTitle = 30,
+		-- HUD
+		Currency = 22,
+		PlayerName = 20,
+		CP = 22,
+		LevelLine = 16,
+		NavLabel = 18,
+		Bar = 16,
+		StageTitle = 26,
+		-- Story stages
+		StoryTitle = 22,
+		StoryBoss = 17,
+		StoryReward = 16,
+		-- Damage numbers
+		Damage = 26,
+		-- Chinese seal glyphs: never smaller than HanziMin
+		HanziMin = 26,
+		Hanzi = 28,
+		HanziSeal = 40,
+	},
 }
+
+UITheme.Colors.HanziCream = Color3.fromRGB(245, 230, 196) -- #F5E6C4, on crimson / lacquer
+UITheme.Colors.HanziInk = Color3.fromRGB(30, 18, 13) -- #1E120D, on parchment
+
+-- True when the text holds any non-ASCII (in this game: Chinese) character.
+function UITheme.isHanzi(text: string): boolean
+	return string.find(text, "[\128-\255]") ~= nil
+end
+
+-- Styles a label that shows Chinese seal glyphs so the strokes stay apart: regular weight, at least 26px,
+-- no text outline, cream on dark (or ink on parchment with `onParchment`).
+function UITheme.applyHanzi(label: TextLabel, size: number?, onParchment: boolean?)
+	label.FontFace = UITheme.Faces.Hanzi
+	label.TextSize = math.max(size or UITheme.TextSize.Hanzi, UITheme.TextSize.HanziMin)
+	label.TextScaled = false
+	label.TextWrapped = false
+	label.TextStrokeTransparency = 1
+	label.TextColor3 = if onParchment then UITheme.Colors.HanziInk else UITheme.Colors.HanziCream
+	for _, child in label:GetChildren() do
+		if child:IsA("UIStroke") and child.ApplyStrokeMode == Enum.ApplyStrokeMode.Contextual then
+			child:Destroy()
+		end
+	end
+end
 
 return UITheme

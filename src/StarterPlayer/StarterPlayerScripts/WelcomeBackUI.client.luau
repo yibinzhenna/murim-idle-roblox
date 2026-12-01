@@ -162,13 +162,12 @@ local function show(summary: Summary)
 	seal.Name = "Seal"
 	seal.AnchorPoint = Vector2.new(1, 0)
 	seal.Position = UDim2.new(1, -18, 0, 20)
-	seal.Size = UDim2.fromOffset(36, 36)
+	seal.Size = UDim2.fromOffset(72, 40)
 	seal.BackgroundColor3 = Colors.Cinnabar
 	seal.BackgroundTransparency = 0.1
 	seal.Text = "閉關"
 	seal.TextColor3 = Colors.Parchment
-	seal.TextScaled = true
-	seal.FontFace = UITheme.Faces.Serif
+	UITheme.applyHanzi(seal, 28)
 	seal.Parent = panel
 	corner(seal, 4)
 

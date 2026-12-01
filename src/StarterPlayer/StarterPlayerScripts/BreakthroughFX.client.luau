@@ -164,13 +164,13 @@ local function buildBanner(parent: Instance, realmName: string, mark: RealmMark)
 	sealCorner.CornerRadius = UDim.new(0, 4)
 	sealCorner.Parent = seal
 
-	makeLabel(seal, {
+	local markLabel = makeLabel(seal, {
 		Name = "Mark",
 		Size = UDim2.fromScale(1, 1),
 		Text = mark.seal,
-		TextScaled = true,
 		TextXAlignment = Enum.TextXAlignment.Center,
 	})
+	UITheme.applyHanzi(markLabel, 34)
 
 	makeLabel(banner, {
 		Name = "Caption",

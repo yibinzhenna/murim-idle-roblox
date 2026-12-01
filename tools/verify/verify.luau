@@ -349,6 +349,88 @@ else
 	table.insert(toolRows, { "requires", `{requireCount} resolved to ModuleScripts, no cycles` })
 end
 
+-- 2b. Legibility + panel routing ------------------------------------------------------------------------
+
+local MIN_TEXT_SIZE = 15
+local ROUTER_PATH = "src/ReplicatedStorage/Shared/PanelRouter.luau"
+local textSizeChecks, routedPanels = 0, 0
+
+local function isClientUi(file: string): boolean
+	return string.find(file, "src/StarterPlayer/", 1, true) ~= nil
+		or string.find(file, "src/ReplicatedStorage/Shared/", 1, true) ~= nil
+end
+
+for _, file in files do
+	if not isClientUi(file) then
+		continue
+	end
+	local lines = sources[file]
+
+	-- Every literal text size: `TextSize = 12`, `.TextSize = 12`, and the positional `label(..., 12, C.Ink, ...)`.
+	for lineNumber, line in lines do
+		local found: { string } = {}
+		for size in string.gmatch(line, "[Tt]extSize%s*=%s*(%d+%.?%d*)") do
+			table.insert(found, size)
+		end
+		if string.find(line, "[Ll]abel%(") or string.find(line, "text%(") then
+			for size in string.gmatch(line, ",%s*(%d+),%s*[%a_]*C[%a_]*%.") do
+				table.insert(found, size)
+			end
+		end
+		for _, size in found do
+			textSizeChecks += 1
+			if (tonumber(size) or MIN_TEXT_SIZE) < MIN_TEXT_SIZE then
+				problem(
+					file,
+					lineNumber,
+					`TextSize {size} is under the {MIN_TEXT_SIZE}px minimum (use UITheme.TextSize)`
+				)
+			end
+		end
+		if string.find(line, "TextSize%s*=[^,]*[Tt]ext%w*%s*%-%s*%d") then
+			problem(file, lineNumber, "TextSize is derived by subtracting from a theme size")
+		end
+	end
+
+	if file == ROUTER_PATH then
+		continue
+	end
+
+	-- Only PanelRouter may write ActivePanel or show/hide a registered panel root.
+	local roots: { [string]: boolean } = {}
+	for lineNumber, line in lines do
+		if
+			string.find(line, 'SetAttribute%(%s*"ActivePanel"') or string.find(line, "SetAttribute%(%s*ACTIVE_PANEL")
+		then
+			problem(file, lineNumber, "ActivePanel is written outside PanelRouter")
+		end
+		local list = string.match(line, "roots%s*=%s*{([^}]*)}")
+		if list then
+			routedPanels += 1
+			for name in string.gmatch(list, "[%a_][%w_]*") do
+				roots[name] = true
+			end
+		end
+	end
+	for lineNumber, line in lines do
+		local owner, property = string.match(line, "([%a_][%w_]*)%.(%a+)%s*=[^=]")
+		if owner and roots[owner] and (property == "Visible" or property == "Enabled") then
+			problem(file, lineNumber, `{owner}.{property} is toggled outside PanelRouter`)
+		end
+	end
+	local joined = table.concat(lines, "\n")
+	if
+		string.find(joined, "[^%a]MurimFrame%.dockButton%(")
+		and not string.find(joined, "function MurimFrame%.dockButton")
+		and not string.find(joined, "PanelRouter%.register%(")
+	then
+		problem(file, 1, "has a dock button but never registers its panel with PanelRouter")
+	end
+end
+
+table.insert(toolRows, { "text sizes", `{textSizeChecks} literals, none under {MIN_TEXT_SIZE}px` })
+table.insert(toolRows, { "panel routing", `{routedPanels} panels registered, roots owned by PanelRouter` })
+
 -- 3. Toolchain + 4. smoke -------------------------------------------------------------------------------
 
 local function tool(label: string, program: string, args: { string }, summarize: ((string) -> string)?)
@@ -399,6 +481,14 @@ if not STATIC_ONLY then
 
 	if fs.isFile(BUILD_PATH) then
 		tool("boot smoke", "lune", { "run", "tools/verify/smoke.luau", BUILD_PATH }, lastLines(2))
+		-- Same run with the hero and gear servers never booting: every panel must still open.
+		tool("smoke, hero server down", "lune", {
+			"run",
+			"tools/verify/smoke.luau",
+			BUILD_PATH,
+			"--skip-server=HeroLineupService",
+			"--skip-server=Gear",
+		}, lastLines(2))
 		fs.removeFile(BUILD_PATH)
 	end
 end

@@ -12,6 +12,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local EconomyConfig = require(ReplicatedStorage.EconomyConfig)
 local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
@@ -135,14 +136,6 @@ local function formatNumber(value: number): string
 	return OfflineGainsConfig.formatNumber(value)
 end
 
-local function setPanel(name: string)
-	player:SetAttribute("ActivePanel", name)
-	local events = ReplicatedStorage:FindFirstChild("MurimUIEvents")
-	if events and events:IsA("BindableEvent") then
-		events:Fire(name)
-	end
-end
-
 -- Root & scaling (matches MurimArenaUI) ----------------------------------------------------------------
 
 local gui: ScreenGui = make("ScreenGui", {
@@ -159,7 +152,7 @@ local rootScale: UIScale = make("UIScale", {}, root)
 local function rescale()
 	local camera = Workspace.CurrentCamera
 	local viewport = if camera then camera.ViewportSize else Vector2.new(1280, 720)
-	local scale = math.clamp(viewport.Y / REF_HEIGHT, 0.45, 2)
+	local scale = math.clamp(viewport.Y / REF_HEIGHT, 0.6, 2)
 	if viewport.X / scale < MIN_WIDTH then
 		scale = viewport.X / MIN_WIDTH
 	end
@@ -183,18 +176,21 @@ round(chestFrame, 6)
 stroke(chestFrame, C.Gold, 2)
 local chestInner = frame(chestFrame, UDim2.new(1, -10, 1, -10), UDim2.fromOffset(5, 5), C.LacquerDeep, 12)
 round(chestInner, 6)
-local chestGlyph = label(chestInner, "寶", UDim2.fromScale(1, 1), UDim2.new(), 30, C.GoldPale, TITLE_FONT, 13)
-outline(chestGlyph)
+local chestGlyph = label(chestInner, "寶", UDim2.fromScale(1, 1), UDim2.new(), 34, C.GoldPale, TITLE_FONT, 13)
+UITheme.applyHanzi(chestGlyph, 34)
 local readyDot = frame(chestFrame, UDim2.fromOffset(16, 16), UDim2.new(1, -10, 0, -6), C.Gold, 14)
 round(readyDot)
 stroke(readyDot, C.LacquerDeep, 2)
 readyDot.Visible = false
-local chestPlate = frame(chestButton, UDim2.fromOffset(84, 22), UDim2.fromOffset(0, 72), C.Parchment, 13)
+local chestPlate = frame(chestButton, UDim2.fromOffset(84, 26), UDim2.fromOffset(0, 72), C.Parchment, 13)
 round(chestPlate)
 stroke(chestPlate, C.Lacquer, 1.5)
-local chestTimer = label(chestPlate, "Spoils", UDim2.fromScale(1, 1), UDim2.new(), 12, C.Ink, BOLD_FONT, 14)
+local chestTimer =
+	label(chestPlate, "Spoils", UDim2.fromScale(1, 1), UDim2.new(), UITheme.TextSize.NavLabel, C.Ink, BOLD_FONT, 14)
 
 -- Panel --------------------------------------------------------------------------------------------------
+
+local isOpen = false
 
 local shade: TextButton = make("TextButton", {
 	Size = UDim2.fromScale(1, 1),
@@ -240,7 +236,7 @@ round(barBack, 6)
 stroke(barBack, C.Gold, 1)
 local barFill = frame(barBack, UDim2.fromScale(0, 1), UDim2.new(), C.Gold, 24)
 round(barFill, 6)
-local barText = label(barBack, "", UDim2.fromScale(1, 1), UDim2.new(), 12, C.Cream, BOLD_FONT, 25)
+local barText = label(barBack, "", UDim2.fromScale(1, 1), UDim2.new(), 15, C.Cream, BOLD_FONT, 25)
 outline(barText)
 
 type RewardRow = { amount: TextLabel, rate: TextLabel }
@@ -254,7 +250,7 @@ local function rewardRow(order: number, name: string, color: Color3): RewardRow
 	stroke(gem, C.LacquerDeep, 1.5)
 	local title = label(row, name, UDim2.fromOffset(150, 40), UDim2.fromOffset(40, 0), 15, C.Ink, BOLD_FONT, 24)
 	title.TextXAlignment = Enum.TextXAlignment.Left
-	local rate = label(row, "", UDim2.fromOffset(110, 40), UDim2.new(1, -230, 0, 0), 12, C.InkSoft, BODY_FONT, 24)
+	local rate = label(row, "", UDim2.fromOffset(110, 40), UDim2.new(1, -230, 0, 0), 15, C.InkSoft, BODY_FONT, 24)
 	rate.TextXAlignment = Enum.TextXAlignment.Right
 	local amount = label(row, "0", UDim2.fromOffset(100, 40), UDim2.new(1, -112, 0, 0), 18, C.Lacquer, BOLD_FONT, 24)
 	amount.TextXAlignment = Enum.TextXAlignment.Right
@@ -265,7 +261,7 @@ local coinRow = rewardRow(1, "Coins", C.Coin)
 local ironRow = rewardRow(2, EconomyConfig.CURRENCY_NAME, C.Iron)
 local xpRow = rewardRow(3, "Hero XP", C.Jade)
 
-local noticeText = label(body, "", UDim2.new(1, -40, 0, 34), UDim2.fromOffset(20, 228), 13, C.InkSoft, BODY_FONT, 23)
+local noticeText = label(body, "", UDim2.new(1, -40, 0, 34), UDim2.fromOffset(20, 228), 15, C.InkSoft, BODY_FONT, 23)
 noticeText.TextWrapped = true
 
 local collectButton =
@@ -297,7 +293,7 @@ local function render()
 	readyDot.Visible = ready
 	chestTimer.Text = if capped then "Full" else OfflineGainsConfig.formatDuration(pot.seconds)
 
-	if not shade.Visible then
+	if not isOpen then
 		return
 	end
 	local rewards = StageConfig.toRewards(pot, s.stage)
@@ -335,7 +331,7 @@ local function showSummary(summary: StageRemotes.Summary)
 end
 
 local function setOpen(open: boolean)
-	shade.Visible = open
+	isOpen = open
 	if open then
 		noticeText.Text = ""
 		actionRemote:FireServer(StageRemotes.Actions.Sync)
@@ -371,22 +367,6 @@ collectButton.Activated:Connect(function()
 	end
 end)
 
-chestButton.Activated:Connect(function()
-	setPanel(if player:GetAttribute("ActivePanel") == PANEL_NAME then "Battle" else PANEL_NAME)
-end)
-
-local function closePanel()
-	if player:GetAttribute("ActivePanel") == PANEL_NAME then
-		setPanel("Battle")
-	end
-end
-closeButton.Activated:Connect(closePanel)
-shade.Activated:Connect(closePanel)
-
-player:GetAttributeChangedSignal("ActivePanel"):Connect(function()
-	setOpen(player:GetAttribute("ActivePanel") == PANEL_NAME)
-end)
-
 local elapsed = 0
 RunService.Heartbeat:Connect(function(dt: number)
 	elapsed += dt
@@ -394,7 +374,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 		return
 	end
 	elapsed = 0
-	if shade.Visible and os.clock() - lastResync >= RESYNC_SECONDS then
+	if isOpen and os.clock() - lastResync >= RESYNC_SECONDS then
 		lastResync = os.clock()
 		actionRemote:FireServer(StageRemotes.Actions.Sync)
 	end
@@ -412,5 +392,15 @@ watchViewport()
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
 
 gui.Parent = playerGui
-setOpen(player:GetAttribute("ActivePanel") == PANEL_NAME)
+PanelRouter.register(PANEL_NAME, {
+	roots = { shade },
+	button = chestButton,
+	close = { closeButton, shade },
+	onOpen = function()
+		setOpen(true)
+	end,
+	onClose = function()
+		setOpen(false)
+	end,
+})
 actionRemote:FireServer(StageRemotes.Actions.Sync)

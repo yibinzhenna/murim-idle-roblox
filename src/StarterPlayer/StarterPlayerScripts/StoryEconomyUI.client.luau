@@ -9,6 +9,7 @@ local Gear = require(ReplicatedStorage.Shared.Gear)
 local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
 type Snapshot = StoryEconomyNet.Snapshot
 type Notice = StoryEconomyNet.Notice
@@ -228,14 +229,9 @@ screenGui.Parent = playerGui
 -- Gear / Shop toggles (bottom-right, beside Codex) --------------------------------
 
 local tabButtons: { [PageName]: TextButton } = {}
-local setPage: (page: PageName?) -> ()
-
 for _, entry in { { "Gear", "劍" }, { "Shop", "市" } } do
 	local page = entry[1]
 	local tab = MurimFrame.dockButton(screenGui, playerGui, page, entry[2], page)
-	tab.Activated:Connect(function()
-		setPage(if activePage == page then nil else page)
-	end)
 	tabButtons[page] = tab
 end
 
@@ -249,8 +245,9 @@ panel.Position = PANEL_POSITION
 panel.BackgroundColor3 = Palette.Lacquer
 panel.BorderSizePixel = 0
 panel.GroupTransparency = 1
-panel.Visible = false
+panel.Active = true
 panel.Parent = screenGui
+local backdrop = PanelRouter.backdrop(screenGui)
 corner(panel, 6)
 local panelStroke = stroke(panel, UITheme.Colors.Lacquer, 0)
 panelStroke.Thickness = 3
@@ -264,14 +261,12 @@ local headerTitle = label(panel, "", UDim2.new(1, -40, 0, 26), {
 local headerSubtitle = label(panel, "", UDim2.new(1, -40, 0, 18), {
 	position = UDim2.fromOffset(0, 32),
 	color = Palette.PaperDim,
-	textSize = 14,
+	textSize = 15,
 })
 local headerRule = frame(panel, UDim2.new(1, 0, 0, 1), UDim2.fromOffset(0, 52), Palette.GoldDim)
 headerRule.BackgroundTransparency = 0.6
 
-local closeButton = button(panel, UITheme.Glyphs.Close, UDim2.fromOffset(30, 30), "ghost", function()
-	setPage(nil)
-end)
+local closeButton = button(panel, UITheme.Glyphs.Close, UDim2.fromOffset(30, 30), "ghost", function() end)
 closeButton.Position = UDim2.new(1, -30, 0, 0)
 MurimFrame.closeSeal(closeButton)
 MurimFrame.dress(panel, { bleed = 16 })
@@ -308,7 +303,7 @@ local toastTitle = label(toast, "", UDim2.new(1, -34, 0, 22), {
 })
 local toastText = label(toast, "", UDim2.new(1, -34, 0, 26), {
 	position = UDim2.fromOffset(22, 30),
-	textSize = 14,
+	textSize = 15,
 	color = Palette.Paper,
 	yAlign = Enum.TextYAlignment.Top,
 })
@@ -349,7 +344,7 @@ local characterTabs = frame(gearPage, UDim2.new(1, 0, 0, 40))
 listLayout(characterTabs, Enum.FillDirection.Horizontal, 8)
 local gearInfo = label(gearPage, "", UDim2.new(1, -176, 0, 28), {
 	position = UDim2.fromOffset(0, 48),
-	textSize = 14,
+	textSize = 15,
 	color = Palette.PaperDim,
 })
 local scrollToggle: TextButton
@@ -359,7 +354,7 @@ scrollToggle = button(gearPage, "", UDim2.fromOffset(168, 28), "ghost", function
 	renderGear()
 end)
 scrollToggle.Position = UDim2.new(1, -168, 0, 48)
-scrollToggle.TextSize = 14
+scrollToggle.TextSize = 15
 
 local gearGrid = frame(gearPage, UDim2.new(1, 0, 1, -86), UDim2.fromOffset(0, 86))
 
@@ -382,7 +377,7 @@ renderGear = function()
 			end
 		)
 		tab.LayoutOrder = index
-		tab.TextSize = 14
+		tab.TextSize = 15
 	end
 
 	local slotLevels = state.gearLevels[selectedCharacterId] or {}
@@ -432,25 +427,25 @@ renderGear = function()
 		label(card, slot.name, UDim2.new(0.6, 0, 0, 20), { font = Faces.Title, textSize = 16, color = Palette.Gold })
 		label(card, slot.stat, UDim2.new(0.4, 0, 0, 20), {
 			position = UDim2.fromScale(0.6, 0),
-			textSize = 14,
+			textSize = 15,
 			color = Palette.PaperDim,
 			xAlign = Enum.TextXAlignment.Right,
 		})
 		label(card, if level == 0 then "Unforged" else `Lv {level} / {Gear.MAX_LEVEL}`, UDim2.new(1, 0, 0, 18), {
 			position = UDim2.fromOffset(0, 24),
 			font = Faces.Title,
-			textSize = 14,
+			textSize = 15,
 			color = Palette.Paper,
 		})
 		local gainText = if cost then `  ·  next +{nextGain}` else ""
 		label(card, `Power +{bonus}{gainText}`, UDim2.new(1, 0, 0, 16), {
 			position = UDim2.fromOffset(0, 44),
-			textSize = 14,
+			textSize = 15,
 			color = Palette.Jade,
 		})
 		label(card, slot.description, UDim2.new(1, 0, 0, 16), {
 			position = UDim2.fromOffset(0, 62),
-			textSize = 14,
+			textSize = 15,
 			color = Palette.PaperDim,
 		})
 
@@ -479,7 +474,7 @@ label(
 	shopPage,
 	"Gems are earned from story clears and act milestones. Exchange them for Coins, summon stones, or scrolls.",
 	UDim2.new(1, 0, 0, 20),
-	{ textSize = 14, color = Palette.PaperDim }
+	{ textSize = 15, color = Palette.PaperDim }
 )
 local shopColumns = frame(shopPage, UDim2.new(1, 0, 1, -30), UDim2.fromOffset(0, 30))
 
@@ -516,16 +511,16 @@ local function renderShop()
 			pad(card, 10)
 			MurimFrame.carve(card)
 
-			label(card, item.name, UDim2.new(1, 0, 0, 18), { font = Faces.Title, textSize = 14 })
+			label(card, item.name, UDim2.new(1, 0, 0, 18), { font = Faces.Title, textSize = 15 })
 			label(card, item.description, UDim2.new(1, 0, 0, 32), {
 				position = UDim2.fromOffset(0, 20),
-				textSize = 14,
+				textSize = 15,
 				color = Palette.PaperDim,
 				yAlign = Enum.TextYAlignment.Top,
 			})
 			label(card, Economy.describeGrant(item.grant), UDim2.new(1, 0, 0, 16), {
 				position = UDim2.fromOffset(0, 56),
-				textSize = 14,
+				textSize = 15,
 				color = Palette.Jade,
 			})
 			local affordable = state.gems >= item.gemCost
@@ -552,10 +547,6 @@ local PAGE_HEADERS: { [PageName]: { string } } = {
 }
 
 local function renderActive()
-	for page, tab in tabButtons do
-		MurimFrame.setDockActive(tab, page == activePage)
-	end
-
 	if activePage == "Gear" then
 		renderGear()
 	elseif activePage == "Shop" then
@@ -563,19 +554,12 @@ local function renderActive()
 	end
 end
 
-setPage = function(page: PageName?)
+local function setPage(page: PageName?)
 	local wasOpen = activePage ~= nil
 	activePage = page
 
 	if page == nil then
-		renderActive()
-		tween(panel, { GroupTransparency = 1, Position = PANEL_POSITION + UDim2.fromOffset(0, 12) }).Completed:Connect(
-			function()
-				if activePage == nil then
-					panel.Visible = false
-				end
-			end
-		)
+		tween(panel, { GroupTransparency = 1, Position = PANEL_POSITION + UDim2.fromOffset(0, 12) })
 		return
 	end
 
@@ -586,7 +570,6 @@ setPage = function(page: PageName?)
 	end
 	renderActive()
 
-	panel.Visible = true
 	if not wasOpen then
 		panel.Position = PANEL_POSITION + UDim2.fromOffset(0, 12)
 		panel.GroupTransparency = 1
@@ -594,6 +577,23 @@ setPage = function(page: PageName?)
 		panel.GroupTransparency = 0.35
 	end
 	tween(panel, { GroupTransparency = 0, Position = PANEL_POSITION })
+end
+
+for page, tab in tabButtons do
+	PanelRouter.register(page, {
+		roots = { backdrop, panel },
+		button = tab,
+		close = { closeButton, backdrop },
+		closeDelay = 0.3,
+		onOpen = function()
+			setPage(page)
+		end,
+		onClose = function()
+			if activePage == page then
+				setPage(nil)
+			end
+		end,
+	})
 end
 
 -- Networking ----------------------------------------------------------------------

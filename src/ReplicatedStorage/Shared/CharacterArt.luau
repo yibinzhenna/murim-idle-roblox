@@ -273,7 +273,7 @@ end
 local function capTextSize(label: TextLabel, maxSize: number)
 	local constraint = Instance.new("UITextSizeConstraint")
 	constraint.MaxTextSize = maxSize
-	constraint.MinTextSize = 6
+	constraint.MinTextSize = 15
 	constraint.Parent = label
 end
 
