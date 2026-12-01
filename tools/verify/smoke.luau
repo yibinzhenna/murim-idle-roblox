@@ -2398,8 +2398,21 @@ do
 		asClient(function()
 			dialogue = requireModule(dialogueModule)
 		end)
-		-- The button mash above may have left a stage scene open: hold its Skip plaque until it ends.
+		local entranceModule = METHODS.FindFirstChild(playerScripts, "BossEntrance")
+		local entrance: any = nil
+		asClient(function()
+			entrance = requireModule(entranceModule)
+		end)
+		-- The button mash above may have left a stage scene open: tap through its boss entrance and hold its
+		-- Skip plaque until it ends.
 		for _ = 1, 12 do
+			if entrance.isPlaying() then
+				local entranceGui = METHODS.FindFirstChild(playerGui, "BossEntrance")
+				press(METHODS.FindFirstChild(entranceGui, "SkipCatcher"))
+				waitUntil(1, function()
+					return not entrance.isPlaying()
+				end)
+			end
 			if not dialogue.isPlaying() then
 				break
 			end
@@ -2483,6 +2496,92 @@ do
 			end)
 			if not finished then
 				fail(where, "the scene did not end after its last line")
+			end
+		end
+
+		-- Boss entrance: each named Act I boss has a pixel sprite and a hanzi epithet; the act boss gets petals,
+		-- and a tap ends the entrance early.
+		where = "boss entrance"
+		local spritesModule = findPath(game, "ReplicatedStorage/Shared/BossSprites")
+		local sprites: any = nil
+		local heroSprites: any = nil
+		asClient(function()
+			sprites = requireModule(spritesModule)
+			heroSprites = requireModule(findPath(game, "ReplicatedStorage/HeroSpriteAssets"))
+		end)
+		local own = { steward_gou = true, zhao_kun = true, tie_heng = true, bai_wuchen = true }
+		for index = act.firstStage, act.lastStage do
+			local boss = config.getStage(index).boss
+			if not own[boss.id] then
+				continue
+			end
+			own[boss.id] = nil
+			if not boss.hanzi or not boss.portrait or not sprites.has(boss.portrait) then
+				fail(where, `{boss.id} has no pixel sprite or hanzi epithet of its own`)
+			elseif heroSprites.GetExactSprite(boss.sprite) ~= nil then
+				fail(where, `{boss.id} still borrows the uploaded "{boss.sprite}" sprite`)
+			end
+		end
+		for id in own do
+			fail(where, `{id} is not the boss of any Act I stage`)
+		end
+		for key, sprite in sprites.Sprites do
+			if #sprite.rows ~= sprites.HEIGHT then
+				fail(where, `{key} sprite has {#sprite.rows} rows, expected {sprites.HEIGHT}`)
+			end
+			for y, row in sprite.rows do
+				if #row ~= sprites.WIDTH then
+					fail(where, `{key} sprite row {y} is {#row} wide, expected {sprites.WIDTH}`)
+				end
+				for char in string.gmatch(row, "[^.]") do
+					if sprite.palette[char] == nil then
+						fail(where, `{key} sprite row {y} uses "{char}", which is not in its palette`)
+					end
+				end
+			end
+		end
+		local rival = config.getStage(act.lastStage).boss
+		local wasSkipped: boolean? = nil
+		spawnIn(clientCtx, function()
+			wasSkipped = entrance.play(rival)
+		end)
+		local petals = waitUntil(1, function()
+			local layer = findPath(playerGui, "BossEntrance/Stage/Petals")
+			return if layer and #S[layer].children > 0 then layer else nil
+		end)
+		local plate = findPath(playerGui, "BossEntrance/Stage/NamePlate")
+		local hanzi = plate and METHODS.FindFirstChild(plate, "Hanzi")
+		local bossName = plate and METHODS.FindFirstChild(plate, "BossName")
+		local bossTitle = plate and METHODS.FindFirstChild(plate, "BossTitle")
+		local figure = findPath(playerGui, "BossEntrance/Stage/Sprite/BossSprite")
+		if not petals then
+			fail(where, "Bai Wuchen's entrance scattered no blood-lotus petals")
+		elseif not hanzi or not bossName or not bossTitle then
+			fail(where, "the nameplate is missing its hanzi, name or title")
+		elseif hanzi.Text ~= rival.hanzi or bossName.Text ~= rival.name or bossTitle.Text ~= rival.title then
+			fail(where, `nameplate shows "{hanzi.Text}" / "{bossName.Text}" / "{bossTitle.Text}"`)
+		elseif not figure or S[figure].attrs.SpriteKey ~= "bai_wuchen" then
+			fail(where, "the entrance did not draw Bai Wuchen's own sprite")
+		else
+			measureText(where, "hanzi epithet", hanzi, 26)
+			measureText(where, "boss name", bossName, 15)
+			measureText(where, "boss title", bossTitle, 15)
+			if renderedText(hanzi) < 25.95 or renderedText(bossTitle) < 14.95 then
+				fail(
+					where,
+					string.format(
+						"nameplate renders too small: hanzi %.1fpx (minimum 26), title %.1fpx (minimum 15)",
+						renderedText(hanzi),
+						renderedText(bossTitle)
+					)
+				)
+			end
+			press(METHODS.FindFirstChild(METHODS.FindFirstChild(playerGui, "BossEntrance"), "SkipCatcher"))
+			waitUntil(1, function()
+				return wasSkipped ~= nil
+			end)
+			if wasSkipped ~= true then
+				fail(where, "a tap did not skip the entrance")
 			end
 		end
 	end

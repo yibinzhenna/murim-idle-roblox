@@ -18,6 +18,8 @@ local HeroRoster = require(ReplicatedStorage.HeroRoster)
 local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
 script.Parent:WaitForChild("StorylineDialogue") -- sibling modules may be cloned after this script starts
 local StorylineDialogue = require(script.Parent.StorylineDialogue)
+script.Parent:WaitForChild("BossEntrance")
+local BossEntrance = require(script.Parent.BossEntrance)
 local StorylineRemotes = require(ReplicatedStorage.Shared.StorylineRemotes)
 
 type Snapshot = StorylineRemotes.Snapshot
@@ -464,6 +466,13 @@ onChallenge = function(index: number)
 	if episode and index == episode.firstStage and not s.seenEpisodes[episode.id] then
 		playScene({ lines = episode.opening })
 		send(Actions.MarkEpisodeSeen, episode.id)
+	end
+
+	-- Presentation only: the server decides the fight when Actions.Challenge is sent below.
+	if BossEntrance.has(stage.boss) then
+		gui.Enabled = false
+		BossEntrance.play(stage.boss)
+		gui.Enabled = true
 	end
 
 	local lastLine = StorylineConfig.getVersusLine(stage)

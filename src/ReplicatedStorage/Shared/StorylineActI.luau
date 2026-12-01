@@ -22,7 +22,8 @@ type Side = "ally" | "enemy" | "narrator"
 export type Line = {
 	speaker: string,
 	sprite: string?,
-	-- Placeholder silhouette key (see `portraits`) for speakers with no uploaded sprite of their own.
+	-- Portrait key for speakers with no uploaded sprite of their own: a BossSprites pixel sprite when one
+	-- exists under that key, else the ink silhouette from `portraits`.
 	portrait: string?,
 	faction: string?,
 	side: Side,
@@ -40,6 +41,8 @@ export type Boss = {
 	title: string,
 	sprite: string,
 	portrait: string?,
+	-- Hanzi epithet for the boss entrance nameplate; a boss with one gets the entrance.
+	hanzi: string?,
 	faction: string,
 	weapon: BattleConfig.Weapon,
 	skill: string,
@@ -96,10 +99,12 @@ StorylineActI.act = {
 	lastStage = 10,
 }
 
--- Placeholder portraits: an ink silhouette in the speaker's colour with their seal glyph, until art exists.
+-- Portrait keys. The four bosses are drawn from Shared/BossSprites pixel data under the same key; the rest
+-- are placeholders (an ink silhouette in the speaker's colour with their seal glyph) until art exists.
 StorylineActI.portraits = {
 	ah_yu = { glyph = "龍", tint = Color3.fromRGB(75, 122, 99) },
 	mei_lan = { glyph = "蘭", tint = Color3.fromRGB(98, 128, 168) },
+	steward_gou = { glyph = "貪", tint = Color3.fromRGB(206, 160, 52) },
 	zhao_kun = { glyph = "霸", tint = Color3.fromRGB(150, 110, 52) },
 	tie_heng = { glyph = "刑", tint = Color3.fromRGB(92, 88, 96) },
 	bai_wuchen = { glyph = "蓮", tint = Color3.fromRGB(158, 47, 38) },
@@ -137,7 +142,8 @@ local function boss(
 	atk: number,
 	def: number,
 	spd: number,
-	portrait: string?
+	portrait: string?,
+	hanzi: string?
 ): Boss
 	return {
 		id = id,
@@ -145,6 +151,7 @@ local function boss(
 		title = title,
 		sprite = sprite,
 		portrait = portrait,
+		hanzi = hanzi,
 		faction = faction,
 		weapon = weapon,
 		skill = skill,
@@ -170,14 +177,16 @@ local GOU = boss(
 	"steward_gou",
 	"Steward Gou",
 	"Keeper of the Good Broom",
-	"general_wei",
+	"steward_gou",
 	"bandit",
 	"saber",
 	"Bucket Toss",
 	900,
 	40,
 	10,
-	92
+	92,
+	"steward_gou",
+	"貪吏"
 )
 local DING = boss(
 	"ding_the_elder",
@@ -210,7 +219,7 @@ local ZHAO_KUN = boss(
 	"zhao_kun",
 	"Zhao Kun",
 	"Terror of the Servants' Yard",
-	"general_wei",
+	"zhao_kun",
 	"gold",
 	"fists",
 	"Borrowed Lotus Palm",
@@ -218,7 +227,8 @@ local ZHAO_KUN = boss(
 	56,
 	10,
 	116,
-	"zhao_kun"
+	"zhao_kun",
+	"惡霸"
 )
 local HE = boss(
 	"proctor_he",
@@ -238,7 +248,7 @@ local TIE_HENG = boss(
 	"tie_heng",
 	"Enforcer Tie Heng",
 	"Iron Rule of the Outer Sect",
-	"sovereign_xuan",
+	"tie_heng",
 	"blood",
 	"spear",
 	"Thirty Strokes",
@@ -246,7 +256,8 @@ local TIE_HENG = boss(
 	60,
 	18,
 	94,
-	"tie_heng"
+	"tie_heng",
+	"鐵律"
 )
 local RUO = boss(
 	"attendant_ruo",
@@ -292,7 +303,7 @@ local BAI_WUCHEN = boss(
 	"bai_wuchen",
 	"Bai Wuchen",
 	"Young Master of the Blood Lotus Cult",
-	"sovereign_xuan",
+	"bai_wuchen",
 	"blood",
 	"sword",
 	"Blood Lotus Palm, Ninth Form",
@@ -300,7 +311,8 @@ local BAI_WUCHEN = boss(
 	76,
 	24,
 	100,
-	"bai_wuchen"
+	"bai_wuchen",
+	"血蓮少主"
 )
 
 StorylineActI.episodes = {

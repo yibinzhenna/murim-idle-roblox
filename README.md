@@ -101,7 +101,7 @@ GitHub Actions automatically runs on PRs:
 - Skipping is the house hold-to-skip plaque (`StarterPlayerScripts/SkipPlaque.luau`, 跳過, 1s hold) shared by the cinematic, the prologue dialogue and Storyline scenes.
 - Elder Shen then finds the servant boy, and Lin Mei and General Wei answer a free, one-time Tutorial 10x Summon that guarantees all three as companions
 - Companions add a flat Qi bonus on top of your best manual
-- Act I of the Storyline (`Shared/StorylineActI.luau`, seven chapters over stages 1-10) follows the reborn prince from the servants' yard to the sect bully Zhao Kun, Enforcer Tie Heng and his rival Bai Wuchen. Lines carry a speaker, a `sprite` or placeholder `portrait` key and a side; `StorylineDialogue` shows them on a parchment scroll with a nameplate and portrait slot.
+- Act I of the Storyline (`Shared/StorylineActI.luau`, seven chapters over stages 1-10) follows the reborn prince from the servants' yard to the sect bully Zhao Kun, Enforcer Tie Heng and his rival Bai Wuchen. Lines carry a speaker, a `sprite` or placeholder `portrait` key and a side; `StorylineDialogue` shows them on a parchment scroll with a nameplate and portrait slot. The four named bosses (Steward Gou, Zhao Kun, Tie Heng, Bai Wuchen) have their own code-authored pixel sprites in `Shared/BossSprites.luau` (40x48 palette grids drawn with Frames, no asset ids), and `BossEntrance` plays a short, tap-skippable nameplate slam before their stages.
 
 ### Martial Realms
 

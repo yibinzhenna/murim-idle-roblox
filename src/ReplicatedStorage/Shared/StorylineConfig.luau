@@ -18,8 +18,8 @@ export type Line = {
 	speaker: string,
 	-- HeroSpriteAssets id or alias; when nil the speaker name / faction fallback is used.
 	sprite: string?,
-	-- Placeholder silhouette key into StorylineConfig.Portraits, for speakers with no sprite of their own.
-	-- When set it wins over `sprite`.
+	-- Key into StorylineConfig.Portraits, for speakers with no uploaded sprite of their own: drawn from
+	-- BossSprites pixel data when it has that key, else as an ink silhouette. When set it wins over `sprite`.
 	portrait: string?,
 	faction: string?,
 	side: Side,
@@ -34,6 +34,8 @@ export type Boss = {
 	title: string,
 	sprite: string,
 	portrait: string?,
+	-- Hanzi epithet for the boss entrance nameplate; a boss with one gets the entrance.
+	hanzi: string?,
 	faction: string,
 	weapon: BattleConfig.Weapon,
 	skill: string,

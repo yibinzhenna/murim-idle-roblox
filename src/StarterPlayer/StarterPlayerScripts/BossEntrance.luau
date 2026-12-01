@@ -1,0 +1,273 @@
+--!strict
+
+-- Boss entrance for Storyline boss stages: the screen dims, a crimson-lacquer nameplate slams down with the
+-- boss's hanzi epithet, name and title under their pixel sprite, and the arena gives one small shake.
+-- Bai Wuchen also scatters blood-lotus petals. About two seconds; a tap anywhere skips it.
+-- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
+local BossSprites = require(ReplicatedStorage.Shared.BossSprites)
+local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
+local AudioConfig = require(ReplicatedStorage.AudioConfig)
+local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
+script.Parent:WaitForChild("CombatVFX") -- sibling modules may be cloned after this module is required
+local CombatVFX = require(script.Parent.CombatVFX)
+
+local TextSize = UITheme.TextSize
+
+local STAGE_SIZE = Vector2.new(960, 600)
+local PLATE_SIZE = Vector2.new(620, 150)
+local PLATE_TOP = 340
+local SPRITE_SIZE = Vector2.new(220, 264)
+local DIM_TRANSPARENCY = 0.4
+local SLAM_SECONDS = 0.18
+local HOLD_SECONDS = 1.5
+local FADE_SECONDS = 0.3
+local HANZI_SIZE = 40
+local NAME_SIZE = 36
+local TITLE_SIZE = 20
+-- The stage is scaled to fit, so the small lines are drawn larger on a phone to stay legible.
+local TITLE_MIN_RENDERED = TextSize.Caption
+local HANZI_MIN_RENDERED = TextSize.HanziMin
+local PETALS = 14
+local PETAL_SECONDS = 1.1
+local PETAL_COLORS = { Color3.fromRGB(176, 34, 44), Color3.fromRGB(226, 92, 100) }
+-- Bosses whose entrance ends in a blood-lotus petal burst.
+local PETAL_BOSSES: { [string]: boolean } = { bai_wuchen = true }
+
+type Refs = {
+	gui: ScreenGui,
+	dim: Frame,
+	scale: UIScale,
+	sprite: Frame,
+	plate: CanvasGroup,
+	plateScale: UIScale,
+	petals: Frame,
+	hanzi: TextLabel,
+	name: TextLabel,
+	title: TextLabel,
+}
+
+local BossEntrance = {}
+
+local refs: Refs? = nil
+local playing = false
+local skipped = false
+
+local function new(className: string, props: { [string]: any }, parent: Instance?): any
+	local instance = Instance.new(className) :: any
+	for key, value in props do
+		instance[key] = value
+	end
+	if parent then
+		instance.Parent = parent
+	end
+	return instance
+end
+
+local function tween(instance: Instance, duration: number, goal: { [string]: any }, style: Enum.EasingStyle?)
+	TweenService
+		:Create(instance, TweenInfo.new(duration, style or Enum.EasingStyle.Sine, Enum.EasingDirection.Out), goal)
+		:Play()
+end
+
+local function label(parent: Instance, name: string, top: number, height: number): TextLabel
+	return new("TextLabel", {
+		Name = name,
+		Size = UDim2.new(1, -56, 0, height),
+		Position = UDim2.fromOffset(28, top),
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextWrapped = false,
+	}, parent)
+end
+
+local function build(): Refs
+	local gui = new("ScreenGui", {
+		Name = "BossEntrance",
+		ResetOnSpawn = false,
+		ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
+		DisplayOrder = 19,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		Enabled = false,
+	})
+	local dim = new("Frame", {
+		Name = "Dim",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = UITheme.Colors.Ink,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+	}, gui)
+	local catcher: TextButton = new("TextButton", {
+		Name = "SkipCatcher",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+	}, gui)
+	catcher.Activated:Connect(function()
+		skipped = true
+	end)
+	local stage = new("Frame", {
+		Name = "Stage",
+		Size = UDim2.fromOffset(STAGE_SIZE.X, STAGE_SIZE.Y),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		BackgroundTransparency = 1,
+	}, gui)
+	local scale = new("UIScale", {}, stage)
+
+	local plateLeft = (STAGE_SIZE.X - PLATE_SIZE.X) / 2
+	-- The boss stands on the right end of the plate, facing the player's side.
+	local sprite = new("Frame", {
+		Name = "Sprite",
+		Size = UDim2.fromOffset(SPRITE_SIZE.X, SPRITE_SIZE.Y),
+		Position = UDim2.fromOffset(plateLeft + PLATE_SIZE.X - SPRITE_SIZE.X - 12, PLATE_TOP + 6 - SPRITE_SIZE.Y),
+		BackgroundTransparency = 1,
+	}, stage)
+	local petals = new("Frame", {
+		Name = "Petals",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+	}, stage)
+	local plate: CanvasGroup = new("CanvasGroup", {
+		Name = "NamePlate",
+		Size = UDim2.fromOffset(PLATE_SIZE.X, PLATE_SIZE.Y),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(STAGE_SIZE.X / 2, PLATE_TOP + PLATE_SIZE.Y / 2),
+		GroupTransparency = 1,
+	}, stage)
+	MurimFrame.plaque(plate)
+	local plateScale = new("UIScale", {}, plate)
+
+	local hanzi = label(plate, "Hanzi", 12, 48)
+	UITheme.applyHanzi(hanzi, HANZI_SIZE)
+	local name = label(plate, "BossName", 60, 46)
+	MurimFrame.title(name, NAME_SIZE)
+	local title = label(plate, "BossTitle", 108, 28)
+	title.FontFace = UITheme.Faces.Serif
+	title.TextSize = TITLE_SIZE
+	MurimFrame.textOn(title, "dark")
+
+	gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+	return {
+		gui = gui,
+		dim = dim,
+		scale = scale,
+		sprite = sprite,
+		plate = plate,
+		plateScale = plateScale,
+		petals = petals,
+		hanzi = hanzi,
+		name = name,
+		title = title,
+	}
+end
+
+local function rescale(ui: Refs)
+	local viewport = Viewport.safeSize()
+	local scale = math.clamp(math.min(viewport.X / STAGE_SIZE.X, viewport.Y / STAGE_SIZE.Y), 0.5, 1.25)
+	ui.scale.Scale = scale
+	ui.title.TextSize = math.max(TITLE_SIZE, math.ceil(TITLE_MIN_RENDERED / scale))
+	ui.hanzi.TextSize = math.max(HANZI_SIZE, math.ceil(HANZI_MIN_RENDERED / scale))
+end
+
+-- Blood-lotus petals drift outward from the plate in a fixed ring and fade. Under reduced motion they
+-- appear already settled and only fade.
+local function petalBurst(ui: Refs, still: boolean)
+	local center = Vector2.new(STAGE_SIZE.X / 2, PLATE_TOP + PLATE_SIZE.Y / 2)
+	for index = 1, PETALS do
+		local angle = (index - 1) / PETALS * math.pi * 2
+		local reach = 230 + (index % 3) * 45
+		local direction = Vector2.new(math.cos(angle), math.sin(angle) * 0.6)
+		local rest = center + direction * reach
+		local start = if still then rest else center + direction * 60
+		local petal = new("Frame", {
+			Name = "Petal",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(12, 18),
+			Position = UDim2.fromOffset(start.X, start.Y),
+			Rotation = index * 37,
+			BackgroundColor3 = PETAL_COLORS[index % #PETAL_COLORS + 1],
+			BackgroundTransparency = 0.1,
+			BorderSizePixel = 0,
+		}, ui.petals)
+		new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, petal)
+		tween(petal, PETAL_SECONDS, {
+			Position = UDim2.fromOffset(rest.X, rest.Y + (if still then 0 else 30)),
+			Rotation = index * 37 + (if still then 0 else 140),
+			BackgroundTransparency = 1,
+		}, Enum.EasingStyle.Quad)
+	end
+end
+
+-- Waits `duration` seconds, or less if the player taps to skip.
+local function hold(duration: number)
+	local start = os.clock()
+	while not skipped and os.clock() - start < duration do
+		task.wait()
+	end
+end
+
+function BossEntrance.isPlaying(): boolean
+	return playing
+end
+
+-- True when the boss has an entrance of its own (a hanzi epithet in the story data).
+function BossEntrance.has(boss: StorylineConfig.Boss): boolean
+	return boss.hanzi ~= nil
+end
+
+function BossEntrance.play(boss: StorylineConfig.Boss): boolean
+	if playing or not boss.hanzi then
+		return false
+	end
+	playing = true
+	skipped = false
+	local ui = refs or build()
+	refs = ui
+	rescale(ui)
+	local still = CombatVFX.isReducedMotion()
+
+	ui.hanzi.Text = boss.hanzi
+	ui.name.Text = boss.name
+	ui.title.Text = boss.title
+	ui.sprite:ClearAllChildren()
+	ui.petals:ClearAllChildren()
+	BossSprites.render(boss.portrait or boss.id, ui.sprite, { flipX = true })
+	ui.gui:SetAttribute("Boss", boss.id)
+	ui.plate.GroupTransparency = 1
+	ui.plateScale.Scale = if still then 1 else 1.6
+	ui.gui.Enabled = true
+
+	tween(ui.dim, SLAM_SECONDS, { BackgroundTransparency = DIM_TRANSPARENCY })
+	tween(ui.plate, SLAM_SECONDS, { GroupTransparency = 0 })
+	tween(ui.plateScale, SLAM_SECONDS, { Scale = 1 }, Enum.EasingStyle.Quad)
+	hold(SLAM_SECONDS)
+	if not skipped then
+		-- The plate lands: CombatVFX.shake nudges the arena behind the dim and skips itself under reduced motion.
+		CombatVFX.shake(CombatVFXConfig.Timing.SHAKE_BOSS_PIXELS)
+		AudioConfig.cue("gong")
+		if PETAL_BOSSES[boss.id] then
+			petalBurst(ui, still)
+		end
+		hold(HOLD_SECONDS)
+	end
+
+	tween(ui.dim, FADE_SECONDS, { BackgroundTransparency = 1 })
+	tween(ui.plate, FADE_SECONDS, { GroupTransparency = 1 })
+	task.wait(FADE_SECONDS)
+	ui.gui.Enabled = false
+	ui.sprite:ClearAllChildren()
+	ui.petals:ClearAllChildren()
+	playing = false
+	return skipped
+end
+
+return BossEntrance
