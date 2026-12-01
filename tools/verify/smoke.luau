@@ -2200,9 +2200,13 @@ else
 	local function settled(condition: () -> any): boolean
 		return waitUntil(2, condition) and true or false
 	end
-	-- Hero crit callouts are throttled by CALLOUT_COOLDOWN (2.5s of game time). Let any callout the live
+	-- Hero crit callouts are throttled by CombatFeel.BANNER_COOLDOWN (2.5s). Let any callout the live
 	-- battle raised just before the mute age out, or it would swallow the synthetic crit's callout.
 	ltask.wait(3 / TIME_SCALE)
+	-- Combat feel stays dark until the intro gate opens, so the scenario runs with the gate open and
+	-- hands it back as it found it.
+	local gateBefore = S[player].attrs[INTRO_FINISHED]
+	METHODS.SetAttribute(player, INTRO_FINISHED, true)
 	local problem: string? = nil
 	for attempt = 1, 2 do
 		local id = 900000 + attempt
@@ -2248,9 +2252,30 @@ else
 			problem = "dead enemy e1 is still on the field after its dissolve"
 			continue
 		end
-		local hanzi = findPath(field, "CombatVFX/TechniqueCallout/Hanzi")
-		if not hanzi or hanzi.Text ~= "二十四梅花" or hanzi.TextSize < 48 then
-			problem = `technique callout hanzi wrong: {hanzi and hanzi.Text} at {hanzi and hanzi.TextSize}px`
+		local hanzi = findPath(field, "CombatFeel/SkillBanner/Hanzi")
+		if not hanzi or hanzi.Text ~= "二十四梅花" or hanzi.TextSize < 26 then
+			problem = `skill banner hanzi wrong: {hanzi and hanzi.Text} at {hanzi and hanzi.TextSize}px`
+			continue
+		end
+		-- The crit's damage number: a pooled gold numeral, never under 15px.
+		local feelLayer = findPath(field, "CombatFeel")
+		local function pooled(name: string): number
+			local count = 0
+			for _, child in METHODS.GetChildren(feelLayer) do
+				count += if child.Name == name then 1 else 0
+			end
+			return count
+		end
+		local numberCount = pooled("DamageNumber")
+		local critNumber = nil
+		for _, child in METHODS.GetChildren(feelLayer) do
+			local value = child.Name == "DamageNumber" and METHODS.FindFirstChild(child, "Value")
+			if value and value.Text == "40" then
+				critNumber = value
+			end
+		end
+		if not critNumber or critNumber.TextSize < 15 then
+			problem = `crit damage number wrong: {critNumber and critNumber.TextSize}px`
 			continue
 		end
 		-- Boss hit on the hero (100ms hit-stop + shake).
@@ -2284,6 +2309,31 @@ else
 			problem = "dead boss e2 is still on the field after its dissolve"
 			continue
 		end
+		if pooled("DamageNumber") ~= numberCount then
+			problem = `damage numbers are not pooled: {numberCount} labels became {pooled("DamageNumber")}`
+			continue
+		end
+		-- Idle victory: the gold wave-clear stamp.
+		toClient(remoteNamed("BattleEnd"), {
+			id = id,
+			mode = "idle",
+			result = "victory",
+			rewards = { gold = 1, gems = 0, scrolls = 0, xp = 1 },
+			firstClear = false,
+		})
+		local stampText = findPath(feelLayer, "ClearStamp/Text")
+		local stampHanzi = findPath(feelLayer, "ClearStamp/Hanzi")
+		if
+			not stampText
+			or not stampHanzi
+			or not settled(function()
+				return stampText.Text == "Wave Cleared" and stampHanzi.Text == "波"
+			end)
+			or stampHanzi.TextSize < 26
+		then
+			problem = `wave-clear stamp wrong: {stampHanzi and stampHanzi.Text} {stampText and stampText.Text}`
+			continue
+		end
 		local arenaRoot = METHODS.FindFirstAncestor(field, "Root")
 		local function atRest(): boolean
 			local rest = arenaRoot and arenaRoot.Position
@@ -2296,6 +2346,7 @@ else
 		end
 		break
 	end
+	METHODS.SetAttribute(player, INTRO_FINISHED, gateBefore)
 	for remote in mutedRemotes do
 		mutedRemotes[remote] = nil
 	end
@@ -3290,9 +3341,7 @@ do
 		if not cleared then
 			fail(
 				where,
-				`a broken opening scene must be closed and open the gate; left on screen: {names(
-					introScreens(before)
-				)}`
+				`a broken opening scene must be closed and open the gate; left on screen: {names(introScreens(before))}`
 			)
 		end
 		checkPlayable(where)

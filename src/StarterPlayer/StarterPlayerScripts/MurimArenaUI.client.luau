@@ -22,9 +22,12 @@ local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
 local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
 local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
+local CombatFeel = require(ReplicatedStorage.Shared.CombatFeel)
 
 script.Parent:WaitForChild("CombatVFX") -- sibling modules may be cloned after this script starts
 local CombatVFX = require(script.Parent.CombatVFX)
+script.Parent:WaitForChild("CombatFeelFX")
+local CombatFeelFX = require(script.Parent.CombatFeelFX)
 script.Parent:WaitForChild("ArenaScenery")
 local ArenaScenery = require(script.Parent.ArenaScenery)
 
@@ -306,6 +309,7 @@ field.ZIndex = 5
 
 local FIG_W, FIG_H = 110, 150
 CombatVFX.mount(field, FIG_H, root)
+CombatFeelFX.mount(field, FIG_H, rootScale)
 
 local function shade(color: Color3, amount: number): Color3
 	return color:Lerp(Color3.new(0, 0, 0), amount)
@@ -915,28 +919,6 @@ local function toast(text: string, color: Color3?)
 	end)
 end
 
-local function floatingText(anchor: Frame, text: string, color: Color3, size: number)
-	local position = anchor.Position
-	local number = label(
-		field,
-		text,
-		UDim2.fromOffset(120, 30),
-		position + UDim2.fromOffset(math.random(-14, 14), -FIG_H - 10),
-		size,
-		color,
-		BOLD_FONT,
-		120
-	)
-	number.AnchorPoint = Vector2.new(0.5, 1)
-	outline(number)
-	tween(number, 0.6, { Position = number.Position + UDim2.fromOffset(0, -36) })
-	task.delay(0.45, function()
-		tween(number, 0.3, { TextTransparency = 1, TextStrokeTransparency = 1 })
-		task.wait(0.32)
-		number:Destroy()
-	end)
-end
-
 local function impactRing(view: UnitView, color: Color3)
 	local ring = frame(field, UDim2.fromOffset(16, 16), view.container.Position + UDim2.fromOffset(0, -60))
 	ring.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1059,7 +1041,7 @@ local function killUnit(view: UnitView)
 			child.Visible = false
 		end
 	end
-	CombatVFX.dissolve(view.figure, view.scale, view.home, function()
+	CombatFeelFX.dissolve(view.figure, view.scale, view.home, function()
 		container:Destroy()
 	end)
 end
@@ -1076,24 +1058,12 @@ local function applyHit(hit: BattleConfig.Hit, kind: string): boolean
 	end
 	tween(view.hpFill, 0.2, { Size = UDim2.fromScale(math.clamp(hit.hp / view.snapshot.maxHp, 0, 1), 1) })
 	if kind == "heal" then
-		floatingText(view.container, `+{formatNumber(hit.amount)}`, C.Heal, 22)
+		CombatFeelFX.number(hit.target, view.home, "heal", hit.amount, false)
 		impactRing(view, C.Jade)
-	else
-		view.figure.GroupColor3 = Color3.fromRGB(255, 190, 180)
-		tween(view.figure, 0.25, { GroupColor3 = Color3.new(1, 1, 1) })
 	end
 	if hit.hp <= 0 then
 		killUnit(view)
 		return true
-	end
-	return false
-end
-
-local function sideStanding(side: string): boolean
-	for _, view in views do
-		if view.snapshot.side == side and view.alive then
-			return true
-		end
 	end
 	return false
 end
@@ -1879,6 +1849,7 @@ local function onSync(payload: BattleRemotes.SyncPayload)
 	syncState = payload
 	speed = payload.speed
 	CombatVFX.setSpeed(payload.speed)
+	CombatFeelFX.setSpeed(payload.speed)
 	speedButton.Text = `{payload.speed}x`
 	animateValue(goldValue, payload.gold)
 	animateValue(gemValue, payload.gems)
@@ -1935,6 +1906,7 @@ local function onStart(payload: BattleRemotes.StartPayload)
 	battleGeneration += 1
 	clearField()
 	CombatVFX.clear()
+	CombatFeelFX.clear()
 	local bossUid: string? = nil
 	for _, unit in payload.allies do
 		spawnUnit(unit)
@@ -1992,17 +1964,18 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 		if fx then fx.heroId else nil,
 		actor.snapshot.name
 	)
+	local facing = if actor.snapshot.side == "ally" then 1 else -1
 	local heroCrit = false
 	if action.kind == "skill" and action.skill then
-		CombatVFX.ultimate(style, action.skill)
 		local technique = CombatVFXConfig.resolveTechnique(style, if fx then fx.heroId else nil)
-		CombatVFX.callout(technique.hanzi, action.skill)
+		local banner: CombatFeel.BannerKind = CombatFeel.bannerKind(actor.snapshot.side, actor.snapshot.isBoss)
+		CombatFeelFX.skill(banner, technique.hanzi, action.skill, style.glyph, facing)
 	elseif action.kind == "hit" and fx and fx.crit and actor.snapshot.side == "ally" then
 		-- The server sim has no hero skill action yet, so a hero's signature technique is called out on
 		-- their critical strikes (throttled inside CombatVFX).
 		heroCrit = true
 		local technique = CombatVFXConfig.resolveTechnique(style, fx.heroId)
-		CombatVFX.callout(technique.hanzi, technique.english, true)
+		CombatFeelFX.skill("hero", technique.hanzi, technique.english, style.glyph, facing, true)
 	end
 	local target = if action.kind == "heal" then nil else firstTarget
 	lunge(actor, target, function(): number
@@ -2020,39 +1993,49 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 			CombatVFX.strike({
 				style = style,
 				from = actor.home,
-				facing = if actor.snapshot.side == "ally" then 1 else -1,
+				facing = facing,
 				hits = hits,
 				crit = crit,
 				ultimate = action.kind == "skill",
 				calledOut = heroCrit,
 			})
 		end
-		local felledSide: string? = nil
-		local felledBoss = false
+		-- Which of these hits fell a unit, and whether that ends the fight (a boss, or the last of a side).
+		local felled: { [string]: boolean } = {}
+		local final = false
 		for _, hit in action.hits do
 			local view = views[hit.target]
-			if applyHit(hit, action.kind) and view then
-				felledSide = view.snapshot.side
-				felledBoss = felledBoss or view.snapshot.isBoss
+			if view and view.alive and hit.hp <= 0 and action.kind ~= "heal" then
+				felled[hit.target] = true
+				final = final or view.snapshot.isBoss
 			end
+		end
+		for uid in felled do
+			local side = views[uid].snapshot.side
+			local standing = false
+			for other, view in views do
+				standing = standing or (view.snapshot.side == side and view.alive and not felled[other])
+			end
+			final = final or not standing
+		end
+		for _, hit in action.hits do
+			local view = views[hit.target]
+			if view and view.alive and action.kind ~= "heal" then
+				CombatFeelFX.number(hit.target, view.home, action.kind, hit.amount, hit.crit)
+				local stop = CombatFeelFX.impact(view, {
+					kind = action.kind,
+					amount = hit.amount,
+					maxHp = view.snapshot.maxHp,
+					crit = hit.crit,
+					boss = actor.snapshot.isBoss,
+					kill = felled[hit.target] == true,
+					final = final and felled[hit.target] == true,
+				}, facing)
+				hold = math.max(hold, stop)
+			end
+			applyHit(hit, action.kind)
 		end
 		refreshBars()
-		if action.kind ~= "heal" then
-			-- A boss hit is a blow struck by the boss; the killing blow fells a boss or the last of a side.
-			local bossHit = actor.snapshot.isBoss
-			local killingBlow = felledBoss or (felledSide ~= nil and not sideStanding(felledSide))
-			local timing = CombatVFXConfig.Timing
-			if bossHit then
-				hold = CombatVFX.hitStop(timing.HIT_STOP_BOSS_SECONDS)
-			elseif crit then
-				hold = CombatVFX.hitStop(timing.HIT_STOP_CRIT_SECONDS)
-			end
-			if killingBlow then
-				CombatVFX.shake(timing.SHAKE_KILL_PIXELS)
-			elseif bossHit then
-				CombatVFX.shake(timing.SHAKE_BOSS_PIXELS)
-			end
-		end
 		return hold
 	end)
 end
@@ -2066,6 +2049,7 @@ local function onEnd(payload: BattleRemotes.EndPayload)
 	if payload.mode == "story" then
 		if payload.result == "victory" and rewards then
 			AudioConfig.cue("boss_clear")
+			CombatFeelFX.stamp("stage")
 			local parts = { `+{formatNumber(rewards.gold)} gold` }
 			if rewards.gems > 0 then
 				table.insert(parts, `+{rewards.gems} jade`)
@@ -2080,6 +2064,7 @@ local function onEnd(payload: BattleRemotes.EndPayload)
 			toast("Defeated", C.Crimson)
 		end
 	elseif payload.result == "victory" and rewards then
+		CombatFeelFX.stamp("wave")
 		walletFloat(`+{formatNumber(rewards.gold)}`)
 		if rewards.scrolls > 0 then
 			toast("Summon scroll found")
