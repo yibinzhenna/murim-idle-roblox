@@ -889,6 +889,9 @@ function METHODS.FireServer(inst, ...)
 	signalOf(inst, "OnServerEvent"):fire(localPlayer, copyArgs(...))
 end
 
+-- Remotes whose server -> client traffic is dropped while a synthetic scenario owns them (see "combat fx").
+local mutedRemotes: { [any]: boolean } = {}
+
 function METHODS.FireClient(inst, player, ...)
 	if cur().side ~= "server" then
 		error("FireClient can only be called from the server", 2)
@@ -896,10 +899,16 @@ function METHODS.FireClient(inst, player, ...)
 	if not isMock(player) or S[player].class ~= "Player" then
 		error("FireClient: player argument must be a Player object", 2)
 	end
+	if mutedRemotes[inst] then
+		return
+	end
 	signalOf(inst, "OnClientEvent"):fire(copyArgs(...))
 end
 
 function METHODS.FireAllClients(inst, ...)
+	if mutedRemotes[inst] then
+		return
+	end
 	signalOf(inst, "OnClientEvent"):fire(copyArgs(...))
 end
 
@@ -1370,6 +1379,128 @@ if starterScripts then
 		end
 	end
 end
+
+-- 2b. Prologue cinematic: a new player gets the film once, a tap on the Skip plaque does nothing, the
+-- title lands, and the film removes itself and hands the screen to Elder Shen's dialogue.
+phase("prologue cinematic")
+local function childPath(rootInst: any, path: string): any
+	local node = rootInst
+	for _, part in string.split(path, "/") do
+		node = node and METHODS.FindFirstChild(node, part)
+	end
+	return node
+end
+local function waitUntil(seconds: number, condition: () -> any): any
+	local started = os.clock()
+	while os.clock() - started < seconds do
+		local value = condition()
+		if value then
+			return value
+		end
+		ltask.wait(0.005)
+	end
+	return condition()
+end
+local prologueCtx: Ctx = { side = "client", label = "harness prologue" }
+local function holdInput(button: any, signal: string)
+	spawnIn(prologueCtx, function()
+		fireIfExists(
+			button,
+			signal,
+			{ UserInputType = roblox.Enum.UserInputType.MouseButton1, KeyCode = roblox.Enum.KeyCode.Space }
+		)
+	end)
+end
+-- Checks the house Skip plaque inside `guiName`; returns its button.
+local function checkSkipPlaque(where: string, guiName: string): any
+	local gui = METHODS.FindFirstChild(playerGui, guiName)
+	local button = gui and METHODS.FindFirstChild(gui, "SkipPlaque")
+	if not button then
+		fail(where, `no Skip plaque in PlayerGui/{guiName}`)
+		return nil
+	end
+	local hanzi, caption = METHODS.FindFirstChild(button, "Hanzi"), METHODS.FindFirstChild(button, "Label")
+	if button.Size.X.Offset < 44 or button.Size.Y.Offset < 44 then
+		fail(where, `Skip plaque touch target is {button.Size}, under 44px`)
+	elseif not hanzi or hanzi.Text ~= "跳過" or hanzi.TextSize < 26 then
+		fail(where, `Skip plaque hanzi wrong: {hanzi and hanzi.Text} at {hanzi and hanzi.TextSize}px`)
+	elseif not caption or caption.TextSize < 15 or caption.FontFace.Weight ~= roblox.Enum.FontWeight.Bold then
+		fail(where, "Skip plaque caption must be bold Merriweather at 15px or more")
+	elseif not METHODS.FindFirstChild(button, "Lacquer") or not METHODS.FindFirstChild(button, "BrassCorner") then
+		fail(where, "Skip plaque lost its lacquer gradient or brass corners")
+	elseif not METHODS.FindFirstChild(button, "HoldRing") then
+		fail(where, "Skip plaque has no hold ring")
+	elseif gui.IgnoreGuiInset or gui.ScreenInsets == roblox.Enum.ScreenInsets.None then
+		fail(where, "Skip plaque ScreenGui ignores the safe-area insets")
+	end
+	return button
+end
+-- The title card as it stands; nil until the slam has landed.
+local function landedTitle(): any
+	local hanzi = childPath(playerGui, "PrologueCinematic/Overlay/Title/Hanzi")
+	return if hanzi and hanzi.TextTransparency == 0 then hanzi else nil
+end
+local function checkTitle(where: string)
+	local hanzi = waitUntil(3, landedTitle)
+	local latin = childPath(playerGui, "PrologueCinematic/Overlay/Latin")
+	if not hanzi then
+		fail(where, "the 江湖傳說 title never appeared")
+	elseif hanzi.Text ~= "江湖傳說" or hanzi.TextSize < 96 then
+		fail(where, `title hanzi wrong: {hanzi.Text} at {hanzi.TextSize}px`)
+	elseif not METHODS.FindFirstChild(hanzi, "DarkStroke") then
+		fail(where, "title hanzi has no dark stroke")
+	elseif
+		not latin
+		or not string.find(latin.Text, "JIANGHU LEGENDS", 1, true)
+		or not string.find(latin.Text, "Idle Adventures", 1, true)
+	then
+		fail(where, `title subtitle wrong: {latin and latin.Text}`)
+	end
+end
+
+do
+	local where = "prologue cinematic"
+	local film = waitUntil(3, function()
+		return METHODS.FindFirstChild(playerGui, "PrologueCinematic")
+	end)
+	if not film then
+		fail(where, "a new player never got the PrologueCinematic ScreenGui")
+	else
+		local button = checkSkipPlaque(where, "PrologueSkip")
+		if button then
+			-- A tap (press and release at once) must not skip.
+			holdInput(button, "InputBegan")
+			holdInput(button, "InputEnded")
+			ltask.wait(0.05)
+			if not METHODS.FindFirstChild(playerGui, "PrologueCinematic") then
+				fail(where, "a single tap on the Skip plaque skipped the cinematic")
+			end
+		end
+		local line = waitUntil(1, function()
+			local label = childPath(playerGui, "PrologueCinematic/Overlay/Subtitle/Line")
+			return if label and label.Text ~= "" then label else nil
+		end)
+		if not line then
+			fail(where, "no subtitle was ever shown")
+		elseif line.TextSize < 18 then
+			fail(where, `subtitle text is {line.TextSize}px, under 18px`)
+		end
+		checkTitle(where)
+		local gone = waitUntil(3, function()
+			return METHODS.FindFirstChild(playerGui, "PrologueCinematic") == nil
+		end)
+		local dialogue = METHODS.FindFirstChild(playerGui, "DialogueUI")
+		if not gone then
+			fail(where, "the cinematic is still on screen long after its 28s runtime")
+		elseif METHODS.FindFirstChild(playerGui, "PrologueSkip") then
+			fail(where, "the cinematic left its Skip plaque behind")
+		elseif not dialogue or dialogue.Enabled ~= true then
+			fail(where, "the cinematic did not hand over to Elder Shen's DialogueUI")
+		else
+			checkSkipPlaque("prologue dialogue", "DialogueSkip")
+		end
+	end
+end
 ltask.wait(1.5)
 
 -- 3. Expectations about the booted HUD
@@ -1648,9 +1779,21 @@ else
 		}
 	end
 	local heroFx = { faction = "MountHua", heroId = "lin_mei", weapon = "sword", crit = true, ultimate = false }
-	-- The live battle loop can start its own battle mid-scenario and clear the field; retry then.
+	-- The live auto-battle uses the same unit ids (a1, e1, e2). A live BattleStart landing mid-scenario
+	-- swaps the field for its own units, which made "e1 is still on the field" fail at random. So the
+	-- battle remotes are muted server -> client for the scenario: only the synthetic events below reach
+	-- the client, and every step polls for its outcome instead of sleeping a fixed slice of wall time.
+	for _, remote in S[S[battleStart].parent].children do
+		mutedRemotes[remote] = true
+	end
+	local function settled(condition: () -> any): boolean
+		return waitUntil(2, condition) and true or false
+	end
+	-- Hero crit callouts are throttled by CALLOUT_COOLDOWN (2.5s of game time). Let any callout the live
+	-- battle raised just before the mute age out, or it would swallow the synthetic crit's callout.
+	ltask.wait(3 / TIME_SCALE)
 	local problem: string? = nil
-	for attempt = 1, 5 do
+	for attempt = 1, 2 do
 		local id = 900000 + attempt
 		problem = nil
 		toClient(battleStart, {
@@ -1665,10 +1808,14 @@ else
 			enemies = { unit("e1", "enemy", 1, 40, false), unit("e2", "enemy", 2, 900, true) },
 			reward = { gold = 1, xp = 1 },
 		})
-		ltask.wait(0.02)
 		local field = findPath(playerGui, "MurimArena/Root/Field")
 			or METHODS.FindFirstChild(METHODS.FindFirstChild(playerGui, "MurimArena"), "Field", true)
-		if not field or not METHODS.FindFirstChild(field, "e1") then
+		if
+			not field
+			or not settled(function()
+				return METHODS.FindFirstChild(field, "e1") and METHODS.FindFirstChild(field, "e2")
+			end)
+		then
 			problem = "synthetic battle did not spawn enemy e1"
 			continue
 		end
@@ -1679,12 +1826,14 @@ else
 			action = { actor = "a1", kind = "hit", hits = { { target = "e1", amount = 40, crit = true, hp = 0 } } },
 			fx = heroFx,
 		})
-		ltask.wait(0.06)
+		local e1Gone = settled(function()
+			return METHODS.FindFirstChild(field, "e1") == nil
+		end)
 		if not METHODS.FindFirstChild(field, "e2") then
 			problem = "field was cleared mid-scenario"
 			continue
 		end
-		if METHODS.FindFirstChild(field, "e1") then
+		if not e1Gone then
 			problem = "dead enemy e1 is still on the field after its dissolve"
 			continue
 		end
@@ -1713,22 +1862,31 @@ else
 			},
 			fx = { faction = "MountHua", heroId = "lin_mei", weapon = "sword", crit = true, ultimate = true },
 		})
-		ltask.wait(0.08)
+		local e2Gone = settled(function()
+			return METHODS.FindFirstChild(field, "e2") == nil
+		end)
 		if not METHODS.FindFirstChild(field, "a1") then
 			problem = "field was cleared mid-scenario"
 			continue
 		end
-		if METHODS.FindFirstChild(field, "e2") then
+		if not e2Gone then
 			problem = "dead boss e2 is still on the field after its dissolve"
 			continue
 		end
 		local arenaRoot = METHODS.FindFirstAncestor(field, "Root")
+		local function atRest(): boolean
+			local rest = arenaRoot and arenaRoot.Position
+			return not rest or (rest.X.Offset == 0 and rest.Y.Offset == 0)
+		end
 		local rest = arenaRoot and arenaRoot.Position
-		if rest and (rest.X.Offset ~= 0 or rest.Y.Offset ~= 0) then
+		if not settled(atRest) then
 			problem = `arena root did not return to rest after the shake ({rest})`
 			continue
 		end
 		break
+	end
+	for remote in mutedRemotes do
+		mutedRemotes[remote] = nil
 	end
 	if problem then
 		fail("combat fx", problem)
@@ -1785,6 +1943,219 @@ else
 			ltask.wait(3.4 / TIME_SCALE)
 			if findPath(playerGui, "BreakthroughFX/Moment") then
 				fail("breakthrough fx", "cinematic still blocking input 3.4s after it began")
+			end
+		end
+	end
+end
+
+-- 6. Prologue replays driven straight through the module: a held Skip plaque ends it early, and under the
+-- ReduceMotion attribute it still plays through without shaking the stage or tearing the painting.
+phase("prologue skip / reduced motion")
+do
+	local module = METHODS.FindFirstChild(playerScripts, "PrologueCinematic")
+	local function replay(): { done: boolean, skipped: any }
+		local result = { done = false, skipped = nil :: any }
+		spawnIn(prologueCtx, function()
+			result.skipped = requireModule(module).play()
+			result.done = true
+		end)
+		return result
+	end
+	if not module then
+		fail("prologue skip", "PlayerScripts.PrologueCinematic module is missing")
+	else
+		local where = "prologue skip"
+		local run = replay()
+		local button = waitUntil(1, function()
+			local gui = METHODS.FindFirstChild(playerGui, "PrologueSkip")
+			return gui and METHODS.FindFirstChild(gui, "SkipPlaque")
+		end)
+		if not button then
+			fail(where, "replay showed no Skip plaque")
+		else
+			holdInput(button, "InputBegan")
+			waitUntil(2, function()
+				return run.done
+			end)
+			if not run.done or run.skipped ~= true then
+				fail(where, `holding the Skip plaque did not end the cinematic (done={run.done}, skipped={run.skipped})`)
+			end
+		end
+		waitUntil(1, function()
+			return METHODS.FindFirstChild(playerGui, "PrologueCinematic") == nil
+		end)
+
+		where = "prologue reduced motion"
+		METHODS.SetAttribute(player, "ReduceMotion", true)
+		run = replay()
+		local moved, torn = false, false
+		local started = os.clock()
+		while not run.done and os.clock() - started < 4 do
+			local stage = childPath(playerGui, "PrologueCinematic/Stage")
+			if stage then
+				local position = stage.Position
+				moved = moved or position.X.Offset ~= 0 or position.Y.Offset ~= 0
+				torn = torn or METHODS.FindFirstChild(stage, "TornTop") ~= nil
+			end
+			ltask.wait(0.005)
+		end
+		METHODS.SetAttribute(player, "ReduceMotion", nil)
+		if not run.done or run.skipped ~= false then
+			fail(where, `cinematic did not play through (done={run.done}, skipped={run.skipped})`)
+		elseif moved then
+			fail(where, "the stage shook although ReduceMotion is set")
+		elseif torn then
+			fail(where, "the paper tear ran although ReduceMotion is set")
+		end
+	end
+end
+
+-- 7. Act I story data and the parchment dialogue scroll.
+phase("story")
+do
+	local where = "story data"
+	local shared = METHODS.FindFirstChild(METHODS.GetService(game, "ReplicatedStorage"), "Shared")
+	local configModule = shared and METHODS.FindFirstChild(shared, "StorylineConfig")
+	local config: any = nil
+	asClient(function()
+		config = requireModule(configModule)
+	end)
+	if not config then
+		fail(where, "StorylineConfig could not be required")
+	else
+		local act = config.getAct(1)
+		local chapters = {}
+		for _, episode in config.Episodes do
+			if episode.actNumber == 1 then
+				table.insert(chapters, episode)
+			end
+		end
+		if #chapters < 6 or #chapters > 8 then
+			fail(where, `Act I has {#chapters} chapters, expected 6-8`)
+		end
+		local nextStage = act.firstStage
+		for _, chapter in chapters do
+			if chapter.firstStage ~= nextStage or chapter.lastStage < chapter.firstStage then
+				fail(where, `chapter {chapter.id} does not continue from stage {nextStage}`)
+			end
+			nextStage = chapter.lastStage + 1
+		end
+		if nextStage ~= act.lastStage + 1 then
+			fail(where, `Act I chapters cover stages up to {nextStage - 1}, expected {act.lastStage}`)
+		end
+		local function checkLine(source: string, line: any)
+			if type(line.speaker) ~= "string" or line.speaker == "" or type(line.text) ~= "string" then
+				fail(where, `{source}: line without a speaker or text`)
+			elseif line.side ~= "ally" and line.side ~= "enemy" and line.side ~= "narrator" then
+				fail(where, `{source}: bad side "{line.side}"`)
+			elseif #line.text == 0 or #line.text > 150 then
+				fail(where, `{source}: line of {#line.text} characters will not fit the scroll: {line.text}`)
+			elseif line.portrait ~= nil and config.Portraits[line.portrait] == nil then
+				fail(where, `{source}: unknown portrait key "{line.portrait}"`)
+			end
+		end
+		for _, chapter in chapters do
+			for _, line in chapter.opening do
+				checkLine(chapter.id, line)
+			end
+		end
+		for index = act.firstStage, act.lastStage do
+			local stage = config.getStage(index)
+			local source = `stage {index}`
+			for _, line in stage.intro do
+				checkLine(source, line)
+			end
+			checkLine(source, stage.victory)
+			checkLine(source, stage.defeat)
+			for _, line in stage.outro do
+				checkLine(source, line)
+			end
+			if config.getVersusLine(stage).side ~= "ally" then
+				fail(where, `{source}: no ally line for the VS card`)
+			end
+		end
+		local bosses = { [4] = "zhao_kun", [6] = "tie_heng", [act.lastStage] = "bai_wuchen" }
+		for index, id in bosses do
+			if config.getStage(index).boss.id ~= id then
+				fail(where, `stage {index} boss should be {id}, got {config.getStage(index).boss.id}`)
+			end
+		end
+		local clue = ""
+		for _, line in config.getStage(act.lastStage).outro do
+			clue ..= line.text
+		end
+		if not string.find(clue, "Regent Long Zhenhai", 1, true) or not string.find(clue, "reborn", 1, true) then
+			fail(where, "Act I must end on the Regent's hunt for the reborn dragon")
+		end
+
+		where = "story dialogue"
+		local dialogueModule = METHODS.FindFirstChild(playerScripts, "StorylineDialogue")
+		local bully = config.getStage(4)
+		local dialogue: any = nil
+		asClient(function()
+			dialogue = requireModule(dialogueModule)
+		end)
+		-- The button mash above may have left a stage scene open: hold its Skip plaque until it ends.
+		for _ = 1, 12 do
+			if not dialogue.isPlaying() then
+				break
+			end
+			local skipGui = METHODS.FindFirstChild(playerGui, "StorylineSkip")
+			local skipButton = skipGui and METHODS.FindFirstChild(skipGui, "SkipPlaque")
+			if skipButton then
+				holdInput(skipButton, "InputBegan")
+				ltask.wait(0.15)
+				holdInput(skipButton, "InputEnded")
+			end
+			ltask.wait(0.1)
+		end
+		local finished = false
+		spawnIn(clientCtx, function()
+			dialogue.play({ lines = { bully.intro[1], bully.intro[3] } })
+			finished = true
+		end)
+		local body = waitUntil(1, function()
+			local label = findPath(playerGui, "StorylineDialogue/Stage/Scroll/Body")
+			return if label and label.Text == bully.intro[1].text then label else nil
+		end)
+		local gui = METHODS.FindFirstChild(playerGui, "StorylineDialogue")
+		local catcher = gui and METHODS.FindFirstChild(gui, "AdvanceCatcher")
+		local scroll = findPath(playerGui, "StorylineDialogue/Stage/Scroll")
+		local speaker = scroll and findPath(scroll, "NamePlate/Speaker")
+		if not body or not catcher or not scroll or not speaker then
+			fail(where, "the dialogue scroll did not show the first line")
+		elseif body.TextSize < 18 or speaker.TextSize < 18 then
+			fail(where, `dialogue text under 18px (body {body.TextSize}, speaker {speaker.TextSize})`)
+		elseif speaker.Text ~= "Zhao Kun" then
+			fail(where, `nameplate shows "{speaker.Text}", expected "Zhao Kun"`)
+		elseif not METHODS.FindFirstChild(scroll, "MurimChrome") then
+			fail(where, "the dialogue box is not dressed as a MurimFrame scroll")
+		else
+			local slot = findPath(playerGui, "StorylineDialogue/Stage/PortraitSlot/Portrait")
+			if S[slot].attrs.Portrait ~= "zhao_kun" then
+				fail(where, `portrait slot shows "{S[slot].attrs.Portrait}", expected the zhao_kun silhouette`)
+			end
+			checkSkipPlaque(where, "StorylineSkip")
+			-- First tap completes the typewriter, second advances to the hero's line.
+			if body.MaxVisibleGraphemes ~= -1 then
+				press(catcher)
+			end
+			if body.MaxVisibleGraphemes ~= -1 then
+				fail(where, "a tap did not complete the typewriter line")
+			end
+			press(catcher)
+			if body.Text ~= bully.intro[3].text or speaker.Text ~= "Ah Yu" then
+				fail(where, `second tap did not advance (speaker "{speaker.Text}")`)
+			elseif S[slot].attrs.Portrait ~= "ah_yu" then
+				fail(where, "the hero's line did not swap the portrait")
+			end
+			press(catcher)
+			press(catcher)
+			waitUntil(1, function()
+				return finished
+			end)
+			if not finished then
+				fail(where, "the scene did not end after its last line")
 			end
 		end
 	end

@@ -1,6 +1,6 @@
 --!strict
 
--- Server-authoritative Storyline (Act I: Mountain Gate, Act II: Shadow Bamboo Valley, Act III: Tang Clan Citadel).
+-- Server-authoritative Storyline (Act I: Hidden Dragon, Act II: Shadow Bamboo Valley, Act III: Tang Clan Citadel).
 -- Stage battles are resolved here with the BattleConfig combat rules, using the arena squad (Player attributes `MurimLineup` and
 -- `BattleSquadLevel`, both written by the server). First clears grant Recruitment Edicts through
 -- ServerStorage.SummoningBridge.GrantEdicts and hero shards through HeroLineupBridge.GrantSummons;

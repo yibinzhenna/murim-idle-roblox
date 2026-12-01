@@ -1,17 +1,22 @@
 --!strict
 
--- Calm parchment dialogue overlay for Storyline scenes: optional boss VS card, typewriter lines
--- with uploaded hero sprites, click to advance and a Skip button.
--- StorylineDialogue.play(scene) yields until the scene ends and returns true if Skip was pressed.
+-- Parchment-scroll dialogue overlay for Storyline scenes: optional boss VS card, then typewriter lines on a
+-- hanging scroll with a crimson speaker nameplate and a framed portrait slot (uploaded hero sprite, or an
+-- ink silhouette placeholder from StorylineConfig.Portraits). Tap once to finish the line, again to advance;
+-- hold the Skip plaque to leave the scene. Presentation only: it plays lines the caller hands it.
+-- StorylineDialogue.play(scene) yields until the scene ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
+local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 local StorylineConfig = require(ReplicatedStorage.Shared.StorylineConfig)
+script.Parent:WaitForChild("SkipPlaque") -- sibling modules may be cloned after this module is required
+local SkipPlaque = require(script.Parent.SkipPlaque)
 
 type Line = StorylineConfig.Line
 
@@ -29,19 +34,22 @@ local C = {
 	Lacquer = UITheme.Colors.LacquerLight,
 	Gold = UITheme.Colors.Gold,
 	GoldPale = UITheme.Colors.GoldPale,
-	Ink = UITheme.Colors.Ink,
-	InkSoft = UITheme.Colors.InkSoft,
+	Shade = UITheme.Colors.Ink,
 	Seal = UITheme.Colors.Cinnabar,
 	Cream = UITheme.Colors.Text,
 }
 local SERIF = UITheme.Faces.Serif
 local SERIF_BOLD = UITheme.Faces.Title
 local SANS_BOLD = UITheme.Faces.Button
+local TextSize = UITheme.TextSize
 
 local STAGE_SIZE = Vector2.new(960, 600)
-local BOX_SIZE = Vector2.new(780, 160)
+local BOX_SIZE = Vector2.new(800, 176)
 local BOX_BOTTOM = 24
-local PORTRAIT = 170
+local PORTRAIT = 164
+local PORTRAIT_WIDTH = 150
+local NAMEPLATE = Vector2.new(260, 38)
+local SILHOUETTE_INK = Color3.fromRGB(16, 12, 14)
 local TYPE_SPEED = 38 -- graphemes per second
 local VS_HOLD = 2.4
 local SHADE_TRANSPARENCY = 0.45
@@ -58,12 +66,13 @@ type Refs = {
 	vsSubtitle: TextLabel,
 	box: Frame,
 	portrait: Frame,
+	slot: Frame,
 	namePlate: Frame,
 	nameLabel: TextLabel,
 	body: TextLabel,
 	hint: TextLabel,
 	banner: TextLabel,
-	skip: TextButton,
+	skip: SkipPlaque.Plaque,
 }
 
 local StorylineDialogue = {}
@@ -101,8 +110,8 @@ local function text(parent: Instance, props: { [string]: any }): TextLabel
 		BackgroundTransparency = 1,
 		TextWrapped = true,
 		FontFace = SANS_BOLD,
-		TextSize = 16,
-		TextColor3 = C.Ink,
+		TextSize = TextSize.Small,
+		TextColor3 = UITheme.textOn("parchment"),
 	}, parent)
 	for key, value in props do
 		(label :: any)[key] = value
@@ -159,8 +168,80 @@ local function waitForAdvance(timeout: number?)
 	connection:Disconnect()
 end
 
+-- Placeholder portrait: an ink bust in the speaker's colour under their seal glyph.
+local function drawSilhouette(holder: Frame, key: string, portrait: StorylineConfig.Portrait, faceLeft: boolean)
+	local tint = portrait.tint
+	local bust = new("Frame", {
+		Name = "Silhouette",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 0.15,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+	}, holder)
+	corner(bust, 6)
+	new("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new(tint:Lerp(C.Parchment, 0.35), tint:Lerp(SILHOUETTE_INK, 0.55)),
+	}, bust)
+	local dark = tint:Lerp(SILHOUETTE_INK, 0.82)
+	local head = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.2),
+		Size = UDim2.fromScale(0.34, 0.34),
+		BackgroundColor3 = dark,
+		BorderSizePixel = 0,
+	}, bust)
+	new("UIAspectRatioConstraint", { AspectRatio = 1 }, head)
+	corner(head, 999)
+	local knot = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.11),
+		Size = UDim2.fromScale(0.12, 0.12),
+		BackgroundColor3 = dark,
+		BorderSizePixel = 0,
+	}, bust)
+	new("UIAspectRatioConstraint", { AspectRatio = 1 }, knot)
+	corner(knot, 999)
+	local shoulders = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0.56),
+		Size = UDim2.fromScale(0.86, 0.7),
+		BackgroundColor3 = dark,
+		BorderSizePixel = 0,
+	}, bust)
+	new("UICorner", { CornerRadius = UDim.new(0.3, 0) }, shoulders)
+	new("Frame", {
+		Name = "Lapel",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.fromScale(0.14, 1),
+		BackgroundColor3 = tint:Lerp(C.Parchment, 0.25),
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+	}, shoulders)
+	local seal: TextLabel = new("TextLabel", {
+		Name = "Seal",
+		AnchorPoint = Vector2.new(if faceLeft then 0 else 1, 0),
+		Position = UDim2.new(if faceLeft then 0 else 1, if faceLeft then 6 else -6, 0, 6),
+		Size = UDim2.fromOffset(34, 34),
+		BackgroundColor3 = C.Seal,
+		BorderSizePixel = 0,
+		Text = portrait.glyph,
+	}, bust)
+	corner(seal, 5)
+	UITheme.applyHanzi(seal, TextSize.HanziMin)
+	holder:SetAttribute("Portrait", key)
+end
+
 local function fillPortrait(holder: Frame, line: Line, faceLeft: boolean)
 	holder:ClearAllChildren()
+	holder:SetAttribute("Portrait", nil)
+	local placeholder = if line.portrait then StorylineConfig.Portraits[line.portrait] else nil
+	if line.portrait and placeholder then
+		drawSilhouette(holder, line.portrait, placeholder, faceLeft)
+		return
+	end
 	local sprite = HeroSpriteAssets.CreateSpriteLabel(line.sprite or line.speaker, line.faction, {
 		flipX = faceLeft,
 		size = UDim2.fromScale(1, 1),
@@ -196,18 +277,21 @@ local function build(): Refs
 		Enabled = false,
 	})
 	local shade = new("Frame", {
+		Name = "Shade",
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = C.Ink,
+		BackgroundColor3 = C.Shade,
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 	}, gui)
 	local catcher: TextButton = new("TextButton", {
+		Name = "AdvanceCatcher",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		Text = "",
 		AutoButtonColor = false,
 	}, gui)
 	local stage = new("Frame", {
+		Name = "Stage",
 		Size = UDim2.fromOffset(STAGE_SIZE.X, STAGE_SIZE.Y),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
@@ -269,64 +353,80 @@ local function build(): Refs
 		TextColor3 = C.GoldPale,
 	})
 
-	-- Dialogue box: lacquer frame with a parchment page inside.
+	-- Dialogue box: a hanging parchment scroll. The portrait slot stands behind its top roller and the
+	-- speaker's crimson nameplate is pinned to the top edge beside it.
 	local boxTop = STAGE_SIZE.Y - BOX_BOTTOM - BOX_SIZE.Y
 	local boxLeft = (STAGE_SIZE.X - BOX_SIZE.X) / 2
-	local portrait = new("Frame", {
-		Size = UDim2.fromOffset(PORTRAIT, PORTRAIT),
-		BackgroundTransparency = 1,
-		Visible = false,
-	}, stage)
-	local box = new("Frame", {
-		Size = UDim2.fromOffset(BOX_SIZE.X, BOX_SIZE.Y),
-		Position = UDim2.fromOffset(boxLeft, boxTop),
+	local slot = new("Frame", {
+		Name = "PortraitSlot",
+		Size = UDim2.fromOffset(PORTRAIT_WIDTH, PORTRAIT),
 		BackgroundColor3 = C.Lacquer,
+		BorderSizePixel = 0,
 		Visible = false,
 	}, stage)
-	corner(box, 6)
-	stroke(box, C.Gold, 2)
-	local page = new("Frame", {
+	corner(slot, 6)
+	stroke(slot, C.Gold, 2)
+	new("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 150)),
+	}, slot)
+	local portrait = new("Frame", {
+		Name = "Portrait",
 		Size = UDim2.new(1, -12, 1, -12),
 		Position = UDim2.fromOffset(6, 6),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+	}, slot)
+	local box = new("Frame", {
+		Name = "Scroll",
+		Size = UDim2.fromOffset(BOX_SIZE.X, BOX_SIZE.Y),
+		Position = UDim2.fromOffset(boxLeft, boxTop),
 		BackgroundColor3 = C.Parchment,
-	}, box)
-	corner(page, 6)
-	stroke(page, C.Gold, 1)
-	local body = text(page, {
-		Size = UDim2.new(1, -56, 1, -54),
-		Position = UDim2.fromOffset(28, 30),
+		BorderSizePixel = 0,
+		Visible = false,
+	}, stage)
+	MurimFrame.dress(box, { zIndex = 0 })
+	local body = text(box, {
+		Name = "Body",
+		Size = UDim2.new(1, -64, 1, -70),
+		Position = UDim2.fromOffset(32, 40),
 		FontFace = SERIF,
-		TextSize = 24,
+		TextSize = TextSize.Heading,
+		LineHeight = 1.1,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Top,
+		ZIndex = 2,
 	})
-	local hint = text(page, {
-		Size = UDim2.fromOffset(24, 20),
-		Position = UDim2.new(1, -34, 1, -26),
+	local hint = text(box, {
+		Name = "Continue",
+		Size = UDim2.fromOffset(28, 24),
+		Position = UDim2.new(1, -44, 1, -46),
 		Text = "▼",
-		TextSize = 15,
-		TextColor3 = C.InkSoft,
+		TextSize = TextSize.Button,
+		TextColor3 = UITheme.textOn("parchment", "soft"),
 		Visible = false,
+		ZIndex = 2,
 	})
 	local namePlate = new("Frame", {
-		Size = UDim2.fromOffset(240, 34),
-		BackgroundColor3 = C.Seal,
-		ZIndex = 2,
+		Name = "NamePlate",
+		Size = UDim2.fromOffset(NAMEPLATE.X, NAMEPLATE.Y),
+		ZIndex = 3,
 	}, box)
-	corner(namePlate, 6)
-	stroke(namePlate, C.Gold, 1.5)
+	MurimFrame.plaque(namePlate)
 	local nameLabel = text(namePlate, {
-		Size = UDim2.new(1, -16, 1, 0),
-		Position = UDim2.fromOffset(8, 0),
+		Name = "Speaker",
+		Size = UDim2.new(1, -20, 1, 0),
+		Position = UDim2.fromOffset(10, 0),
 		FontFace = SERIF_BOLD,
-		TextSize = 18,
-		TextColor3 = C.Cream,
-		ZIndex = 2,
+		TextSize = TextSize.Button,
+		TextWrapped = false,
+		ZIndex = 3,
 	})
+	MurimFrame.textOn(nameLabel, "dark")
 
 	local banner = text(stage, {
 		Size = UDim2.fromOffset(560, 40),
-		Position = UDim2.fromOffset((STAGE_SIZE.X - 560) / 2, boxTop - PORTRAIT + 10),
+		Position = UDim2.fromOffset((STAGE_SIZE.X - 560) / 2, boxTop - PORTRAIT - 44),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = C.Lacquer,
 		FontFace = SERIF_BOLD,
@@ -337,19 +437,18 @@ local function build(): Refs
 	corner(banner, 6)
 	stroke(banner, C.Gold, 1.5)
 
-	local skip: TextButton = new("TextButton", {
-		Size = UDim2.fromOffset(96, 34),
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -24, 0, 24),
-		BackgroundColor3 = C.Lacquer,
-		Text = "Skip  »",
-		FontFace = SANS_BOLD,
-		TextSize = 15,
-		TextColor3 = C.GoldPale,
-		AutoButtonColor = true,
-	}, gui)
-	corner(skip, 6)
-	stroke(skip, C.Gold, 1.5)
+	local skip = SkipPlaque.create({
+		name = "StorylineSkip",
+		displayOrder = gui.DisplayOrder + 1,
+		onSkip = function()
+			skipped = true
+			local current = refs
+			if typing and current then
+				finishTyping(current)
+			end
+			advance:Fire()
+		end,
+	})
 
 	local ui: Refs = {
 		gui = gui,
@@ -362,6 +461,7 @@ local function build(): Refs
 		vsSubtitle = vsSubtitle,
 		box = box,
 		portrait = portrait,
+		slot = slot,
 		namePlate = namePlate,
 		nameLabel = nameLabel,
 		body = body,
@@ -376,13 +476,6 @@ local function build(): Refs
 		else
 			advance:Fire()
 		end
-	end)
-	skip.Activated:Connect(function()
-		skipped = true
-		if typing then
-			finishTyping(ui)
-		end
-		advance:Fire()
 	end)
 
 	local camera = Workspace.CurrentCamera
@@ -400,18 +493,19 @@ local function showLine(ui: Refs, line: Line)
 	local boxLeft = (STAGE_SIZE.X - BOX_SIZE.X) / 2
 	local narrator = line.side == "narrator"
 	local onLeft = line.side == "ally"
-	ui.portrait.Visible = not narrator
+	ui.slot.Visible = not narrator
 	ui.namePlate.Visible = not narrator
 	ui.body.TextXAlignment = if narrator then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left
-	ui.body.TextColor3 = if narrator then C.InkSoft else C.Ink
+	ui.body.TextColor3 = UITheme.textOn("parchment", if narrator then "soft" else "base")
+	ui.box:SetAttribute("Side", line.side)
 	if not narrator then
 		fillPortrait(ui.portrait, line, not onLeft)
-		ui.portrait.Position = if onLeft
-			then UDim2.fromOffset(boxLeft + 12, boxTop - PORTRAIT + 18)
-			else UDim2.fromOffset(boxLeft + BOX_SIZE.X - PORTRAIT - 12, boxTop - PORTRAIT + 18)
+		ui.slot.Position = if onLeft
+			then UDim2.fromOffset(boxLeft + 20, boxTop - PORTRAIT + 10)
+			else UDim2.fromOffset(boxLeft + BOX_SIZE.X - PORTRAIT_WIDTH - 20, boxTop - PORTRAIT + 10)
 		ui.namePlate.Position = if onLeft
-			then UDim2.fromOffset(PORTRAIT + 24, -17)
-			else UDim2.new(1, -PORTRAIT - 264, 0, -17)
+			then UDim2.fromOffset(PORTRAIT_WIDTH + 32, -NAMEPLATE.Y / 2)
+			else UDim2.new(1, -PORTRAIT_WIDTH - 32 - NAMEPLATE.X, 0, -NAMEPLATE.Y / 2)
 		ui.nameLabel.Text = line.speaker
 		ui.nameLabel.TextXAlignment = if onLeft then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
 	end
@@ -451,9 +545,10 @@ function StorylineDialogue.play(scene: Scene): boolean
 	rescale(ui)
 	ui.vs.Visible = false
 	ui.box.Visible = false
-	ui.portrait.Visible = false
+	ui.slot.Visible = false
 	ui.banner.Visible = false
 	ui.gui.Enabled = true
+	ui.skip.setVisible(true)
 	tween(ui.shade, { BackgroundTransparency = SHADE_TRANSPARENCY })
 
 	if not skipped then
@@ -474,10 +569,11 @@ function StorylineDialogue.play(scene: Scene): boolean
 
 	typeToken += 1
 	typing = false
+	ui.skip.setVisible(false)
 	tween(ui.shade, { BackgroundTransparency = 1 })
 	ui.vs.Visible = false
 	ui.box.Visible = false
-	ui.portrait.Visible = false
+	ui.slot.Visible = false
 	ui.banner.Visible = false
 	task.wait(FADE.Time)
 	ui.gui.Enabled = false

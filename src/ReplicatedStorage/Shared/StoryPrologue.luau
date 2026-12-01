@@ -20,62 +20,66 @@ local Characters = require(script.Parent.Characters)
 local StoryPrologue = {
 	CHAPTER_GLYPH = "序",
 	CHAPTER_TITLE = "Prologue",
-	CHAPTER_SUBTITLE = "The Siege of Jade Lotus Peak",
+	CHAPTER_SUBTITLE = "The Boy Who Sweeps Like a King",
 	TUTORIAL_ACTION_TEXT = "Channel the Array  ·  Free 10x Summon",
 }
 
 local NARRATOR: Speaker = {
 	id = "narrator",
 	name = "Jade Lotus Peak",
-	emblem = "戰",
+	emblem = "龍",
 	accentColor = Color3.fromRGB(150, 70, 60),
 }
 
+-- Plays straight after the PrologueCinematic: sixteen years on, Elder Shen finds the reborn prince.
 StoryPrologue.Prologue = {
 	{
 		speakerId = "narrator",
-		text = "The Blood Moon has hung over Jade Lotus Peak for three nights. Below, the Alliance's fires stretch to the edge of the valley.",
+		text = "Jade Lotus Peak: a sect so minor the tax collectors forget it. You are its lowest servant. "
+			.. "No family name, no Qi, one bad leg, and dreams of a palace you have never seen.",
 	},
 	{
 		speakerId = "elder_shen",
-		text = "You are awake, Your Highness. Good. The outer wall fell at dusk, and your father's banners fell with it. "
-			.. "We do not have long.",
-	},
-	{
-		speakerId = "lin_mei",
-		text = "Three hundred blades of the Azure Cloud Guard still hold the eastern stair. "
-			.. "Give the word and we hold until the last of us. I would rather we did not have to.",
-	},
-	{
-		speakerId = "general_wei",
-		text = "I carried the Emperor's spear for thirty years before the court cast us out. "
-			.. "Exiled or not, the dragon's blood is in you. The Vanguard will follow.",
+		text = "Boy. You hold that broom the way a general holds a map. "
+			.. "Do not look so startled. I am old, not blind.",
 	},
 	{
 		speakerId = "elder_shen",
-		text = "But steel will not break this siege. Your meridians are still sealed. "
-			.. "We must gather every ally and manual the sect has left.",
+		text = "Your meridians are not crippled. They are sealed, and by a finer hand than any on this mountain. "
+			.. "Someone went to great trouble to hide you.",
+	},
+	{
+		speakerId = "narrator",
+		text = 'A woman\'s voice, from a life ago: "Behind me, Tianyu." You do not know the name. '
+			.. "Your hands remember it anyway.",
+	},
+	{
+		speakerId = "elder_shen",
+		text = "Whoever you were, the courtyard still needs sweeping. But a dragon should not sweep alone. "
+			.. "Come. The old array owes this sect one favour.",
 	},
 } :: { Beat }
 
 StoryPrologue.TutorialPrompt = {
 	speakerId = "elder_shen",
-	text = "Our ancestral summoning array still holds a single charge. Channel it, Highness, and call whoever will answer.",
+	text = "Our ancestral summoning array still holds a single charge. Channel it, child, and see who answers a servant's call.",
 } :: Beat
 
 StoryPrologue.PostSummon = {
 	{
 		speakerId = "general_wei",
-		text = "The array has answered. My spear is yours, Highness, until the Blood Moon sets.",
+		text = "The array called and an old spear answered. I buried a prince with eyes like yours. "
+			.. "I will not ask. Not yet. My spear is yours.",
 	},
 	{
 		speakerId = "lin_mei",
-		text = "The Azure Cloud Guard swears the same. Where you walk, our blades go before you.",
+		text = "My sister Mei Lan died guarding someone. I mean to learn if he was worth it. "
+			.. "Until then, my blade walks ahead of you.",
 	},
 	{
 		speakerId = "elder_shen",
-		text = "Then we begin. Cultivate your Qi and break through your realms. "
-			.. "When your foundation holds, we march. Act I awaits.",
+		text = "Loyalty before the crown is even found. Remember how that feels. "
+			.. "Now cultivate your Qi and break through. Act I awaits.",
 	},
 } :: { Beat }
 
