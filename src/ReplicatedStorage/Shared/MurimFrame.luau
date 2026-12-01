@@ -596,12 +596,12 @@ function MurimFrame.closeSeal(target: TextButton)
 end
 
 -- HUD dock ---------------------------------------------------------------------------------------------
--- Every side feature (Alchemy, Sect, Gear, Shop, Codex, Bounties, Rebirth, Deeds) lives in its own ScreenGui,
+-- Every side feature (Alchemy, Sect, Gear, Shop, Codex, Bounties, Rebirth, Deeds, Ladder) lives in its own ScreenGui,
 -- so the dock is a shared slot grid: each script asks for a numbered slot and gets an identical plaque. The
 -- dock sits in the empty bottom-right corner of the arena's nav strip and scales with the arena, so it can
 -- never drift over the battlefield or the centred Battle/Heroes/Story medallions.
 
-MurimFrame.DOCK_COLUMNS = 4
+MurimFrame.DOCK_COLUMNS = 5
 MurimFrame.DOCK_ROWS = 2
 MurimFrame.DOCK_PLAQUE = Vector2.new(84, 62)
 MurimFrame.DOCK_GAP = 4
@@ -612,10 +612,11 @@ MurimFrame.DOCK_SLOTS = {
 	Rebirth = 2,
 	Deeds = 3,
 	Codex = 4,
-	Gear = 5,
-	Shop = 6,
-	Alchemy = 7,
-	Sect = 8,
+	Ladder = 5,
+	Gear = 6,
+	Shop = 7,
+	Alchemy = 8,
+	Sect = 9,
 }
 
 -- Matches MurimArenaUI's root scale so the dock tracks the arena at every resolution.
