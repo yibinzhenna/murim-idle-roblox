@@ -14,6 +14,7 @@ export type Style = {
 	id: string,
 	school: string,
 	technique: string,
+	techniqueHanzi: string,
 	glyph: string,
 	shape: Shape,
 	-- Main stroke colour, its softer trailing edge, and the hit-flash ring colour.
@@ -54,6 +55,7 @@ CombatVFXConfig.Styles = {
 		id = "mountHua",
 		school = "Mount Hua",
 		technique = "Plum Blossom Sword",
+		techniqueHanzi = "梅花劍",
 		glyph = "華",
 		shape = "arc",
 		arc = rgb(126, 196, 160),
@@ -67,6 +69,7 @@ CombatVFXConfig.Styles = {
 		id = "wudang",
 		school = "Wudang",
 		technique = "Taiji Azure Palm",
+		techniqueHanzi = "太極掌",
 		glyph = "武",
 		shape = "palm",
 		arc = rgb(112, 156, 204),
@@ -80,6 +83,7 @@ CombatVFXConfig.Styles = {
 		id = "tang",
 		school = "Tang Clan",
 		technique = "Ink Needle Rain",
+		techniqueHanzi = "墨針雨",
 		glyph = "唐",
 		shape = "burst",
 		arc = rgb(126, 96, 150),
@@ -93,6 +97,7 @@ CombatVFXConfig.Styles = {
 		id = "generalWei",
 		school = "General Wei",
 		technique = "Crimson Halberd Cleave",
+		techniqueHanzi = "赤戟斬",
 		glyph = "衛",
 		shape = "cleave",
 		arc = rgb(196, 70, 52),
@@ -106,6 +111,7 @@ CombatVFXConfig.Styles = {
 		id = "bloodSect",
 		school = "Blood Sect",
 		technique = "Crimson Shadow Slash",
+		techniqueHanzi = "血影斬",
 		glyph = "血",
 		shape = "slash",
 		arc = rgb(128, 30, 28),
@@ -119,6 +125,7 @@ CombatVFXConfig.Styles = {
 		id = "wanderer",
 		school = "Wandering Blade",
 		technique = "Rough Saber Cut",
+		techniqueHanzi = "亂刀斬",
 		glyph = "刀",
 		shape = "arc",
 		arc = rgb(201, 180, 146),
@@ -155,7 +162,24 @@ CombatVFXConfig.Timing = {
 	TECHNIQUE_TAG_COOLDOWN = 2.5,
 	-- Effects never shrink below this fraction of their 1x duration, so 3x stays readable.
 	MIN_DURATION_SCALE = 0.45,
+	-- Combat juice. Hit-stop freezes fighter tweens; shake nudges the arena root by a few pixels.
+	HIT_STOP_CRIT_SECONDS = 0.06,
+	HIT_STOP_BOSS_SECONDS = 0.1,
+	SHAKE_SECONDS = 0.24,
+	SHAKE_BOSS_PIXELS = 5,
+	SHAKE_KILL_PIXELS = 8,
+	CALLOUT_SECONDS = 0.9,
+	-- Real seconds between hero crit callouts; skill callouts always show.
+	CALLOUT_COOLDOWN = 2.5,
+	DISSOLVE_SECONDS = 0.32,
 }
+
+-- Local player attribute that turns off screen shake, banner slides and white flashes. Roblox's own
+-- GuiService.ReducedMotionEnabled setting is honoured as well.
+CombatVFXConfig.REDUCE_MOTION_ATTRIBUTE = "ReduceMotion"
+-- Ink blots shared by every dissolve puff; a puff that finds the pool empty is skipped.
+CombatVFXConfig.PUFF_POOL_SIZE = 16
+CombatVFXConfig.PUFF_BLOTS = 4
 
 -- Hard caps that keep multi-hit skills and 3x speed from flooding the field.
 CombatVFXConfig.MAX_ACTIVE_EFFECTS = 18
@@ -197,6 +221,17 @@ function CombatVFXConfig.resolveStyle(faction: string?, heroId: string?, name: s
 	end
 	local styleId = if faction then CombatVFXConfig.FACTION_STYLE[faction] else nil
 	return styles[styleId or "wanderer"] or styles.wanderer
+end
+
+export type Technique = { hanzi: string, english: string }
+
+-- Technique shown by the callout banner: the roster hero's own signature move, else the school's.
+function CombatVFXConfig.resolveTechnique(style: Style, heroId: string?): Technique
+	local hero = if heroId then HeroRoster.getHero(heroId) else nil
+	if hero then
+		return { hanzi = hero.techniqueHanzi, english = hero.techniqueName }
+	end
+	return { hanzi = style.techniqueHanzi, english = style.technique }
 end
 
 -- Seconds an effect lasts at the given battle speed, floored so fast battles stay legible.

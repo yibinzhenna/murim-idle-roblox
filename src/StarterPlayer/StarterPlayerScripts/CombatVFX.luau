@@ -4,8 +4,14 @@
 	Calm 2D combat effects for the Murim Arena courtyard, driven by MurimArenaUI on each landed action:
 	faction-styled slash arcs, brief hit-flash rings, damage / gold CRIT numbers, a throttled technique
 	tag on crits and a single lacquer banner for ultimates. Styles and caps live in CombatVFXConfig.
+
+	Combat juice lives here too: hit-stop over the fighters' tweens, a small screen shake, the brush
+	technique callout and the ink dissolve of a fallen unit. The callout banner and the dissolve blots
+	are built once and reused, so none of it creates Instances while a battle runs.
 ]]
 
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
@@ -28,6 +34,8 @@ export type StrikeInfo = {
 	hits: { HitInfo },
 	crit: boolean,
 	ultimate: boolean,
+	-- True when the caller shows the big technique callout for this strike instead of the small tag.
+	calledOut: boolean?,
 }
 
 local P = CombatVFXConfig.Palette
@@ -69,6 +77,18 @@ local function tween(
 	)
 	t:Play()
 	return t
+end
+
+-- True when the player asked for less motion, through Roblox's setting or the ReduceMotion attribute.
+local function reducedMotion(): boolean
+	local player = Players.LocalPlayer
+	if player and player:GetAttribute(CombatVFXConfig.REDUCE_MOTION_ATTRIBUTE) == true then
+		return true
+	end
+	local ok, enabled = pcall(function(): boolean
+		return GuiService.ReducedMotionEnabled
+	end)
+	return ok and enabled == true
 end
 
 local function make(className: string, props: { [string]: any }, parent: Instance?): any
@@ -369,13 +389,163 @@ local function techniqueTag(style: Style, from: UDim2)
 	end)
 end
 
+-- Hit-stop -----------------------------------------------------------------------------------------
+
+local fighterTweens: { [Tween]: boolean } = {}
+local frozenUntil = 0
+local freezeToken = 0
+
+-- Screen shake --------------------------------------------------------------------------------------
+
+local shakeTarget: GuiObject? = nil
+local shakeRest = UDim2.new()
+local shakeToken = 0
+-- Decaying offsets as fractions of the shake strength.
+local SHAKE_STEPS = { { 1, -0.6 }, { -0.8, 0.5 }, { 0.5, 0.3 }, { -0.25, -0.15 } }
+
+-- Technique callout -----------------------------------------------------------------------------------
+
+type CalloutParts = {
+	plate: CanvasGroup,
+	wipe: UIGradient,
+	hanzi: TextLabel,
+	english: TextLabel,
+}
+
+local CALLOUT_REST = UDim2.new(0.5, 0, 0.05, 0)
+local calloutParts: CalloutParts? = nil
+local calloutToken = 0
+local lastCallout = -math.huge
+
+local function buildCallout(parent: Frame): CalloutParts
+	local plate: CanvasGroup = make("CanvasGroup", {
+		Name = "TechniqueCallout",
+		Size = UDim2.fromOffset(560, 104),
+		Position = CALLOUT_REST,
+		AnchorPoint = Vector2.new(0.5, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		GroupTransparency = 1,
+		Visible = false,
+		ZIndex = 12,
+	}, parent)
+	-- One wide brush stroke of ink; the gradient's offset sweeps left to right to wipe it in.
+	local ink: Frame = make("Frame", {
+		Name = "InkStroke",
+		Size = UDim2.new(1, 0, 0, 62),
+		Position = UDim2.fromOffset(0, 6),
+		BackgroundColor3 = UITheme.Colors.HanziInk,
+		BorderSizePixel = 0,
+		Rotation = -1.5,
+		ZIndex = 12,
+	}, plate)
+	make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, ink)
+	local wipe: UIGradient = make("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.12),
+			NumberSequenceKeypoint.new(0.42, 0.08),
+			NumberSequenceKeypoint.new(0.5, 0.45),
+			NumberSequenceKeypoint.new(0.56, 1),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+		Offset = Vector2.new(-0.6, 0),
+	}, ink)
+	local tail: Frame = make("Frame", {
+		Name = "InkTail",
+		Size = UDim2.new(0.34, 0, 0, 5),
+		Position = UDim2.new(0.6, 0, 0, 72),
+		BackgroundColor3 = P.Gold,
+		BackgroundTransparency = 0.25,
+		BorderSizePixel = 0,
+		ZIndex = 12,
+	}, plate)
+	make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, tail)
+	local hanzi: TextLabel = make("TextLabel", {
+		Name = "Hanzi",
+		Size = UDim2.new(1, 0, 0, 62),
+		Position = UDim2.fromOffset(0, 6),
+		BackgroundTransparency = 1,
+		Text = "",
+		ZIndex = 13,
+	}, plate)
+	UITheme.applyHanzi(hanzi, 52)
+	local english: TextLabel = make("TextLabel", {
+		Name = "English",
+		Size = UDim2.new(1, 0, 0, 24),
+		Position = UDim2.fromOffset(0, 76),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextSize = 18,
+		TextColor3 = P.GoldPale,
+		TextStrokeColor3 = P.Lacquer,
+		TextStrokeTransparency = 0.2,
+		FontFace = TITLE_FONT,
+		ZIndex = 13,
+	}, plate)
+	return { plate = plate, wipe = wipe, hanzi = hanzi, english = english }
+end
+
+-- Ink dissolve ----------------------------------------------------------------------------------------
+
+local puffPool: { Frame } = {}
+-- { x, y, size } each blot drifts to, in field pixels.
+local PUFF_SPREAD = { { -26, -18, 40 }, { 24, -24, 34 }, { -8, -44, 30 }, { 14, 6, 26 } }
+
+local function fillPuffPool(parent: Frame)
+	table.clear(puffPool)
+	for index = 1, CombatVFXConfig.PUFF_POOL_SIZE do
+		local blot: Frame = make("Frame", {
+			Name = "InkPuff",
+			Size = UDim2.fromOffset(10, 10),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundColor3 = UITheme.Colors.HanziInk,
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Visible = false,
+			ZIndex = 5,
+		}, parent)
+		corner(blot)
+		puffPool[index] = blot
+	end
+end
+
+local function inkPuff(center: UDim2, duration: number)
+	for index = 1, CombatVFXConfig.PUFF_BLOTS do
+		local blot = table.remove(puffPool)
+		if not blot then
+			return
+		end
+		local spread = PUFF_SPREAD[(index - 1) % #PUFF_SPREAD + 1]
+		blot.Position = center
+		blot.Size = UDim2.fromOffset(10, 10)
+		blot.BackgroundTransparency = 0.3
+		blot.Visible = true
+		tween(blot, duration, {
+			Position = center + UDim2.fromOffset(spread[1], spread[2]),
+			Size = UDim2.fromOffset(spread[3], spread[3]),
+			BackgroundTransparency = 1,
+		})
+		task.delay(duration + 0.02, function()
+			if blot.Parent then
+				blot.Visible = false
+				table.insert(puffPool, blot)
+			end
+		end)
+	end
+end
+
 -- Public API ----------------------------------------------------------------------------------------
 
-function CombatVFX.mount(field: Frame, figHeight: number)
+-- `shakeRoot` is the frame nudged by CombatVFX.shake (the arena root); it must rest at a fixed Position.
+function CombatVFX.mount(field: Frame, figHeight: number, shakeRoot: GuiObject?)
 	if layer then
 		layer:Destroy()
 	end
 	figureHeight = figHeight
+	shakeTarget = shakeRoot
+	if shakeRoot then
+		shakeRest = shakeRoot.Position
+	end
 	local created: Frame = make("Frame", {
 		Name = "CombatVFX",
 		Size = UDim2.fromScale(1, 1),
@@ -384,6 +554,143 @@ function CombatVFX.mount(field: Frame, figHeight: number)
 		ZIndex = 118,
 	}, field)
 	layer = created
+	calloutParts = buildCallout(created)
+	fillPuffPool(created)
+end
+
+function CombatVFX.isReducedMotion(): boolean
+	return reducedMotion()
+end
+
+-- A tween on a fighter (lunge out / back) that CombatVFX.hitStop can freeze. Created paused while a
+-- hit-stop is running, and started when it ends.
+function CombatVFX.fighterTween(
+	instance: Instance,
+	duration: number,
+	goals: { [string]: any },
+	style: Enum.EasingStyle?
+): Tween
+	local t = TweenService:Create(
+		instance,
+		TweenInfo.new(duration, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		goals
+	)
+	fighterTweens[t] = true
+	t.Completed:Once(function()
+		fighterTweens[t] = nil
+	end)
+	if os.clock() >= frozenUntil then
+		t:Play()
+	end
+	return t
+end
+
+-- Freezes every fighter tween in flight for `base` seconds (shortened at 2x / 3x), then resumes them.
+-- Returns the real seconds frozen so the caller can hold its own follow-up for as long.
+function CombatVFX.hitStop(base: number): number
+	local duration = seconds(base)
+	local now = os.clock()
+	if now + duration <= frozenUntil then
+		return math.max(0, frozenUntil - now)
+	end
+	frozenUntil = now + duration
+	freezeToken += 1
+	local token = freezeToken
+	for t in fighterTweens do
+		t:Pause()
+	end
+	task.delay(duration, function()
+		if token ~= freezeToken then
+			return
+		end
+		frozenUntil = 0
+		for t in fighterTweens do
+			t:Play()
+		end
+	end)
+	return duration
+end
+
+-- Small decaying nudge of the arena root, `pixels` at its widest. Skipped under reduced motion.
+function CombatVFX.shake(pixels: number)
+	local target = shakeTarget
+	if not target or reducedMotion() then
+		return
+	end
+	shakeToken += 1
+	local token = shakeToken
+	local step = T.SHAKE_SECONDS / (#SHAKE_STEPS + 1)
+	task.spawn(function()
+		for _, offset in SHAKE_STEPS do
+			if token ~= shakeToken then
+				return
+			end
+			tween(
+				target,
+				step,
+				{ Position = shakeRest + UDim2.fromOffset(offset[1] * pixels, offset[2] * pixels) },
+				Enum.EasingStyle.Sine
+			)
+			task.wait(step)
+		end
+		if token == shakeToken then
+			tween(target, step, { Position = shakeRest }, Enum.EasingStyle.Sine)
+		end
+	end)
+end
+
+-- Brush calligraphy banner: hanzi technique name over an ink stroke that wipes in, English beneath.
+-- `throttled` callouts (hero crits) respect CALLOUT_COOLDOWN; skill callouts always replace the last.
+function CombatVFX.callout(hanzi: string, english: string, throttled: boolean?)
+	local parts = calloutParts
+	if not parts or not parts.plate.Parent then
+		return
+	end
+	local now = os.clock()
+	if throttled and now - lastCallout < T.CALLOUT_COOLDOWN then
+		return
+	end
+	lastCallout = now
+	calloutToken += 1
+	local token = calloutToken
+	local duration = seconds(T.CALLOUT_SECONDS)
+	local plate = parts.plate
+	local still = reducedMotion()
+
+	parts.hanzi.Text = hanzi
+	parts.english.Text = english
+	plate.GroupTransparency = 1
+	plate.Position = if still then CALLOUT_REST else CALLOUT_REST + UDim2.fromOffset(-48, 0)
+	parts.wipe.Offset = if still then Vector2.new(0.6, 0) else Vector2.new(-0.6, 0)
+	plate.Visible = true
+
+	tween(plate, duration * 0.2, { GroupTransparency = 0, Position = CALLOUT_REST })
+	if not still then
+		tween(parts.wipe, duration * 0.32, { Offset = Vector2.new(0.6, 0) }, Enum.EasingStyle.Sine)
+	end
+	task.delay(duration * 0.68, function()
+		if token == calloutToken and plate.Parent then
+			tween(plate, duration * 0.32, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		end
+	end)
+	task.delay(duration, function()
+		if token == calloutToken and plate.Parent then
+			plate.Visible = false
+		end
+	end)
+end
+
+-- Death of a unit: its figure fades and shrinks into a small ink puff, then `onDone` runs so the
+-- caller can remove the unit. `onDone` is scheduled by time, never by a tween's Completed signal, so a
+-- cancelled or overwritten tween can not leave a half-faded figure behind.
+function CombatVFX.dissolve(figure: CanvasGroup, scale: UIScale?, at: UDim2, onDone: () -> ())
+	local duration = seconds(T.DISSOLVE_SECONDS)
+	tween(figure, duration, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	if scale then
+		tween(scale, duration, { Scale = scale.Scale * 0.82 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	end
+	inkPuff(body(at), duration)
+	task.delay(duration, onDone)
 end
 
 function CombatVFX.setSpeed(value: number)
@@ -397,6 +704,17 @@ function CombatVFX.clear()
 	table.clear(active)
 	activeCount = 0
 	banner = nil
+	-- Fighters of the previous battle are gone: drop their tweens and any hit-stop over them.
+	for t in fighterTweens do
+		t:Cancel()
+	end
+	table.clear(fighterTweens)
+	freezeToken += 1
+	frozenUntil = 0
+	calloutToken += 1
+	if calloutParts then
+		calloutParts.plate.Visible = false
+	end
 end
 
 -- Called when an attack lands: one styled arc per target (capped), a flash ring and a damage number.
@@ -404,6 +722,9 @@ function CombatVFX.strike(info: StrikeInfo)
 	local style = info.style
 	if #info.hits > 0 then
 		AudioConfig.cue(if info.crit or info.ultimate then "crit_hit" else "sword_hit")
+		if info.crit then
+			AudioConfig.cue("crit_impact")
+		end
 	end
 	for index, hit in info.hits do
 		local center = body(hit.at)
@@ -413,7 +734,7 @@ function CombatVFX.strike(info: StrikeInfo)
 		end
 		number(hit)
 	end
-	if info.crit and not info.ultimate then
+	if info.crit and not info.ultimate and not info.calledOut then
 		techniqueTag(style, info.from)
 	end
 end

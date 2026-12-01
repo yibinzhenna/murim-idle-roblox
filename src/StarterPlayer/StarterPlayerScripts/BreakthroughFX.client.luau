@@ -1,21 +1,29 @@
 --!strict
 
 --[[
-	Quiet client-side moment for a realm breakthrough. Display only: the server validates and applies
+	Client-side cinematic for a realm breakthrough, about three seconds long: ink spreads from the centre
+	of the screen, the realm's name is brushed over it (hanzi + English), golden Qi rises and a gong
+	sounds. Heavenly Tribulation adds lightning and thunder. A tap anywhere skips it, and the layer that
+	catches that tap is destroyed when the moment ends, so it can never block input afterwards.
+
+	Display only: the server validates and applies
 	breakthroughs, and this script just reacts when a StateSync shows a higher realmIndex than the last.
 	Nothing is ever sent back to the server.
 
 	Optional sound hook: place Sounds named "BreakthroughRise" and "BreakthroughSettle" in a Folder
 	SoundService.MurimSFX (volume authored there). Without a "BreakthroughRise" sound, the AudioManager
-	"breakthrough" cue plays instead; other missing sounds are skipped silently.
+	"breakthrough" cue plays instead; other missing sounds are skipped silently. The "gong" and "thunder"
+	cues are placeholders (id 0, silent) in AudioConfig until real sounds are chosen.
 ]]
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
+local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
 local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
@@ -38,17 +46,24 @@ local REALM_MARKS: { [string]: RealmMark } = {
 }
 local DEFAULT_MARK: RealmMark = { title = "境界", seal = "道" }
 
-local WASH_TRANSPARENCY = 0.8
-local WASH_IN = 0.6
-local BANNER_IN = 0.7
-local BANNER_HOLD = 2.6
-local BANNER_OUT = 0.9
-local BANNER_SIZE = UDim2.fromOffset(440, 92)
+-- Timeline, in seconds from the breakthrough. The whole moment is over at FADE_AT + FADE_SECONDS (3s).
+local SPREAD_SECONDS = 0.6
+local TITLE_AT = 0.3
+local TITLE_IN = 0.35
+local FADE_AT = 2.3
+local FADE_SECONDS = 0.7
+local SKIP_FADE_SECONDS = 0.15
+local LIGHTNING_AT = { 0.5, 1.15 }
+
+local HANZI_SIZE = 76
+local ENGLISH_SIZE = 28
 local STAGE_SIZE = UDim2.fromOffset(320, 320)
-local CENTRE_Y = 0.4
+local CENTRE_Y = 0.42
+local QI_MOTES = 14
+local FALLBACK_VIEWPORT = Vector2.new(1280, 720)
 
 local screenGui: ScreenGui? = nil
-local currentMoment: Frame? = nil
+local currentMoment: GuiObject? = nil
 local lastRealmIndex: number? = nil
 
 local function tween(instance: Instance, duration: number, goals: { [string]: any }, direction: Enum.EasingDirection?)
@@ -102,96 +117,178 @@ local function getScreenGui(): ScreenGui
 	return gui
 end
 
-local function makeLabel(parent: Instance, props: { [string]: any }): TextLabel
-	local l = Instance.new("TextLabel")
-	l.BackgroundTransparency = 1
-	l.FontFace = UITheme.Faces.Serif
-	l.TextColor3 = Colors.Parchment
-	l.TextXAlignment = Enum.TextXAlignment.Left
-	for key, value in props do
-		(l :: any)[key] = value
+local function reducedMotion(): boolean
+	if player:GetAttribute(CombatVFXConfig.REDUCE_MOTION_ATTRIBUTE) == true then
+		return true
 	end
-	l.Parent = parent
-	return l
+	local ok, enabled = pcall(function(): boolean
+		return GuiService.ReducedMotionEnabled
+	end)
+	return ok and enabled == true
 end
 
-local function buildBanner(parent: Instance, realmName: string, mark: RealmMark): CanvasGroup
-	local banner = Instance.new("CanvasGroup")
-	banner.Name = "RealmBanner"
-	banner.AnchorPoint = Vector2.new(0.5, 0)
-	banner.Size = BANNER_SIZE
-	banner.BackgroundColor3 = Colors.Lacquer
-	banner.BackgroundTransparency = 0.06
-	banner.BorderSizePixel = 0
-	banner.GroupTransparency = 1
-	banner.ZIndex = 80
-	banner.Parent = parent
+local function makeFrame(parent: Instance, name: string, color: Color3, transparency: number, zIndex: number): Frame
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.BackgroundColor3 = color
+	f.BackgroundTransparency = transparency
+	f.BorderSizePixel = 0
+	f.Active = false
+	f.ZIndex = zIndex
+	f.Parent = parent
+	return f
+end
 
+local function round(target: Instance)
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
-	corner.Parent = banner
+	corner.CornerRadius = UDim.new(0.5, 0)
+	corner.Parent = target
+end
 
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Colors.GoldMuted
-	stroke.Thickness = 1
-	stroke.Transparency = 0.45
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Parent = banner
-
-	for _, y in { 8, 83 } do
-		local rule = Instance.new("Frame")
-		rule.Name = "Rule"
-		rule.AnchorPoint = Vector2.new(0.5, 0)
-		rule.Position = UDim2.new(0.5, 0, 0, y)
-		rule.Size = UDim2.new(1, -24, 0, 1)
-		rule.BackgroundColor3 = Colors.GoldMuted
-		rule.BackgroundTransparency = 0.6
-		rule.BorderSizePixel = 0
-		rule.Parent = banner
+-- UIGradient has no radial mode, so the spread is a round ink disc growing from the centre until it
+-- covers the screen, shaded by a gradient, with a paler disc running ahead of it as the wet edge.
+local function inkSpread(parent: Instance, diameter: number)
+	for index, spec in { { 1.12, 0.62, 0 }, { 1, 0.24, 0.08 } } do
+		local disc = makeFrame(parent, if index == 1 then "InkEdge" else "InkSpread", Colors.Ink, 1, 1 + index)
+		disc.AnchorPoint = Vector2.new(0.5, 0.5)
+		disc.Position = UDim2.fromScale(0.5, CENTRE_Y)
+		disc.Size = UDim2.fromOffset(24, 24)
+		round(disc)
+		local gradient = Instance.new("UIGradient")
+		gradient.Rotation = 90
+		gradient.Color = ColorSequence.new(Colors.Ink, Colors.Lacquer)
+		gradient.Parent = disc
+		local size = diameter * spec[1]
+		task.delay(spec[3], function()
+			if disc.Parent then
+				tween(disc, SPREAD_SECONDS, {
+					Size = UDim2.fromOffset(size, size),
+					BackgroundTransparency = spec[2],
+				})
+			end
+		end)
 	end
+end
 
-	local seal = Instance.new("Frame")
-	seal.Name = "Seal"
-	seal.AnchorPoint = Vector2.new(0, 0.5)
-	seal.Position = UDim2.new(0, 18, 0.5, 0)
-	seal.Size = UDim2.fromOffset(52, 52)
-	seal.BackgroundColor3 = Colors.Cinnabar
-	seal.BorderSizePixel = 0
-	seal.Rotation = -4
-	seal.Parent = banner
+local function qiMotes(parent: Instance, viewport: Vector2, still: boolean)
+	local rng = Random.new()
+	for index = 1, QI_MOTES do
+		local size = rng:NextInteger(4, 9)
+		local mote = makeFrame(parent, "QiMote", MurimVFX.Colors.Gold, 1, 20)
+		mote.AnchorPoint = Vector2.new(0.5, 0.5)
+		mote.Size = UDim2.fromOffset(size, size)
+		local x = (rng:NextNumber() - 0.5) * math.min(viewport.X * 0.6, 620)
+		local y = rng:NextNumber(40, 150)
+		local start = UDim2.new(0.5, x, CENTRE_Y, y)
+		mote.Position = start
+		round(mote)
+		local rise = if still then 0 else rng:NextNumber(120, 240)
+		local life = rng:NextNumber(1.1, 1.7)
+		task.delay(TITLE_AT + index * 0.05, function()
+			if not mote.Parent then
+				return
+			end
+			tween(mote, 0.25, { BackgroundTransparency = 0.15 })
+			TweenService:Create(
+				mote,
+				TweenInfo.new(life, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
+				{ Position = start + UDim2.fromOffset(x * 0.12, -rise) }
+			):Play()
+			task.wait(life * 0.55)
+			if mote.Parent then
+				tween(mote, life * 0.45, { BackgroundTransparency = 1 }, Enum.EasingDirection.In)
+			end
+		end)
+	end
+end
 
-	local sealCorner = Instance.new("UICorner")
-	sealCorner.CornerRadius = UDim.new(0, 4)
-	sealCorner.Parent = seal
+-- One jagged bolt from the top edge down to `strike`, built from thin rotated Frames.
+local function bolt(parent: Instance, strike: Vector2, rng: Random): Frame
+	local holder = makeFrame(parent, "Bolt", Color3.new(1, 1, 1), 1, 30)
+	holder.Size = UDim2.fromScale(1, 1)
+	local segments = 7
+	local from = Vector2.new(strike.X + rng:NextNumber(-90, 90), 0)
+	for index = 1, segments do
+		local alpha = index / segments
+		local jitter = if index == segments then 0 else rng:NextNumber(-34, 34)
+		local to = Vector2.new(strike.X + (from.X - strike.X) * 0.4 + jitter, strike.Y * alpha)
+		local delta = to - from
+		local segment = makeFrame(holder, "Segment", Color3.fromRGB(246, 244, 232), 0, 30)
+		segment.AnchorPoint = Vector2.new(0.5, 0.5)
+		segment.Position = UDim2.fromOffset((from.X + to.X) / 2, (from.Y + to.Y) / 2)
+		segment.Size = UDim2.fromOffset(delta.Magnitude + 2, math.max(2, 5 - index * 0.4))
+		segment.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+		from = to
+	end
+	return holder
+end
 
-	local markLabel = makeLabel(seal, {
-		Name = "Mark",
-		Size = UDim2.fromScale(1, 1),
-		Text = mark.seal,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	})
-	UITheme.applyHanzi(markLabel, 34)
+local function lightning(parent: Instance, viewport: Vector2, still: boolean)
+	local rng = Random.new()
+	local flash = makeFrame(parent, "LightningFlash", Color3.new(1, 1, 1), 1, 29)
+	flash.Size = UDim2.fromScale(1, 1)
+	for _, at in LIGHTNING_AT do
+		task.delay(at, function()
+			if not flash.Parent then
+				return
+			end
+			AudioConfig.cue("thunder")
+			local strike = Vector2.new(viewport.X * rng:NextNumber(0.25, 0.75), viewport.Y * rng:NextNumber(0.3, 0.5))
+			local strikeBolt = bolt(parent, strike, rng)
+			-- Under reduced motion the bolt still shows but the screen never flashes white.
+			if not still then
+				flash.BackgroundTransparency = 0.35
+				tween(flash, 0.28, { BackgroundTransparency = 1 }, Enum.EasingDirection.In)
+			end
+			task.wait(0.09)
+			for _, segment in strikeBolt:GetChildren() do
+				tween(segment, 0.22, { BackgroundTransparency = 1 }, Enum.EasingDirection.In)
+			end
+			task.wait(0.26)
+			strikeBolt:Destroy()
+		end)
+	end
+end
 
-	makeLabel(banner, {
-		Name = "Caption",
-		Position = UDim2.fromOffset(86, 14),
-		Size = UDim2.new(1, -104, 0, 18),
-		Text = string.format("境界突破  ·  %s", mark.title),
-		TextColor3 = Colors.ParchmentDim,
-		TextSize = UITheme.Sizes.SmallText,
-	})
+-- Realm name in brush calligraphy with the English name beneath; fades in as one group.
+local function buildTitle(parent: Instance, realmName: string, mark: RealmMark): CanvasGroup
+	local title = Instance.new("CanvasGroup")
+	title.Name = "RealmTitle"
+	title.AnchorPoint = Vector2.new(0.5, 0.5)
+	title.Size = UDim2.new(1, -32, 0, 160)
+	title.BackgroundTransparency = 1
+	title.BorderSizePixel = 0
+	title.GroupTransparency = 1
+	title.Active = false
+	title.ZIndex = 40
+	title.Parent = parent
 
-	makeLabel(banner, {
-		Name = "RealmName",
-		Position = UDim2.fromOffset(86, 34),
-		Size = UDim2.new(1, -104, 0, 40),
-		Text = realmName,
-		TextColor3 = Colors.Parchment,
-		TextSize = 30,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	})
+	local hanzi = Instance.new("TextLabel")
+	hanzi.Name = "Hanzi"
+	hanzi.BackgroundTransparency = 1
+	hanzi.Size = UDim2.new(1, 0, 0, 96)
+	hanzi.Text = mark.title
+	hanzi.Parent = title
+	UITheme.applyHanzi(hanzi, HANZI_SIZE)
 
-	return banner
+	local rule = makeFrame(title, "Rule", Colors.GoldMuted, 0.35, 40)
+	rule.AnchorPoint = Vector2.new(0.5, 0)
+	rule.Position = UDim2.new(0.5, 0, 0, 104)
+	rule.Size = UDim2.fromOffset(180, 2)
+
+	local english = Instance.new("TextLabel")
+	english.Name = "RealmName"
+	english.BackgroundTransparency = 1
+	english.Position = UDim2.fromOffset(0, 114)
+	english.Size = UDim2.new(1, 0, 0, 36)
+	english.FontFace = UITheme.Faces.Serif
+	english.Text = realmName
+	english.TextColor3 = Colors.Gold
+	english.TextSize = ENGLISH_SIZE
+	english.TextTruncate = Enum.TextTruncate.AtEnd
+	english.Parent = title
+
+	return title
 end
 
 local function softenHudRealmLabel()
@@ -215,24 +312,32 @@ local function playBreakthrough(fromIndex: number, toIndex: number, realmName: s
 	local mark = markFor(toIndex)
 	local major = isMajorBreakthrough(fromIndex, toIndex)
 	local accent = if major then MurimVFX.Colors.Gold else MurimVFX.Colors.Jade
+	local realm = Realms[toIndex]
+	local tribulation = realm ~= nil and familyOf(realm.id) == "heavenly_tribulation"
+	local still = reducedMotion()
+	local viewport = gui.AbsoluteSize
+	if viewport.X < 1 or viewport.Y < 1 then
+		viewport = FALLBACK_VIEWPORT
+	end
 
-	local moment = Instance.new("Frame")
+	-- The moment is one button covering the screen: a tap anywhere skips. Destroying it is the only
+	-- way the moment ends, which also removes the one thing here that can take input.
+	local moment = Instance.new("ImageButton")
 	moment.Name = "Moment"
 	moment.BackgroundTransparency = 1
+	moment.ImageTransparency = 1
+	moment.AutoButtonColor = false
 	moment.Size = UDim2.fromScale(1, 1)
-	moment.Active = false
+	moment.ClipsDescendants = true
 	moment.Parent = gui
 	currentMoment = moment
 
-	local wash = Instance.new("Frame")
-	wash.Name = "InkWash"
-	wash.Size = UDim2.fromScale(1, 1)
-	wash.BackgroundColor3 = Colors.Ink
-	wash.BackgroundTransparency = 1
-	wash.BorderSizePixel = 0
-	wash.Active = false
-	wash.ZIndex = 1
-	wash.Parent = moment
+	local content = Instance.new("CanvasGroup")
+	content.Name = "Content"
+	content.BackgroundTransparency = 1
+	content.Size = UDim2.fromScale(1, 1)
+	content.Active = false
+	content.Parent = moment
 
 	local stage = Instance.new("Frame")
 	stage.Name = "Stage"
@@ -242,44 +347,52 @@ local function playBreakthrough(fromIndex: number, toIndex: number, realmName: s
 	stage.BackgroundTransparency = 1
 	stage.Active = false
 	stage.ZIndex = 10
-	stage.Parent = moment
+	stage.Parent = content
 
-	local banner = buildBanner(moment, realmName, mark)
-	local bannerRest = UDim2.new(0.5, 0, CENTRE_Y, 128)
-	banner.Position = bannerRest + UDim2.fromOffset(0, 10)
+	local title = buildTitle(content, realmName, mark)
+	local titleRest = UDim2.fromScale(0.5, CENTRE_Y)
+	title.Position = if still then titleRest else titleRest + UDim2.fromOffset(0, 14)
+
+	local ended = false
+	local function finish(fade: number)
+		if ended then
+			return
+		end
+		ended = true
+		tween(content, fade, { GroupTransparency = 1 }, Enum.EasingDirection.In)
+		-- Timed, not tied to the tween finishing: the layer always goes away.
+		task.delay(fade, function()
+			moment:Destroy()
+			if currentMoment == moment then
+				currentMoment = nil
+			end
+		end)
+	end
+	moment.Activated:Connect(function()
+		finish(SKIP_FADE_SECONDS)
+	end)
+	task.delay(FADE_AT, finish, FADE_SECONDS)
 
 	if not playSoundHook("BreakthroughRise") then
 		AudioConfig.cue("breakthrough")
 	end
-	tween(wash, WASH_IN, { BackgroundTransparency = WASH_TRANSPARENCY })
+	AudioConfig.cue("gong")
+	inkSpread(content, viewport.Magnitude * 1.15)
 	MurimVFX.PlayInkRipple(stage, accent, 1.6)
-	MurimVFX.PlayJadeMistDrift(stage, MurimVFX.Colors.Jade, if major then 10 else 6)
-	if major then
-		MurimVFX.PlaySealReveal(stage, mark.seal, accent, 1.6)
+	qiMotes(content, viewport, still)
+	if tribulation then
+		lightning(content, viewport, still)
 	end
 	softenHudRealmLabel()
 
-	task.spawn(function()
-		task.wait(if major then 0.75 else 0.35)
-		if not moment.Parent then
+	task.delay(TITLE_AT, function()
+		if ended or not moment.Parent then
 			return
 		end
-		tween(banner, BANNER_IN, { GroupTransparency = 0, Position = bannerRest })
-		task.wait(BANNER_IN)
-		playSoundHook("BreakthroughSettle")
-
-		task.wait(BANNER_HOLD)
-		if not moment.Parent then
-			return
-		end
-		tween(banner, BANNER_OUT, { GroupTransparency = 1 }, Enum.EasingDirection.In)
-		tween(wash, BANNER_OUT, { BackgroundTransparency = 1 }, Enum.EasingDirection.In)
-		task.wait(BANNER_OUT + 0.6)
-		if moment.Parent then
-			moment:Destroy()
-		end
-		if currentMoment == moment then
-			currentMoment = nil
+		tween(title, TITLE_IN, { GroupTransparency = 0, Position = titleRest })
+		task.wait(TITLE_IN)
+		if not ended then
+			playSoundHook("BreakthroughSettle")
 		end
 	end)
 end

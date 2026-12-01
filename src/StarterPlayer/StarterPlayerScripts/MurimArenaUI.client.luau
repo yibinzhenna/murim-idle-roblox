@@ -287,7 +287,7 @@ field.ZIndex = 5
 -- Warrior figures -----------------------------------------------------------------------------------
 
 local FIG_W, FIG_H = 110, 150
-CombatVFX.mount(field, FIG_H)
+CombatVFX.mount(field, FIG_H, root)
 
 local function shade(color: Color3, amount: number): Color3
 	return color:Lerp(Color3.new(0, 0, 0), amount)
@@ -447,6 +447,7 @@ type UnitView = {
 	snapshot: UnitSnapshot,
 	container: Frame,
 	figure: CanvasGroup,
+	scale: UIScale,
 	hpFill: Frame,
 	home: UDim2,
 	hp: number,
@@ -485,7 +486,8 @@ local function spawnUnit(snapshot: UnitSnapshot)
 	container.Name = snapshot.uid
 	container.AnchorPoint = Vector2.new(0.5, 1)
 	container.ZIndex = 10 + math.floor(spot.Y * 100)
-	make("UIScale", { Scale = (if snapshot.isBoss then 1.3 else 1) * (0.9 + 0.12 * spot.Y) }, container)
+	local scale: UIScale =
+		make("UIScale", { Scale = (if snapshot.isBoss then 1.3 else 1) * (0.9 + 0.12 * spot.Y) }, container)
 
 	if snapshot.isBoss then
 		local aura = frame(container, UDim2.fromOffset(96, 26), UDim2.new(0.5, -48, 1, -22))
@@ -529,13 +531,15 @@ local function spawnUnit(snapshot: UnitSnapshot)
 		snapshot = snapshot,
 		container = container,
 		figure = figure,
+		scale = scale,
 		hpFill = hpFill,
 		home = home,
 		hp = snapshot.hp,
 		alive = snapshot.hp > 0,
 	}
 	if snapshot.hp <= 0 then
-		container.Visible = false
+		-- Already fallen (mid-battle resync): the view is kept for the HP totals, the body is not drawn.
+		container:Destroy()
 	end
 end
 
@@ -925,6 +929,9 @@ type Current = {
 }
 
 local current: Current? = nil
+-- Bumped on every BattleStart. Unit ids ("a1", "e1", ...) repeat from battle to battle, so delayed
+-- callbacks compare this before touching `views`.
+local battleGeneration = 0
 local syncState: BattleRemotes.SyncPayload? = nil
 local speed = 1
 
@@ -977,7 +984,8 @@ local function setHeader(mode: BattleRemotes.Mode)
 	challengeButton.Visible = not showVs
 end
 
-local function lunge(actor: UnitView, target: UnitView?, onImpact: () -> ())
+-- `onImpact` returns the seconds of hit-stop it asked for; the actor holds its pose that long.
+local function lunge(actor: UnitView, target: UnitView?, onImpact: () -> number)
 	local home = actor.home
 	local reach = 0.06
 	if target and actor.snapshot.weapon ~= "bow" and actor.snapshot.weapon ~= "fan" then
@@ -990,19 +998,50 @@ local function lunge(actor: UnitView, target: UnitView?, onImpact: () -> ())
 			home.Y.Scale + (target.home.Y.Scale - home.Y.Scale) * reach
 		)
 	end
-	local out = tween(actor.container, 0.14 / speed, { Position = goal }, Enum.EasingStyle.Back)
+	local generation = battleGeneration
+	local out = CombatVFX.fighterTween(actor.container, 0.14 / speed, { Position = goal }, Enum.EasingStyle.Back)
 	out.Completed:Once(function()
-		onImpact()
-		tween(actor.container, 0.2 / speed, { Position = home }, Enum.EasingStyle.Sine)
+		if generation ~= battleGeneration then
+			return
+		end
+		local hold = onImpact()
+		local function back()
+			if generation == battleGeneration and actor.alive then
+				CombatVFX.fighterTween(actor.container, 0.2 / speed, { Position = home }, Enum.EasingStyle.Sine)
+			end
+		end
+		if hold > 0 then
+			task.delay(hold, back)
+		else
+			back()
+		end
 	end)
 end
 
-local function applyHit(hit: BattleConfig.Hit, kind: string)
+-- Ink dissolve, then the unit's body is destroyed. The view stays in `views` for the HP totals.
+local function killUnit(view: UnitView)
+	view.alive = false
+	local container = view.container
+	for _, child in container:GetChildren() do
+		if child:IsA("GuiObject") and child ~= view.figure then
+			child.Visible = false
+		end
+	end
+	CombatVFX.dissolve(view.figure, view.scale, view.home, function()
+		container:Destroy()
+	end)
+end
+
+-- Returns true when this hit felled the unit.
+local function applyHit(hit: BattleConfig.Hit, kind: string): boolean
 	local view = views[hit.target]
 	if not view then
-		return
+		return false
 	end
 	view.hp = hit.hp
+	if not view.alive then
+		return false
+	end
 	tween(view.hpFill, 0.2, { Size = UDim2.fromScale(math.clamp(hit.hp / view.snapshot.maxHp, 0, 1), 1) })
 	if kind == "heal" then
 		floatingText(view.container, `+{formatNumber(hit.amount)}`, C.Heal, 22)
@@ -1011,12 +1050,20 @@ local function applyHit(hit: BattleConfig.Hit, kind: string)
 		view.figure.GroupColor3 = Color3.fromRGB(255, 190, 180)
 		tween(view.figure, 0.25, { GroupColor3 = Color3.new(1, 1, 1) })
 	end
-	if hit.hp <= 0 and view.alive then
-		view.alive = false
-		tween(view.figure, 0.35, { GroupTransparency = 1 }).Completed:Once(function()
-			view.container.Visible = false
-		end)
+	if hit.hp <= 0 then
+		killUnit(view)
+		return true
 	end
+	return false
+end
+
+local function sideStanding(side: string): boolean
+	for _, view in views do
+		if view.snapshot.side == side and view.alive then
+			return true
+		end
+	end
+	return false
 end
 
 -- Dialogue overlay ----------------------------------------------------------------------------------
@@ -1616,6 +1663,7 @@ local function onStart(payload: BattleRemotes.StartPayload)
 	if activeDialogue then
 		closeDialogue()
 	end
+	battleGeneration += 1
 	clearField()
 	CombatVFX.clear()
 	local bossUid: string? = nil
@@ -1675,14 +1723,24 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 		if fx then fx.heroId else nil,
 		actor.snapshot.name
 	)
+	local heroCrit = false
 	if action.kind == "skill" and action.skill then
 		CombatVFX.ultimate(style, action.skill)
+		local technique = CombatVFXConfig.resolveTechnique(style, if fx then fx.heroId else nil)
+		CombatVFX.callout(technique.hanzi, action.skill)
+	elseif action.kind == "hit" and fx and fx.crit and actor.snapshot.side == "ally" then
+		-- The server sim has no hero skill action yet, so a hero's signature technique is called out on
+		-- their critical strikes (throttled inside CombatVFX).
+		heroCrit = true
+		local technique = CombatVFXConfig.resolveTechnique(style, fx.heroId)
+		CombatVFX.callout(technique.hanzi, technique.english, true)
 	end
 	local target = if action.kind == "heal" then nil else firstTarget
-	lunge(actor, target, function()
+	lunge(actor, target, function(): number
+		local hold = 0
+		local crit = if fx then fx.crit else false
 		if action.kind ~= "heal" then
 			local hits: { CombatVFX.HitInfo } = {}
-			local crit = false
 			for _, hit in action.hits do
 				local view = views[hit.target]
 				if view then
@@ -1695,14 +1753,38 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 				from = actor.home,
 				facing = if actor.snapshot.side == "ally" then 1 else -1,
 				hits = hits,
-				crit = if fx then fx.crit else crit,
+				crit = crit,
 				ultimate = action.kind == "skill",
+				calledOut = heroCrit,
 			})
 		end
+		local felledSide: string? = nil
+		local felledBoss = false
 		for _, hit in action.hits do
-			applyHit(hit, action.kind)
+			local view = views[hit.target]
+			if applyHit(hit, action.kind) and view then
+				felledSide = view.snapshot.side
+				felledBoss = felledBoss or view.snapshot.isBoss
+			end
 		end
 		refreshBars()
+		if action.kind ~= "heal" then
+			-- A boss hit is a blow struck by the boss; the killing blow fells a boss or the last of a side.
+			local bossHit = actor.snapshot.isBoss
+			local killingBlow = felledBoss or (felledSide ~= nil and not sideStanding(felledSide))
+			local timing = CombatVFXConfig.Timing
+			if bossHit then
+				hold = CombatVFX.hitStop(timing.HIT_STOP_BOSS_SECONDS)
+			elseif crit then
+				hold = CombatVFX.hitStop(timing.HIT_STOP_CRIT_SECONDS)
+			end
+			if killingBlow then
+				CombatVFX.shake(timing.SHAKE_KILL_PIXELS)
+			elseif bossHit then
+				CombatVFX.shake(timing.SHAKE_BOSS_PIXELS)
+			end
+		end
+		return hold
 	end)
 end
 

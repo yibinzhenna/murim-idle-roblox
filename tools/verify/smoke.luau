@@ -1608,6 +1608,188 @@ for _ = 1, 3 do
 end
 ltask.wait(1.5)
 
+-- 5. Combat and breakthrough effects: synthetic server events fired straight at the client, so the
+-- crit, boss-hit, enemy-death and breakthrough paths run whatever the live auto-battle is doing.
+phase("combat fx")
+local function remoteNamed(name: string): any
+	for _, inst in METHODS.GetDescendants(METHODS.GetService(game, "ReplicatedStorage")) do
+		if S[inst].name == name and classIsA(S[inst].class, "RemoteEvent") then
+			return inst
+		end
+	end
+	return nil
+end
+local function toClient(remote: any, payload: any)
+	signalOf(remote, "OnClientEvent"):fire(copyAcrossBoundary(payload))
+end
+local function findPath(rootInst: any, path: string): any
+	local node = rootInst
+	for _, part in string.split(path, "/") do
+		node = node and METHODS.FindFirstChild(node, part)
+	end
+	return node
+end
+
+local battleStart, battleAction = remoteNamed("BattleStart"), remoteNamed("BattleAction")
+if not battleStart or not battleAction then
+	fail("combat fx", "BattleStart / BattleAction remotes not found")
+else
+	local function unit(uid: string, side: string, slot: number, hp: number, isBoss: boolean)
+		return {
+			uid = uid,
+			name = if side == "ally" then "Lin Mei" else if isBoss then "Smoke Boss" else "Smoke Bandit",
+			faction = if side == "ally" then "MountHua" else "Bandit",
+			weapon = "sword",
+			side = side,
+			slot = slot,
+			hp = hp,
+			maxHp = hp,
+			isBoss = isBoss,
+		}
+	end
+	local heroFx = { faction = "MountHua", heroId = "lin_mei", weapon = "sword", crit = true, ultimate = false }
+	-- The live battle loop can start its own battle mid-scenario and clear the field; retry then.
+	local problem: string? = nil
+	for attempt = 1, 5 do
+		local id = 900000 + attempt
+		problem = nil
+		toClient(battleStart, {
+			id = id,
+			mode = "idle",
+			stage = 1,
+			stageName = "Smoke",
+			wave = 1,
+			wavesPerStage = 3,
+			roundCap = 20,
+			allies = { unit("a1", "ally", 1, 500, false) },
+			enemies = { unit("e1", "enemy", 1, 40, false), unit("e2", "enemy", 2, 900, true) },
+			reward = { gold = 1, xp = 1 },
+		})
+		ltask.wait(0.02)
+		local field = findPath(playerGui, "MurimArena/Root/Field")
+			or METHODS.FindFirstChild(METHODS.FindFirstChild(playerGui, "MurimArena"), "Field", true)
+		if not field or not METHODS.FindFirstChild(field, "e1") then
+			problem = "synthetic battle did not spawn enemy e1"
+			continue
+		end
+		-- Crit that fells e1 (enemy death; the boss still stands, so not the killing blow).
+		toClient(battleAction, {
+			id = id,
+			round = 1,
+			action = { actor = "a1", kind = "hit", hits = { { target = "e1", amount = 40, crit = true, hp = 0 } } },
+			fx = heroFx,
+		})
+		ltask.wait(0.06)
+		if not METHODS.FindFirstChild(field, "e2") then
+			problem = "field was cleared mid-scenario"
+			continue
+		end
+		if METHODS.FindFirstChild(field, "e1") then
+			problem = "dead enemy e1 is still on the field after its dissolve"
+			continue
+		end
+		local hanzi = findPath(field, "CombatVFX/TechniqueCallout/Hanzi")
+		if not hanzi or hanzi.Text ~= "二十四梅花" or hanzi.TextSize < 48 then
+			problem = `technique callout hanzi wrong: {hanzi and hanzi.Text} at {hanzi and hanzi.TextSize}px`
+			continue
+		end
+		-- Boss hit on the hero (100ms hit-stop + shake).
+		toClient(battleAction, {
+			id = id,
+			round = 1,
+			action = { actor = "e2", kind = "hit", hits = { { target = "a1", amount = 30, crit = false, hp = 470 } } },
+			fx = { faction = "Bandit", heroId = "", weapon = "sword", crit = false, ultimate = false },
+		})
+		ltask.wait(0.06)
+		-- Hero skill that fells the boss (callout + killing blow).
+		toClient(battleAction, {
+			id = id,
+			round = 2,
+			action = {
+				actor = "a1",
+				kind = "skill",
+				skill = "Twenty-Four Plum Blossoms",
+				hits = { { target = "e2", amount = 900, crit = true, hp = 0 } },
+			},
+			fx = { faction = "MountHua", heroId = "lin_mei", weapon = "sword", crit = true, ultimate = true },
+		})
+		ltask.wait(0.08)
+		if not METHODS.FindFirstChild(field, "a1") then
+			problem = "field was cleared mid-scenario"
+			continue
+		end
+		if METHODS.FindFirstChild(field, "e2") then
+			problem = "dead boss e2 is still on the field after its dissolve"
+			continue
+		end
+		local arenaRoot = METHODS.FindFirstAncestor(field, "Root")
+		local rest = arenaRoot and arenaRoot.Position
+		if rest and (rest.X.Offset ~= 0 or rest.Y.Offset ~= 0) then
+			problem = `arena root did not return to rest after the shake ({rest})`
+			continue
+		end
+		break
+	end
+	if problem then
+		fail("combat fx", problem)
+	end
+end
+
+phase("breakthrough fx")
+local stateSync = remoteNamed("StateSync")
+if not stateSync then
+	fail("breakthrough fx", "StateSync remote not found")
+else
+	local lastState: any = nil
+	asClient(function()
+		signalOf(stateSync, "OnClientEvent"):Connect(function(payload)
+			lastState = payload
+		end)
+	end)
+	local waited = os.clock()
+	while not lastState and os.clock() - waited < 6 do
+		ltask.wait(0.02)
+	end
+	if not lastState then
+		fail("breakthrough fx", "no StateSync arrived to base a breakthrough on")
+	else
+		local function breakthrough()
+			local low, high = copyAcrossBoundary(lastState), copyAcrossBoundary(lastState)
+			low.realmIndex, low.realmName = 1, "Qi Condensation"
+			high.realmIndex, high.realmName = 7, "Heavenly Tribulation"
+			toClient(stateSync, low)
+			ltask.wait(0.01)
+			toClient(stateSync, high)
+			ltask.wait(0.03)
+			return findPath(playerGui, "BreakthroughFX/Moment")
+		end
+		local moment = breakthrough()
+		local hanzi = moment and findPath(moment, "Content/RealmTitle/Hanzi")
+		local english = moment and findPath(moment, "Content/RealmTitle/RealmName")
+		if not moment then
+			fail("breakthrough fx", "no cinematic appeared for a realm increase")
+		elseif not hanzi or hanzi.Text ~= "渡劫" or hanzi.TextSize < 72 then
+			fail("breakthrough fx", `realm hanzi wrong: {hanzi and hanzi.Text} at {hanzi and hanzi.TextSize}px`)
+		elseif not english or english.Text ~= "Heavenly Tribulation" or english.TextSize ~= 28 then
+			fail("breakthrough fx", `realm name wrong: {english and english.Text} at {english and english.TextSize}px`)
+		elseif not findPath(moment, "Content/LightningFlash") then
+			fail("breakthrough fx", "Heavenly Tribulation has no lightning layer")
+		else
+			-- Tap to skip: the input-catching layer must be gone right after.
+			press(moment)
+			if findPath(playerGui, "BreakthroughFX/Moment") then
+				fail("breakthrough fx", "cinematic still on screen after a tap to skip")
+			end
+			-- Left alone, it must remove itself in about three seconds of game time.
+			breakthrough()
+			ltask.wait(3.4 / TIME_SCALE)
+			if findPath(playerGui, "BreakthroughFX/Moment") then
+				fail("breakthrough fx", "cinematic still blocking input 3.4s after it began")
+			end
+		end
+	end
+end
+
 -- With a server script deliberately skipped, waits on its remotes are expected to hang.
 if next(SKIP_SERVER) == nil then
 	for _, pending in pendingWaits do

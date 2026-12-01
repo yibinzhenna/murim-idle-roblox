@@ -142,6 +142,12 @@ AudioConfig.Cues = {
 	summon_reveal = cue("rbxasset://sounds/unsheath.wav", 0.26, 0.15, 2),
 	loot_collect = cue("", 0.24, 0.4, 1, { fallback = "ui_click", pitch = 1.18 }),
 	breakthrough = cue("", 0.3, 2, 1, { fallback = "summon_reveal", pitch = 0.8, jitter = false }),
+	-- TODO(audio): no verified Roblox library id yet. An id of 0 is silent (normalizeId rejects it), so
+	-- these three cues play nothing until a real id is pasted here or a Sound named after the cue is
+	-- authored in SoundService.MurimAudio. They deliberately have no fallback.
+	gong = cue("0", 0.34, 1.5, 1, { jitter = false }),
+	thunder = cue("0", 0.3, 0.35, 2, { pitch = 0.92 }),
+	crit_impact = cue("0", 0.24, 0.12, 2),
 } :: { [string]: Cue }
 
 function AudioConfig.normalizeId(value: unknown): string?
@@ -153,10 +159,12 @@ function AudioConfig.normalizeId(value: unknown): string?
 	end
 	local id = string.gsub(value, "^%s+", "")
 	id = string.gsub(id, "%s+$", "")
-	if string.match(id, "^%d+$") then
-		return `rbxassetid://{id}`
+	-- Asset id 0 is the "not chosen yet" placeholder: treated as no sound at all.
+	local digits = string.match(id, "^%d+$") or string.match(id, "^rbxassetid://(%d+)$")
+	if digits then
+		return if string.match(digits, "[1-9]") then `rbxassetid://{digits}` else nil
 	end
-	if string.match(id, "^rbxassetid://%d+$") or string.match(id, "^rbxasset://[%w_%-%./]+$") then
+	if string.match(id, "^rbxasset://[%w_%-%./]+$") then
 		return id
 	end
 	return nil
