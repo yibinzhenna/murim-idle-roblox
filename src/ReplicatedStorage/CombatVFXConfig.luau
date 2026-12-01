@@ -214,17 +214,6 @@ function CombatVFXConfig.resolveStyle(faction: string?, heroId: string?, name: s
 	return styles[styleId or "wanderer"] or styles.wanderer
 end
 
-export type Technique = { hanzi: string, english: string }
-
--- Technique shown by the callout banner: the roster hero's own signature move, else the school's.
-function CombatVFXConfig.resolveTechnique(style: Style, heroId: string?): Technique
-	local hero = if heroId then HeroRoster.getHero(heroId) else nil
-	if hero then
-		return { hanzi = hero.techniqueHanzi, english = hero.techniqueName }
-	end
-	return { hanzi = style.techniqueHanzi, english = style.technique }
-end
-
 -- Seconds an effect lasts at the given battle speed, floored so fast battles stay legible.
 function CombatVFXConfig.duration(seconds: number, speed: number): number
 	local scale = math.max(1 / math.max(speed, 1), CombatVFXConfig.Timing.MIN_DURATION_SCALE)

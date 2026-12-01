@@ -52,6 +52,9 @@ export type UnitSnapshot = {
 	isBoss: boolean,
 	-- Inner Energy meter, 0..1 of a cast; nil for units without a signature technique.
 	energy: number?,
+	-- Bosses: the Shared/Techniques.ByBoss id, and the turns left gathering force (nil when not charging).
+	techniqueId: string?,
+	charging: number?,
 }
 
 export type StartPayload = {
@@ -89,6 +92,8 @@ export type ActionPayload = {
 	fx: ActionFx?,
 	-- Inner Energy meters (uid -> 0..1) after this action. Display only.
 	energy: { [string]: number }?,
+	-- Bosses gathering force after this action (uid -> turns left); a boss not listed is not charging.
+	charging: { [string]: number }?,
 }
 
 export type EndPayload = {

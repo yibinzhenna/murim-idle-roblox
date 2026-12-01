@@ -114,7 +114,14 @@ CombatFeel.METER_MIN_SCREEN_PIXELS = 4
 CombatFeel.STAMPS = {
 	wave = { hanzi = "波", text = "Wave Cleared" },
 	stage = { hanzi = "勝", text = "Victory" },
+	broken = { hanzi = "破", text = "Broken!" },
 }
+
+-- Boss telegraph: the warning plaque while a boss gathers force, and the one-time second-form banner.
+CombatFeel.TELEGRAPH = { hanzi = "蓄勢", text = "Gathering Force" }
+CombatFeel.SECOND_FORM = { hanzi = "二重", text = "Second Form" }
+-- One swell of the crimson pulse (meter and vignette); a full cycle is two swells, well under 3 Hz.
+CombatFeel.TELEGRAPH_PULSE_SECONDS = 0.8
 
 local function finite(value: any): boolean
 	return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge

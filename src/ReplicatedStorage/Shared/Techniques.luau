@@ -5,11 +5,15 @@
 	headless. One technique per hero id; BattleConfig.act (server sim) fills each hero's Inner Energy (內力)
 	meter, casts at full meter and applies what `resolve` returns. Meters live in battle state only.
 
+	Story bosses have one each in `ByBoss`, same shape plus `chargeTurns`: a boss gathers force for that
+	many turns before it unleashes, and a hero's stun landing meanwhile breaks the cast.
+
 	To remove: delete this module and tools/verify/techniques.luau, then the `Techniques` uses in
 	BattleConfig, AutoBattleService, MurimArenaUI and CombatFeelFX.
 ]]
 
-export type Kind = "strike" | "sweep" | "heal" | "shield" | "stun"
+-- "rage" is boss-only: a strike that also raises the boss's ATK by RAGE_MULTIPLIER, once per battle.
+export type Kind = "strike" | "sweep" | "heal" | "shield" | "stun" | "rage"
 
 export type Technique = {
 	hanzi: string,
@@ -18,6 +22,8 @@ export type Technique = {
 	-- Multiplier: of a basic attack's damage (strike / sweep / stun), of the caster's ATK (heal / shield).
 	power: number,
 	energyCost: number,
+	-- Bosses only: turns spent gathering force before the technique lands (1..2).
+	chargeTurns: number?,
 }
 
 -- The fields of a battle unit the resolver reads. It never writes to them.
@@ -29,6 +35,8 @@ export type Fighter = {
 	def: number,
 	stun: number?,
 	stunGuard: number?,
+	charging: number?,
+	raged: boolean?,
 }
 
 -- `hp` is the target's HP after the server applied the result; the resolver leaves it nil.
@@ -38,6 +46,10 @@ export type Result = {
 	heal: number?,
 	shield: number?,
 	stunTurns: number?,
+	-- ATK multiplier the caster gains (rage).
+	rage: number?,
+	-- Set by the server when the stun broke the target's charge.
+	interrupt: boolean?,
 	hp: number?,
 }
 
@@ -51,6 +63,10 @@ Techniques.DAMAGE_SCALE = 1.8
 Techniques.STUN_TURNS = 1
 -- Actions a unit takes after waking before it can be stunned again, so stuns never chain.
 Techniques.STUN_GUARD_TURNS = 2
+Techniques.RAGE_MULTIPLIER = 1.3
+-- A boss below this share of its HP enters its second form and starts gathering force at once (one time).
+Techniques.PHASE_TWO_HP = 0.5
+Techniques.MAX_CHARGE_TURNS = 2
 Techniques.MAX_RESULTS = 10
 Techniques.MAX_AMOUNT = 1e9
 
@@ -87,8 +103,67 @@ Techniques.ByHero = {
 	jade_archer = define("穿雲箭", "Cloud-Piercing Arrow", "strike", 2, 100),
 } :: { [string]: Technique }
 
-function Techniques.get(heroId: string?): Technique?
-	return if heroId then Techniques.ByHero[heroId] else nil
+local function boss(hanzi: string, english: string, kind: Kind, power: number, chargeTurns: number): Technique
+	return {
+		hanzi = hanzi,
+		english = english,
+		kind = kind,
+		power = power,
+		energyCost = Techniques.ENERGY_CAP,
+		chargeTurns = chargeTurns,
+	}
+end
+
+-- Keyed by Story boss id. English names match the boss's `skill` in BattleConfig / StorylineConfig (checked
+-- by the verifier).
+Techniques.ByBoss = {
+	-- Arena story stages (BattleConfig)
+	iron_fang_gou = boss("狼牙突", "Fang Rush", "strike", 2.4, 1),
+	river_serpent_lu = boss("盤潮槍", "Coiling Tide", "sweep", 0.9, 1),
+	fallen_abbot_kong = boss("灰鐘擊", "Ash Bell Strike", "stun", 1.6, 1),
+	poison_widow_hua = boss("夜毒紗", "Nightshade Veil", "sweep", 0.9, 1),
+	iron_blood_warlord = boss("鐵血橫掃", "Iron Blood Sweep", "sweep", 0.95, 1),
+	shadow_blade_mo = boss("千葉斬", "Thousand Leaf Cut", "strike", 2.4, 1),
+	frost_palm_bai = boss("寒霜掌", "Frost Palm", "stun", 1.6, 1),
+	desert_hawk_khan = boss("鷹羽雨", "Hawk Rain", "sweep", 0.9, 1),
+	bellkeeper_ruan = boss("第九鐘", "Ninth Bell", "stun", 1.6, 1),
+	crimson_lotus_elder = boss("蓮華刃", "Lotus Bloom Blade", "rage", 1.6, 1),
+	thunder_fist_lei = boss("裂天拳", "Heaven Splitting Fist", "strike", 2.5, 1),
+	lantern_witch_yin = boss("引魂燈", "Soul Lantern", "stun", 1.6, 1),
+	sword_saint_shade = boss("天劍雨", "Heavenly Sword Rain", "sweep", 0.95, 1),
+	demon_herald = boss("血月祭", "Blood Moon Rite", "rage", 1.6, 1),
+	demon_sovereign = boss("十獄橫掃", "Ten Hells Sweep", "sweep", 1.2, 2),
+	-- Storyline Act I
+	steward_gou = boss("潑桶式", "Bucket Toss", "strike", 2.2, 1),
+	ding_the_elder = boss("借膽拳", "Borrowed Courage", "rage", 1.5, 1),
+	warden_ma = boss("止水斬", "Still Water Cut", "strike", 2.4, 1),
+	zhao_kun = boss("偷蓮掌", "Borrowed Lotus Palm", "strike", 2.4, 1),
+	proctor_he = boss("九十九階", "Ninety-Nine Steps", "sweep", 0.9, 1),
+	tie_heng = boss("三十杖", "Thirty Strokes", "stun", 1.6, 1),
+	attendant_ruo = boss("滅燈刀", "Snuffed Lantern", "strike", 2.4, 1),
+	deacon_kun = boss("旗稅杖", "Banner Toll", "sweep", 0.9, 1),
+	lotus_shadow_yan = boss("喪鐘花雨", "Tolling Petals", "sweep", 0.95, 1),
+	bai_wuchen = boss("血蓮掌第九式", "Blood Lotus Palm, Ninth Form", "rage", 1.8, 2),
+	-- Storyline Act II
+	viper_mo = boss("落葉擊", "Falling Leaf Strike", "strike", 2.4, 1),
+	tang_hui = boss("七步霧", "Seven-Step Mist", "stun", 1.6, 1),
+	ye_qing = boss("斷板劍", "Severed Plank", "strike", 2.4, 1),
+	commander_hong = boss("赤潮斬", "Crimson Tide", "sweep", 0.95, 1),
+	yan_wuying = boss("千影竹", "Thousand Shadow Bamboo", "sweep", 1.2, 2),
+	-- Storyline Act III
+	gate_warden_tang_su = boss("疊針屏", "Folded Needle Screen", "stun", 1.6, 1),
+	needle_master_tang_ji = boss("無聲針雨", "Rain of Silent Needles", "sweep", 0.95, 1),
+	lotus_alchemist_tang_wan = boss("枯蓮散", "Withering Lotus", "stun", 1.6, 1),
+	envoy_xue_ling = boss("血契槍", "Crimson Bargain", "rage", 1.6, 1),
+	matriarch_tang_ruo = boss("千蓮輓歌", "Thousand Lotus Requiem", "sweep", 1.2, 2),
+} :: { [string]: Technique }
+
+-- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
+function Techniques.get(id: string?, isBoss: boolean?): Technique?
+	if not id then
+		return nil
+	end
+	return if isBoss then Techniques.ByBoss[id] else Techniques.ByHero[id]
 end
 
 local function finite(value: any): boolean
@@ -159,24 +234,30 @@ function Techniques.resolve(
 				)
 			end
 		end
-	elseif kind == "strike" then
+	elseif kind == "strike" or kind == "rage" then
 		local target = lowestHp(enemies)
 		if target then
 			table.insert(results, { targetId = target.uid, damage = damage(caster, target, technique.power, rng()) })
+			if kind == "rage" and not caster.raged then
+				table.insert(results, { targetId = caster.uid, rage = Techniques.RAGE_MULTIPLIER })
+			end
 		end
 	else
-		-- Stun: the most dangerous enemy that can still be stunned, else the most dangerous one.
+		-- Stun: an enemy that can still be stunned, one gathering force first (the stun breaks its cast),
+		-- then the most dangerous; with nobody open, the most dangerous one takes the damage alone.
 		local target: Fighter? = nil
-		local open = false
+		local best = -1
 		for _, enemy in enemies do
 			if enemy.hp > 0 then
 				local free = (enemy.stun or 0) <= 0 and (enemy.stunGuard or 0) <= 0
-				if target == nil or (free and not open) or (free == open and enemy.atk > target.atk) then
+				local rank = if not free then 0 elseif (enemy.charging or 0) > 0 then 2 else 1
+				if target == nil or rank > best or (rank == best and enemy.atk > target.atk) then
 					target = enemy
-					open = free
+					best = rank
 				end
 			end
 		end
+		local open = best > 0
 		if target then
 			table.insert(results, {
 				targetId = target.uid,
@@ -215,6 +296,8 @@ function Techniques.sanitizeResults(raw: any): { Result }
 				heal = amountOf(entry.heal),
 				shield = amountOf(entry.shield),
 				stunTurns = if stun then math.min(stun, Techniques.STUN_TURNS) else nil,
+				rage = if finite(entry.rage) and entry.rage > 1 then Techniques.RAGE_MULTIPLIER else nil,
+				interrupt = if entry.interrupt == true then true else nil,
 				hp = if finite(entry.hp) then math.clamp(entry.hp, 0, Techniques.MAX_AMOUNT) else nil,
 			})
 		end

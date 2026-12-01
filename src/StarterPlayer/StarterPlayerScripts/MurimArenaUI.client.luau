@@ -474,6 +474,8 @@ type UnitView = {
 	hpFill: Frame,
 	-- Inner Energy (內力) meter; only heroes with a signature technique have one.
 	energyFill: Frame?,
+	-- Bosses: true while gathering force (the telegraph is up).
+	charging: boolean,
 	home: UDim2,
 	hp: number,
 	alive: boolean,
@@ -512,7 +514,25 @@ local function setEnergy(view: UnitView, ratio: unknown)
 	end
 	local share = math.clamp(ratio, 0, 1)
 	tween(fill, 0.2, { Size = UDim2.fromScale(share, 1) })
-	fill.BackgroundColor3 = if share >= 1 then UITheme.Colors.Gold else C.Jade
+	if not view.charging then
+		fill.BackgroundColor3 = if share >= 1 then UITheme.Colors.Gold else C.Jade
+	end
+end
+
+-- A boss starts or stops gathering force: the telegraph names its technique from the client's own table.
+-- `turns` comes off the wire; anything but a positive number means "not charging".
+local function setCharging(view: UnitView, turns: unknown)
+	local charging = type(turns) == "number" and turns > 0 and view.alive and view.snapshot.isBoss
+	if charging == view.charging then
+		return
+	end
+	view.charging = charging
+	local technique = Techniques.get(view.snapshot.techniqueId, true)
+	if charging and technique then
+		CombatFeelFX.telegraph(technique, view.energyFill)
+	else
+		CombatFeelFX.telegraph(nil)
+	end
 end
 
 local function spawnUnit(snapshot: UnitSnapshot)
@@ -583,11 +603,13 @@ local function spawnUnit(snapshot: UnitSnapshot)
 		scale = scale,
 		hpFill = hpFill,
 		energyFill = energyFill,
+		charging = false,
 		home = home,
 		hp = snapshot.hp,
 		alive = snapshot.hp > 0,
 	}
 	setEnergy(views[snapshot.uid], snapshot.energy)
+	setCharging(views[snapshot.uid], snapshot.charging)
 	if snapshot.hp <= 0 then
 		-- Already fallen (mid-battle resync): the view is kept for the HP totals, the body is not drawn.
 		container:Destroy()
@@ -1064,6 +1086,7 @@ end
 -- Ink dissolve, then the unit's body is destroyed. The view stays in `views` for the HP totals.
 local function killUnit(view: UnitView)
 	view.alive = false
+	setCharging(view, 0)
 	local container = view.container
 	for _, child in container:GetChildren() do
 		if child:IsA("GuiObject") and child ~= view.figure then
@@ -1995,15 +2018,43 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 	)
 	local facing = if actor.snapshot.side == "ally" then 1 else -1
 	local banner: CombatFeel.BannerKind = CombatFeel.bannerKind(actor.snapshot.side, actor.snapshot.isBoss)
-	-- Blows are drawn with the feel of a boss skill when they come from a signature technique.
-	local feelKind: "hit" | "heal" | "skill" = if action.kind == "technique" then "skill" else action.kind
+	-- Inner Energy meters and boss charge state after this action, both display only.
+	local function applyMeters()
+		-- Charge state first: the meter colour set by setEnergy depends on it.
+		local charging = if type(payload.charging) == "table" then payload.charging else {}
+		for uid, view in views do
+			if view.snapshot.isBoss then
+				setCharging(view, charging[uid])
+			end
+		end
+		if type(payload.energy) == "table" then
+			for uid, ratio in payload.energy do
+				local view = views[uid]
+				if view then
+					setEnergy(view, ratio)
+				end
+			end
+		end
+	end
+	if action.kind == "charge" then
+		-- A boss gathers force instead of attacking; its second form is announced once, by the server.
+		if action.phase == 2 then
+			local form = CombatFeel.SECOND_FORM
+			CombatFeelFX.skill("boss", form.hanzi, form.text, style.glyph, facing)
+		end
+		applyMeters()
+		return
+	end
+	local cast = action.kind == "technique" or action.kind == "interrupt"
+	-- Blows are drawn with the feel of a skill when they come from a signature technique.
+	local feelKind: "hit" | "heal" | "skill" = if cast then "skill" elseif action.kind == "heal" then "heal" else "hit"
 	local results: { Techniques.Result } = {}
-	if action.kind == "technique" then
-		-- A hero's signature technique, cast by the server. The event is display only: an unknown
-		-- technique shows nothing, and the results are clamped before anything is drawn from them.
-		local technique = Techniques.get(action.techniqueId)
+	if cast then
+		-- A signature technique (a hero's, or a boss unleashing), cast by the server. The event is display
+		-- only: an unknown technique shows nothing, and the results are clamped before anything is drawn.
+		local technique = Techniques.get(action.techniqueId, actor.snapshot.isBoss)
 		results = Techniques.sanitizeResults(action.results)
-		local marked: { [string]: { UDim2 } } = { sweep = {}, heal = {}, shield = {}, stun = {} }
+		local marked: { [string]: { UDim2 } } = { sweep = {}, heal = {}, shield = {}, stun = {}, interrupt = {} }
 		for _, result in results do
 			local view = views[result.targetId]
 			if view and view.alive then
@@ -2019,15 +2070,21 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 				if result.stunTurns then
 					table.insert(marked.stun, view.home)
 				end
+				if result.interrupt and view.charging then
+					table.insert(marked.interrupt, view.home)
+				end
 			end
 		end
 		if technique then
 			CombatFeelFX.skill(banner, technique.hanzi, technique.english, style.glyph, facing)
-			CombatFeelFX.flourish(technique.kind, marked[technique.kind] or {}, facing)
+			if #marked.interrupt > 0 then
+				-- The stun broke a boss's cast: its seal shatters.
+				CombatFeelFX.flourish("interrupt", marked.interrupt, facing)
+				CombatFeelFX.stamp("broken")
+			else
+				CombatFeelFX.flourish(technique.kind, marked[technique.kind] or {}, facing)
+			end
 		end
-	elseif action.kind == "skill" and action.skill then
-		local technique = CombatVFXConfig.resolveTechnique(style, if fx then fx.heroId else nil)
-		CombatFeelFX.skill(banner, technique.hanzi, action.skill, style.glyph, facing)
 	end
 	local target = if action.kind == "heal" then nil else firstTarget
 	lunge(actor, target, function(): number
@@ -2092,14 +2149,7 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 				applyHit({ target = result.targetId, amount = result.heal, crit = false, hp = result.hp }, "heal")
 			end
 		end
-		if type(payload.energy) == "table" then
-			for uid, ratio in payload.energy do
-				local view = views[uid]
-				if view then
-					setEnergy(view, ratio)
-				end
-			end
-		end
+		applyMeters()
 		refreshBars()
 		return hold
 	end)

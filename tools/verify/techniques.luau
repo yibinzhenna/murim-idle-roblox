@@ -203,26 +203,138 @@ do
 	check(#Techniques.sanitizeResults(many) == Techniques.MAX_RESULTS, "sanitiser caps the list")
 end
 
+-- Boss table -----------------------------------------------------------------------------------------------
+
+-- Every Story boss in the stage data: the arena's story stages and Storyline Acts I-III. Each has an entry
+-- whose English name is the boss's `skill`.
+local bossCount = 0
+local function bossEntry(id: string, skill: string)
+	bossCount += 1
+	local technique = Techniques.get(id, true)
+	check(technique ~= nil, `story boss {id} has no technique`)
+	check(technique == nil or technique.english == skill, `{id}: english name differs from its skill "{skill}"`)
+end
+for stage = 1, BattleConfig.STORY_STAGE_COUNT do
+	local story = BattleConfig.getStoryStage(stage)
+	bossEntry(story.boss.id, story.skill)
+end
+check(bossCount == 15, `{bossCount} arena story bosses were read`)
+for _, name in { "StorylineActI", "StorylineConfig", "StorylineActIII" } do
+	local source = fs.readFile(`src/ReplicatedStorage/Shared/{name}.luau`)
+	-- boss( id, name, title, sprite, faction, weapon, skill, ...
+	local pattern = 'boss%(\n%s*"([%w_]+)",\n[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*\n%s*"([^"]+)",'
+	for id, skill in string.gmatch(source, pattern) do
+		bossEntry(id, skill)
+	end
+end
+check(bossCount == 35, `{bossCount} story bosses were read from the stage data, expected 35`)
+local bossKinds: { [string]: boolean } = { strike = true, sweep = true, stun = true, rage = true }
+local bossRows = 0
+for id, technique in Techniques.ByBoss do
+	bossRows += 1
+	check(Techniques.ByHero[id] == nil, `{id} is both a hero and a boss`)
+	check(bossKinds[technique.kind] == true, `boss {id}: kind {technique.kind}`)
+	check(not string.find(technique.hanzi, "[%w%s]") and #technique.hanzi >= 6, `boss {id}: hanzi name`)
+	check(#technique.english >= 4 and #technique.english <= 28, `boss {id}: english name length`)
+	check(technique.energyCost == Techniques.ENERGY_CAP, `boss {id}: energyCost`)
+	check(
+		technique.chargeTurns == 1 or technique.chargeTurns == 2,
+		`boss {id}: chargeTurns {technique.chargeTurns} outside 1..{Techniques.MAX_CHARGE_TURNS}`
+	)
+	local low, high = 1.8, 3
+	if technique.kind == "sweep" then
+		low, high = 0.6, 1.4
+	elseif technique.kind ~= "strike" then
+		low, high = 1, 2
+	end
+	check(
+		finite(technique.power) and technique.power >= low and technique.power <= high,
+		`boss {id}: {technique.kind} power {technique.power} outside {low}..{high}`
+	)
+	local allies, enemies = party()
+	local results = Techniques.resolve(technique, enemies[1], enemies, allies, seeded(3))
+	local again = Techniques.resolve(technique, enemies[1], enemies, allies, seeded(3))
+	check(encode(results) == encode(again), `boss {id}: resolver is not deterministic`)
+	for _, result in results do
+		for _, key in { "damage", "stunTurns", "rage" } do
+			check(result[key] == nil or (finite(result[key]) and result[key] >= 1), `boss {id}: {key}`)
+		end
+	end
+	if technique.kind == "rage" then
+		check(results[2] and results[2].rage == Techniques.RAGE_MULTIPLIER, `boss {id}: rage raises ATK`)
+		enemies[1].raged = true
+		check(#Techniques.resolve(technique, enemies[1], enemies, allies, seeded(3)) == 1, `boss {id}: rage twice`)
+	end
+end
+check(bossRows == bossCount, `ByBoss has {bossRows} rows for {bossCount} story bosses`)
+check(Techniques.RAGE_MULTIPLIER == 1.3, "rage is ATK x1.3")
+
+-- A stun prefers the enemy that is gathering force, unless its guard is up.
+do
+	local stun = Techniques.ByHero.song_yuan
+	local allies, enemies = party()
+	enemies[2].charging = 1
+	local results = Techniques.resolve(stun, allies[1], allies, enemies, seeded(5))
+	check(results[1].targetId == "e2" and results[1].stunTurns == 1, "stun goes for the charging enemy")
+	enemies[2].stunGuard = 1
+	results = Techniques.resolve(stun, allies[1], allies, enemies, seeded(5))
+	check(results[1].targetId == "e1", "a guarded charging enemy is not the stun target")
+end
+
 -- Battle sim ----------------------------------------------------------------------------------------------
 
 type Stats = {
 	result: string,
 	rounds: number,
 	casts: number,
+	charges: number,
+	unleashes: number,
+	interrupts: number,
 	enemyStunned: number,
 	enemyTurns: number,
 	maxStreak: number,
 }
 
-local function fight(enemies: { any }, level: number, seed: number, roundCap: number): Stats
+-- Starter-squad stat lines under other hero ids, so a lineup's techniques can be swapped without loading
+-- the roster's stat pipeline.
+local function lineup(ids: { string }): { any }
+	local squad = {}
+	for slot, id in ids do
+		local template = table.clone(BattleConfig.StarterSquad[slot])
+		template.id = id
+		squad[slot] = template
+	end
+	return squad
+end
+local STARTERS = BattleConfig.StarterSquad
+-- Three stunners (北斗陣, 縛鐵網, 白骨牢) in the front and striker slots.
+local STUN_HEAVY = lineup({ "tang_gang", "mo_gu", "song_yuan", "jade_archer", "elder_shen" })
+
+local function fight(squad: { any }, enemies: { any }, level: number, seed: number, roundCap: number): Stats
 	local random = seeded(seed)
-	local battle = BattleConfig.newBattle(BattleConfig.buildSquad(BattleConfig.StarterSquad, level), enemies)
-	local stats: Stats =
-		{ result = "timeout", rounds = roundCap, casts = 0, enemyStunned = 0, enemyTurns = 0, maxStreak = 0 }
+	local battle = BattleConfig.newBattle(BattleConfig.buildSquad(squad, level), enemies)
+	local stats: Stats = {
+		result = "timeout",
+		rounds = roundCap,
+		casts = 0,
+		charges = 0,
+		unleashes = 0,
+		interrupts = 0,
+		enemyStunned = 0,
+		enemyTurns = 0,
+		maxStreak = 0,
+	}
 	local streak: { [string]: number } = {}
+	local gathering: { [string]: number } = {}
+	local secondForms = 0
+	local baseAtk: { [string]: number } = {}
+	for _, unit in battle.units do
+		baseAtk[unit.uid] = unit.atk
+	end
 	for round = 1, roundCap do
 		for _, actor in BattleConfig.turnOrder(battle) do
 			local stunned = actor.hp > 0 and actor.stun > 0
+			local wasCharging = actor.charging
 			local action = BattleConfig.act(battle, actor, random)
 			if actor.side == "enemy" and actor.hp > 0 then
 				stats.enemyTurns += 1
@@ -233,11 +345,49 @@ local function fight(enemies: { any }, level: number, seed: number, roundCap: nu
 					check(action == nil, "a stunned unit still acted")
 				end
 			end
-			if action and action.kind == "technique" then
+			if action and action.kind == "charge" then
+				stats.charges += if wasCharging == 0 then 1 else 0
+				gathering[actor.uid] = (gathering[actor.uid] or 0) + 1
+				local technique = Techniques.get(action.techniqueId, true)
+				check(actor.isBoss and technique ~= nil, "a charge by something other than a story boss")
+				check(#action.hits == 0, "a boss attacked while gathering force")
+				check(
+					technique ~= nil and gathering[actor.uid] <= technique.chargeTurns,
+					`{actor.id} gathered force for {gathering[actor.uid]} turns in a row`
+				)
+				check(action.charging == actor.charging and actor.charging >= 1, "charge turns left")
+				if action.phase == 2 then
+					secondForms += 1
+					check(actor.hp < actor.maxHp * Techniques.PHASE_TWO_HP, "second form above half HP")
+				end
+			elseif action and (action.kind == "technique" or action.kind == "interrupt") then
 				stats.casts += 1
-				check(Techniques.get(action.techniqueId) ~= nil, "cast of an unknown technique")
+				check(Techniques.get(action.techniqueId, actor.isBoss) ~= nil, "cast of an unknown technique")
 				check(action.casterId == actor.uid and actor.energy == 0, "a cast empties the caster's meter")
 				check(#action.results >= 1, "a cast with no results")
+				if actor.isBoss then
+					stats.unleashes += 1
+					check(
+						wasCharging == 1 and (gathering[actor.uid] or 0) >= 1,
+						"a boss unleashed without gathering force"
+					)
+					gathering[actor.uid] = 0
+				end
+				local broke = 0
+				for _, result in action.results do
+					if result.interrupt then
+						broke += 1
+						local target = battle.byUid[result.targetId]
+						check(
+							target.isBoss and target.charging == 0 and target.energy == 0,
+							"interrupt resets the boss"
+						)
+						check(target.stun >= 1 or target.hp == 0, "an interrupted boss is stunned")
+						gathering[target.uid] = 0
+					end
+				end
+				stats.interrupts += broke
+				check((action.kind == "interrupt") == (broke > 0), "interrupt action kind")
 			end
 			for _, unit in battle.units do
 				check(
@@ -249,63 +399,71 @@ local function fight(enemies: { any }, level: number, seed: number, roundCap: nu
 					`{unit.uid} energy {unit.energy} out of range`
 				)
 				check(finite(unit.shield) and unit.shield >= 0, `{unit.uid} shield {unit.shield}`)
-				check(unit.side == "ally" or unit.energy == 0, "a mob or boss built Inner Energy")
+				check(unit.side == "ally" or unit.isBoss or unit.energy == 0, "a mob built Inner Energy")
+				check(unit.isBoss or unit.charging == 0, "only bosses gather force")
+				check(unit.charging >= 0 and unit.charging <= Techniques.MAX_CHARGE_TURNS, "charge turns in range")
+				check(unit.stun == 0 or unit.charging == 0, "a stunned unit is still gathering force")
+				check(
+					finite(unit.atk) and unit.atk <= math.floor(baseAtk[unit.uid] * Techniques.RAGE_MULTIPLIER),
+					`{unit.uid} raged more than once`
+				)
 			end
 			local outcome = BattleConfig.outcome(battle)
 			if outcome then
 				stats.result = outcome
 				stats.rounds = round
-				return stats
+				break
 			end
 		end
+		if stats.result ~= "timeout" then
+			break
+		end
 	end
+	check(secondForms <= 1, `{secondForms} second forms in one fight`)
 	return stats
 end
 
-type Fixture = { name: string, level: number, cap: number, build: () -> { any } }
+type Fixture = { name: string, squad: { any }, level: number, cap: number, build: () -> { any } }
+local function story(name: string, squad: { any }, stage: number, level: number): Fixture
+	return {
+		name = name,
+		squad = squad,
+		level = level,
+		cap = BattleConfig.STORY_ROUND_CAP,
+		build = function()
+			return BattleConfig.buildStoryEnemies(stage)
+		end,
+	}
+end
 local FIXTURES: { Fixture } = {
 	{
 		name = "idle stage 1 wave 5, Lv 1",
+		squad = STARTERS,
 		level = 1,
 		cap = BattleConfig.IDLE_ROUND_CAP,
 		build = function()
 			return BattleConfig.buildIdleWave(1, 5)
 		end,
 	},
-	{
-		name = "story 1 Iron Fang Gou, Lv 1",
-		level = 1,
-		cap = BattleConfig.STORY_ROUND_CAP,
-		build = function()
-			return BattleConfig.buildStoryEnemies(1)
-		end,
-	},
-	{
-		name = "story 5 Iron Blood Warlord, Lv 5",
-		level = 5,
-		cap = BattleConfig.STORY_ROUND_CAP,
-		build = function()
-			return BattleConfig.buildStoryEnemies(5)
-		end,
-	},
-	{
-		name = "story 10 Crimson Lotus Elder, Lv 9",
-		level = 9,
-		cap = BattleConfig.STORY_ROUND_CAP,
-		build = function()
-			return BattleConfig.buildStoryEnemies(10)
-		end,
-	},
+	story("story 1 Iron Fang Gou, Lv 1", STARTERS, 1, 1),
+	story("story 5 Iron Blood Warlord, Lv 5", STARTERS, 5, 5),
+	story("story 5 Iron Blood Warlord, Lv 4", STARTERS, 5, 4),
+	story("story 10 Crimson Lotus Elder, Lv 12", STARTERS, 10, 12),
+	story("story 10 Crimson Lotus Elder, Lv 11", STARTERS, 10, 11),
+	story("stun-heavy vs story 5, Lv 4", STUN_HEAVY, 5, 4),
+	story("stun-heavy vs story 10, Lv 11", STUN_HEAVY, 10, 11),
+	story("stun-heavy vs story 15, Lv 17", STUN_HEAVY, 15, 17),
 }
 
 local SEEDS = 200
 local balance = table.find(process.args, "--balance") ~= nil
 local totalCasts, stunned, turns, longest = 0, 0, 0, 0
+local charges, unleashes, interrupts, stunHeavyInterrupts = 0, 0, 0, 0
 for _, fixture in FIXTURES do
-	local wins, rounds = 0, 0
+	local wins, rounds, broken, begun = 0, 0, 0, 0
 	for seed = 1, SEEDS do
-		local stats = fight(fixture.build(), fixture.level, seed, fixture.cap)
-		local again = fight(fixture.build(), fixture.level, seed, fixture.cap)
+		local stats = fight(fixture.squad, fixture.build(), fixture.level, seed, fixture.cap)
+		local again = fight(fixture.squad, fixture.build(), fixture.level, seed, fixture.cap)
 		check(
 			stats.result == again.result and stats.rounds == again.rounds,
 			`{fixture.name}: seed {seed} is not deterministic`
@@ -316,18 +474,32 @@ for _, fixture in FIXTURES do
 		stunned += stats.enemyStunned
 		turns += stats.enemyTurns
 		longest = math.max(longest, stats.maxStreak)
+		begun += stats.charges
+		broken += stats.interrupts
+		unleashes += stats.unleashes
+		check(stats.interrupts + stats.unleashes <= stats.charges, `{fixture.name}: more casts ended than began`)
+	end
+	charges += begun
+	interrupts += broken
+	if fixture.squad == STUN_HEAVY then
+		stunHeavyInterrupts += broken
 	end
 	if balance then
 		print(
 			string.format(
-				"balance: %-36s win %5.1f%%  mean rounds %.2f",
+				"balance: %-36s win %5.1f%%  mean rounds %5.2f  boss casts %.2f/fight, %2.0f%% broken",
 				fixture.name,
 				wins / SEEDS * 100,
-				rounds / SEEDS
+				rounds / SEEDS,
+				begun / SEEDS,
+				if begun > 0 then broken / begun * 100 else 0
 			)
 		)
 	end
 end
+check(charges >= SEEDS and unleashes >= SEEDS, `bosses gathered force {charges} times and unleashed {unleashes}`)
+check(stunHeavyInterrupts >= 50, `the stun-heavy lineup broke only {stunHeavyInterrupts} casts`)
+check(interrupts < charges, "every boss cast was interrupted")
 check(totalCasts >= SEEDS, `only {totalCasts} casts across the fixtures`)
 check(longest <= Techniques.STUN_TURNS, `an enemy lost {longest} turns in a row to stuns`)
 check(turns > 0 and stunned / turns <= 0.34, `enemies lost {stunned}/{turns} turns to stuns`)
@@ -335,7 +507,7 @@ check(turns > 0 and stunned / turns <= 0.34, `enemies lost {stunned}/{turns} tur
 do
 	local rounds = 0
 	for seed = 1, 50 do
-		rounds += fight(BattleConfig.buildStoryEnemies(1), 1, seed, BattleConfig.STORY_ROUND_CAP).rounds
+		rounds += fight(STARTERS, BattleConfig.buildStoryEnemies(1), 1, seed, BattleConfig.STORY_ROUND_CAP).rounds
 	end
 	check(rounds / 50 >= 3, `story 1 clears in {rounds / 50} rounds on average`)
 end
