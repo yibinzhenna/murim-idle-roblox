@@ -48,6 +48,7 @@ local listeners: { (string) -> () } = {}
 local shown: string = PanelRouter.NONE
 -- Every button that opens a panel, so a click that lands on a backdrop can still reach the button under it.
 local openers: { [Instance]: string } = {}
+local closerOwners: { [Instance]: { string } } = {}
 
 local function readAttribute(): string
 	local value = player:GetAttribute(PanelRouter.ATTRIBUTE)
@@ -255,14 +256,27 @@ function PanelRouter.register(name: string, options: Options)
 	end
 	local closers: { TextButton } = panel.close or {}
 	for _, closer in closers do
+		-- Panels can share a closer (Gear and Shop share one backdrop), so each closer gets one handler that
+		-- acts for whichever of its panels is open; a handler per panel would undo the other's switch.
+		local owners = closerOwners[closer]
+		if owners then
+			table.insert(owners, name)
+			continue
+		end
+		local names = { name }
+		closerOwners[closer] = names
 		closer.Activated:Connect(function(input: InputObject?)
+			local open = readAttribute()
+			if not table.find(names, open) then
+				return
+			end
 			-- Only a full-screen backdrop passes the click through; an X always just closes.
 			local fullScreen = closer.Size.X.Scale >= 1 and closer.Size.Y.Scale >= 1
 			local target = if fullScreen then openerUnder(input) else nil
-			if target and target ~= name then
+			if target and target ~= open then
 				PanelRouter.open(target)
 			else
-				PanelRouter.close(name)
+				PanelRouter.close(open)
 			end
 		end)
 	end
