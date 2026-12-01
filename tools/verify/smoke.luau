@@ -174,8 +174,10 @@ function Signal.Connect(self, fn)
 	local queue = self.queue
 	if queue and #queue > 0 then
 		self.queue = {}
+		-- As in Roblox, a remote's backlog reaches the first listener after the connecting thread yields or
+		-- ends, never inside Connect: code that runs right after Connect has not seen the server's state.
 		for _, args in queue do
-			spawnIn(entry.ctx, fn, table.unpack(args, 1, args.n))
+			ltask.defer(guard, entry.ctx, fn, table.unpack(args, 1, args.n))
 		end
 	end
 	return connection
@@ -3143,6 +3145,183 @@ do
 	local group = arenaGroup()
 	if S[player].attrs[INTRO_FINISHED] ~= true or not group or group.Volume ~= 1 then
 		fail(where, "arena audio stayed gated after the opening scene and the welcome scroll were finished")
+	end
+end
+
+-- Intro robustness: whatever happens to the film or to Elder Shen's opening scene, the screen is given
+-- back (nothing of the intro left in PlayerGui, the arena HUD enabled) and the audio gate opens. Each case
+-- boots a fresh copy of DialogueUI, as a new join would.
+phase("intro faults / returning player")
+do
+	local sync = remoteNamed("StateSync")
+	local dialogueScript = starterScripts and METHODS.FindFirstChild(starterScripts, "DialogueUI")
+	local cinematicModule = METHODS.FindFirstChild(playerScripts, "PrologueCinematic")
+	local vfxModule = METHODS.FindFirstChild(playerScripts, "CombatVFX")
+	local base: any = nil
+	local latest: any = nil
+	if sync then
+		asClient(function()
+			signalOf(sync, "OnClientEvent"):Connect(function(payload)
+				base = base or payload
+				latest = payload
+			end)
+		end)
+		waitUntil(6, function()
+			return base
+		end)
+	end
+	if not (sync and dialogueScript and cinematicModule and vfxModule and base) then
+		fail("intro faults", "no StateSync, DialogueUI, PrologueCinematic or CombatVFX to drive")
+	else
+		local function known(): { [any]: boolean }
+			local set = {}
+			for _, child in S[playerGui].children do
+				set[child] = true
+			end
+			return set
+		end
+		-- Intro screens that were not there `before`: the film, its Skip plaque, a new DialogueUI.
+		local function introScreens(before: { [any]: boolean }): { any }
+			local found = {}
+			for _, child in S[playerGui].children do
+				local name = S[child].name
+				local intro = name == "PrologueCinematic"
+					or name == "PrologueSkip"
+					or name == "DialogueSkip"
+					or name == "DialogueUI"
+				if intro and not before[child] and not S[child].destroyed then
+					table.insert(found, child)
+				end
+			end
+			return found
+		end
+		local function names(list: { any }): string
+			local out = {}
+			for _, inst in list do
+				table.insert(out, S[inst].name)
+			end
+			return table.concat(out, ", ")
+		end
+		local function join(prologueCompleted: boolean, tutorialSummonClaimed: boolean, onboardingStep: number)
+			asClient(function()
+				METHODS.SetAttribute(player, "MurimStoryIntroDone", nil)
+				METHODS.SetAttribute(player, "MurimIntroAborted", nil)
+				METHODS.SetAttribute(player, "OnboardingStep", onboardingStep)
+			end)
+			ltask.wait(0.05)
+			local before = known()
+			local copy = METHODS.Clone(dialogueScript)
+			setParent(copy, playerScripts)
+			runScript(copy, "client")
+			ltask.wait(0.05)
+			local payload = copyAcrossBoundary(base)
+			payload.prologueCompleted, payload.tutorialSummonClaimed = prologueCompleted, tutorialSummonClaimed
+			toClient(sync, payload)
+			return before
+		end
+		local function checkPlayable(where: string)
+			local arena = METHODS.FindFirstChild(playerGui, "MurimArena")
+			local group = arenaGroup()
+			if not arena or arena.Enabled == false then
+				fail(where, "the arena HUD (PlayerGui.MurimArena) is not enabled")
+			elseif S[player].attrs[INTRO_FINISHED] ~= true or not group or group.Volume ~= 1 then
+				fail(
+					where,
+					`the audio gate stayed shut (intro finished = {S[player].attrs[INTRO_FINISHED]}, arena volume {group and group.Volume})`
+				)
+			end
+		end
+		-- Replaces one function of a client module with one that throws, as a stale or broken dependency would.
+		local function breakMember(module: any, member: string, message: string): () -> ()
+			local original: any = nil
+			asClient(function()
+				local exports = requireModule(module)
+				original = exports[member]
+				exports[member] = function()
+					error(message)
+				end
+			end)
+			return function()
+				asClient(function()
+					requireModule(module)[member] = original
+				end)
+			end
+		end
+
+		-- 1. The film throws on its first line after building (the Studio report: isReducedMotion failed).
+		-- It must clear itself and still hand the screen to Elder Shen.
+		local where = "intro fault: film"
+		local restore = breakMember(vfxModule, "isReducedMotion", "Argument 1 missing or nil")
+		local before = join(false, false, 0)
+		local handed = waitUntil(3, function()
+			local screens = introScreens(before)
+			local dialogue: any = nil
+			for _, screen in screens do
+				local name = S[screen].name
+				if name == "PrologueCinematic" or name == "PrologueSkip" then
+					return nil
+				elseif name == "DialogueUI" and screen.Enabled == true then
+					dialogue = screen
+				end
+			end
+			return dialogue
+		end)
+		restore()
+		if not handed then
+			fail(
+				where,
+				`a film that throws must clear itself and hand over to Elder Shen; left on screen: {names(
+					introScreens(before)
+				)}`
+			)
+		end
+		for _, screen in introScreens(before) do
+			METHODS.Destroy(screen)
+		end
+
+		-- 2. The opening scene itself throws: everything of the intro goes, the HUD is playable, the gate opens.
+		where = "intro fault: opening scene"
+		restore = breakMember(cinematicModule, "play", "injected fault")
+		before = join(false, false, 0)
+		local cleared = waitUntil(3, function()
+			return #introScreens(before) == 0 and S[player].attrs[INTRO_FINISHED] == true
+		end)
+		restore()
+		if not cleared then
+			fail(
+				where,
+				`a broken opening scene must be closed and open the gate; left on screen: {names(
+					introScreens(before)
+				)}`
+			)
+		end
+		checkPlayable(where)
+
+		-- 3. A returning player (prologue and tutorial summon done, past the welcome scroll) gets no intro.
+		-- The server is told first, so its own StateSync agrees with the profile being joined.
+		where = "returning player"
+		local complete, summon = remoteNamed("CompletePrologue"), remoteNamed("RequestTutorialSummon")
+		if complete and summon then
+			asClient(function()
+				complete:FireServer()
+				summon:FireServer()
+			end)
+		end
+		local returning = waitUntil(6, function()
+			return latest and latest.prologueCompleted == true and latest.tutorialSummonClaimed == true
+		end)
+		if not returning then
+			fail(where, "the server never reported the prologue and tutorial summon as done")
+		end
+		before = join(true, true, 1)
+		ltask.wait(0.3)
+		local shown = introScreens(before)
+		if #shown > 0 then
+			fail(where, `a returning player was shown the intro again: {names(shown)}`)
+		elseif S[player].attrs.MurimIntroAborted == true then
+			fail(where, "the intro reported a fault for a returning player")
+		end
+		checkPlayable(where)
 	end
 end
 
