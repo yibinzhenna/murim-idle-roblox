@@ -23,6 +23,7 @@ local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
 local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
 local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
 local CombatFeel = require(ReplicatedStorage.Shared.CombatFeel)
+local Techniques = require(ReplicatedStorage.Shared.Techniques)
 
 script.Parent:WaitForChild("CombatVFX") -- sibling modules may be cloned after this script starts
 local CombatVFX = require(script.Parent.CombatVFX)
@@ -471,6 +472,8 @@ type UnitView = {
 	figure: CanvasGroup,
 	scale: UIScale,
 	hpFill: Frame,
+	-- Inner Energy (內力) meter; only heroes with a signature technique have one.
+	energyFill: Frame?,
 	home: UDim2,
 	hp: number,
 	alive: boolean,
@@ -499,6 +502,17 @@ local function clearField()
 		view.container:Destroy()
 	end
 	table.clear(views)
+end
+
+-- Jade while it fills, gold when the technique is ready. `ratio` comes off the wire, so it is clamped.
+local function setEnergy(view: UnitView, ratio: unknown)
+	local fill = view.energyFill
+	if not fill or type(ratio) ~= "number" or ratio ~= ratio then
+		return
+	end
+	local share = math.clamp(ratio, 0, 1)
+	tween(fill, 0.2, { Size = UDim2.fromScale(share, 1) })
+	fill.BackgroundColor3 = if share >= 1 then UITheme.Colors.Gold else C.Jade
 end
 
 local function spawnUnit(snapshot: UnitSnapshot)
@@ -542,6 +556,19 @@ local function spawnUnit(snapshot: UnitSnapshot)
 	)
 	round(hpFill, 3)
 
+	local energyFill: Frame? = nil
+	if snapshot.energy then
+		local height = CombatFeel.meterHeight(rootScale.Scale * scale.Scale)
+		local meter = frame(container, UDim2.fromOffset(66, height), UDim2.new(0.5, -33, 0, 18), C.BarBack, 2)
+		meter.Name = "InnerEnergy"
+		round(meter, 2)
+		stroke(meter, C.Espresso, 1)
+		local fill = frame(meter, UDim2.fromScale(0, 1), UDim2.new(), C.Jade, 3)
+		fill.Name = "Fill"
+		round(fill, 2)
+		energyFill = fill
+	end
+
 	if snapshot.isBoss then
 		local tag = frame(container, UDim2.fromOffset(44, 16), UDim2.new(0.5, -22, 0, -12), C.Crimson, 4)
 		round(tag)
@@ -555,10 +582,12 @@ local function spawnUnit(snapshot: UnitSnapshot)
 		figure = figure,
 		scale = scale,
 		hpFill = hpFill,
+		energyFill = energyFill,
 		home = home,
 		hp = snapshot.hp,
 		alive = snapshot.hp > 0,
 	}
+	setEnergy(views[snapshot.uid], snapshot.energy)
 	if snapshot.hp <= 0 then
 		-- Already fallen (mid-battle resync): the view is kept for the HP totals, the body is not drawn.
 		container:Destroy()
@@ -1965,23 +1994,46 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 		actor.snapshot.name
 	)
 	local facing = if actor.snapshot.side == "ally" then 1 else -1
-	local heroCrit = false
-	if action.kind == "skill" and action.skill then
+	local banner: CombatFeel.BannerKind = CombatFeel.bannerKind(actor.snapshot.side, actor.snapshot.isBoss)
+	-- Blows are drawn with the feel of a boss skill when they come from a signature technique.
+	local feelKind: "hit" | "heal" | "skill" = if action.kind == "technique" then "skill" else action.kind
+	local results: { Techniques.Result } = {}
+	if action.kind == "technique" then
+		-- A hero's signature technique, cast by the server. The event is display only: an unknown
+		-- technique shows nothing, and the results are clamped before anything is drawn from them.
+		local technique = Techniques.get(action.techniqueId)
+		results = Techniques.sanitizeResults(action.results)
+		local marked: { [string]: { UDim2 } } = { sweep = {}, heal = {}, shield = {}, stun = {} }
+		for _, result in results do
+			local view = views[result.targetId]
+			if view and view.alive then
+				if result.damage then
+					table.insert(marked.sweep, view.home)
+				end
+				if result.heal then
+					table.insert(marked.heal, view.home)
+				end
+				if result.shield then
+					table.insert(marked.shield, view.home)
+				end
+				if result.stunTurns then
+					table.insert(marked.stun, view.home)
+				end
+			end
+		end
+		if technique then
+			CombatFeelFX.skill(banner, technique.hanzi, technique.english, style.glyph, facing)
+			CombatFeelFX.flourish(technique.kind, marked[technique.kind] or {}, facing)
+		end
+	elseif action.kind == "skill" and action.skill then
 		local technique = CombatVFXConfig.resolveTechnique(style, if fx then fx.heroId else nil)
-		local banner: CombatFeel.BannerKind = CombatFeel.bannerKind(actor.snapshot.side, actor.snapshot.isBoss)
 		CombatFeelFX.skill(banner, technique.hanzi, action.skill, style.glyph, facing)
-	elseif action.kind == "hit" and fx and fx.crit and actor.snapshot.side == "ally" then
-		-- The server sim has no hero skill action yet, so a hero's signature technique is called out on
-		-- their critical strikes (throttled inside CombatVFX).
-		heroCrit = true
-		local technique = CombatVFXConfig.resolveTechnique(style, fx.heroId)
-		CombatFeelFX.skill("hero", technique.hanzi, technique.english, style.glyph, facing, true)
 	end
 	local target = if action.kind == "heal" then nil else firstTarget
 	lunge(actor, target, function(): number
 		local hold = 0
 		local crit = if fx then fx.crit else false
-		if action.kind ~= "heal" then
+		if action.kind ~= "heal" and #action.hits > 0 then
 			local hits: { CombatVFX.HitInfo } = {}
 			for _, hit in action.hits do
 				local view = views[hit.target]
@@ -1996,8 +2048,7 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 				facing = facing,
 				hits = hits,
 				crit = crit,
-				ultimate = action.kind == "skill",
-				calledOut = heroCrit,
+				ultimate = feelKind == "skill",
 			})
 		end
 		-- Which of these hits fell a unit, and whether that ends the fight (a boss, or the last of a side).
@@ -2021,9 +2072,9 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 		for _, hit in action.hits do
 			local view = views[hit.target]
 			if view and view.alive and action.kind ~= "heal" then
-				CombatFeelFX.number(hit.target, view.home, action.kind, hit.amount, hit.crit)
+				CombatFeelFX.number(hit.target, view.home, feelKind, hit.amount, hit.crit)
 				local stop = CombatFeelFX.impact(view, {
-					kind = action.kind,
+					kind = feelKind,
 					amount = hit.amount,
 					maxHp = view.snapshot.maxHp,
 					crit = hit.crit,
@@ -2034,6 +2085,20 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 				hold = math.max(hold, stop)
 			end
 			applyHit(hit, action.kind)
+		end
+		for _, result in results do
+			local view = views[result.targetId]
+			if view and result.heal and result.hp then
+				applyHit({ target = result.targetId, amount = result.heal, crit = false, hp = result.hp }, "heal")
+			end
+		end
+		if type(payload.energy) == "table" then
+			for uid, ratio in payload.energy do
+				local view = views[uid]
+				if view then
+					setEnergy(view, ratio)
+				end
+			end
 		end
 		refreshBars()
 		return hold

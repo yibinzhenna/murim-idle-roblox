@@ -208,7 +208,19 @@ local function snapshot(unit: Unit): BattleRemotes.UnitSnapshot
 		hp = unit.hp,
 		maxHp = unit.maxHp,
 		isBoss = unit.isBoss,
+		energy = BattleConfig.energyRatio(unit),
 	}
+end
+
+local function energyMeters(battle: Battle): { [string]: number }
+	local meters = {}
+	for _, unit in battle.units do
+		local ratio = BattleConfig.energyRatio(unit)
+		if ratio and unit.hp > 0 then
+			meters[unit.uid] = ratio
+		end
+	end
+	return meters
 end
 
 local function actionFx(actor: Unit, action: BattleConfig.Action): BattleRemotes.ActionFx
@@ -221,7 +233,7 @@ local function actionFx(actor: Unit, action: BattleConfig.Action): BattleRemotes
 		heroId = actor.id,
 		weapon = actor.weapon,
 		crit = crit,
-		ultimate = action.kind == "skill",
+		ultimate = action.kind == "skill" or action.kind == "technique",
 	}
 end
 
@@ -391,8 +403,13 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 			end
 			local action = BattleConfig.act(battle, actor, random)
 			if action then
-				local payload: BattleRemotes.ActionPayload =
-					{ id = id, round = round, action = action, fx = actionFx(actor, action) }
+				local payload: BattleRemotes.ActionPayload = {
+					id = id,
+					round = round,
+					action = action,
+					fx = actionFx(actor, action),
+					energy = energyMeters(battle),
+				}
 				remotes[BattleRemotes.BattleAction]:FireClient(player, payload)
 				if not pause(player, state, BattleConfig.ACTION_SECONDS) then
 					return nil

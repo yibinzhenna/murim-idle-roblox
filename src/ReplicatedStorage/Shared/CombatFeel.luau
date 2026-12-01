@@ -12,6 +12,7 @@
 	                         all silent before the intro gate opens)
 	  numberStyle / textScale / stackOffset   floating damage numerals
 	  bannerKind / bannerSeconds              skill banner variants
+	  flourishAllowed / meterHeight           technique flourish pacing, Inner Energy meter size
 	  newPool(capacity)                       fixed-size slot pool behind every pooled effect
 ]]
 
@@ -97,11 +98,18 @@ CombatFeel.STACK_SLOTS = 10
 
 CombatFeel.BANNER_SECONDS = 1
 CombatFeel.BANNER_MIN_SECONDS = 0.7
--- Real seconds between hero technique banners raised by crits; skill banners always show.
-CombatFeel.BANNER_COOLDOWN = 2.5
 CombatFeel.BANNER_HANZI_SIZE = 40
 CombatFeel.STAMP_SECONDS = 1.1
 CombatFeel.DISSOLVE_SECONDS = 0.42
+
+-- Signature technique flourishes: pooled marks over the targets, one flourish per cast and never more
+-- than three a second (photosensitivity), however fast the battle runs.
+CombatFeel.MAX_FLOURISHES = 6
+CombatFeel.FLOURISH_SECONDS = 0.6
+CombatFeel.FLOURISH_MIN_GAP = 0.34
+-- Inner Energy meter under a hero's HP bar: thin, but never under this many pixels on screen.
+CombatFeel.METER_PIXELS = 5
+CombatFeel.METER_MIN_SCREEN_PIXELS = 4
 
 CombatFeel.STAMPS = {
 	wave = { hanzi = "波", text = "Wave Cleared" },
@@ -244,6 +252,21 @@ end
 function CombatFeel.bannerSeconds(speed: number): number
 	local s = if finite(speed) then math.max(1, speed) else 1
 	return math.max(CombatFeel.BANNER_MIN_SECONDS, CombatFeel.BANNER_SECONDS * (1 - 0.15 * (s - 1)))
+end
+
+-- True when a flourish may start `now`, given when the last one started (both in seconds).
+function CombatFeel.flourishAllowed(now: number, last: number): boolean
+	if not finite(now) then
+		return false
+	end
+	return last ~= last or now - last >= CombatFeel.FLOURISH_MIN_GAP
+end
+
+-- Height in arena pixels of the Inner Energy meter, so it stays visible when the arena shrinks on a phone.
+function CombatFeel.meterHeight(arenaScale: number): number
+	local arena = if finite(arenaScale) and arenaScale > 0 then arenaScale else 1
+	local height = math.max(CombatFeel.METER_PIXELS, math.ceil(CombatFeel.METER_MIN_SCREEN_PIXELS / arena))
+	return math.min(height, CombatFeel.METER_PIXELS * CombatFeel.MAX_TEXT_SCALE)
 end
 
 -- Slot pool ---------------------------------------------------------------------------------------------

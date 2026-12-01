@@ -198,6 +198,20 @@ for _, speed in { 1, 2, 3, 0 / 0, 100 } do
 	check(shown >= 0.7 and shown <= 1.1, `banner lasts {shown}s at speed {speed}`)
 end
 check(Feel.BANNER_HANZI_SIZE >= 26, "banner hanzi is at least 26px")
+
+-- Technique flourishes: at most three a second, from a small pool. The meter stays visible on a phone.
+check(1 / Feel.FLOURISH_MIN_GAP <= 3, "flourishes can start more than three times a second")
+check(Feel.MAX_FLOURISHES >= 5 and Feel.MAX_FLOURISHES <= 10, "flourish pool covers a squad and stays small")
+equal(Feel.flourishAllowed(10, 0 / 0), true, "the first flourish plays")
+equal(Feel.flourishAllowed(10.2, 10), false, "a flourish 0.2s after another is dropped")
+equal(Feel.flourishAllowed(10.4, 10), true, "a flourish after the gap plays")
+equal(Feel.flourishAllowed(0 / 0, 10), false, "nan clock")
+for _, arena in { 2, 1, 0.75, 0.5, 0.42, 0.3 } do
+	local pixels = Feel.meterHeight(arena) * arena
+	check(pixels >= Feel.METER_MIN_SCREEN_PIXELS, `energy meter is {pixels}px on screen at arena scale {arena}`)
+end
+equal(Feel.meterHeight(1), Feel.METER_PIXELS, "desktop meter is thin")
+check(Feel.meterHeight(0 / 0) == Feel.METER_PIXELS and Feel.meterHeight(0) == Feel.METER_PIXELS, "meter guards")
 equal(Feel.STAMPS.wave.hanzi, "波", "wave stamp hanzi")
 equal(Feel.STAMPS.wave.text, "Wave Cleared", "wave stamp text")
 

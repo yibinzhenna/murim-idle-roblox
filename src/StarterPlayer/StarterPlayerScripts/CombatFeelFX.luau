@@ -3,7 +3,8 @@
 --[[
 	Combat feel for the Murim Arena, drawn from the rules in Shared/CombatFeel: the weight of a blow
 	(hit-stop, knockback, flash, shake), pooled floating damage numerals, the skill banner with its
-	ink-brush streak, the ink wash of a fallen unit and the wave-clear stamp.
+	ink-brush streak, the per-kind flourish of a signature technique, the ink wash of a fallen unit and
+	the wave-clear stamp.
 
 	MurimArenaUI calls in from its BattleAction / BattleEnd handlers; nothing here talks to the server.
 	Everything is built once in `mount` and reused, so a running fight creates no Instances. To remove the
@@ -47,6 +48,8 @@ type Banner = {
 	streak: Frame,
 	strokes: { { frame: Frame, wipe: UIGradient } },
 }
+type Mark = { holder: Frame, scale: UIScale, ring: Frame, line: UIStroke, petals: Frame, glyph: TextLabel }
+type Arc = { frame: Frame, line: UIStroke, wipe: UIGradient }
 type Stamp = { plate: CanvasGroup, scale: UIScale, hanzi: TextLabel, text: TextLabel }
 
 local Colors = UITheme.Colors
@@ -80,6 +83,12 @@ local BANNER_STYLES = {
 		english = Colors.GoldPale,
 	},
 }
+-- Per-kind flourish of a signature technique. A strike has none: the banner and the blow carry it.
+local FLOURISH_STYLES: { [string]: { color: Color3, petals: boolean, glyph: string } } = {
+	heal = { color = rgb(143, 224, 164), petals = true, glyph = "" },
+	shield = { color = Colors.Gold, petals = false, glyph = "" },
+	stun = { color = rgb(168, 132, 214), petals = false, glyph = "雷" },
+}
 local BANNER_REST = UDim2.new(0.5, 0, 0.05, 0)
 local STAMP_REST = UDim2.new(0.5, 0, 0.3, 0)
 local LOTUS_GLYPH = "蓮"
@@ -102,7 +111,11 @@ local washes: { Frame } = {}
 local washPool = CombatFeel.newPool(CombatFeel.MAX_WASHES)
 local banner: Banner? = nil
 local bannerToken = 0
-local lastBanner = -math.huge
+local marks: { Mark } = {}
+local markPool = CombatFeel.newPool(CombatFeel.MAX_FLOURISHES)
+local arc: Arc? = nil
+local arcToken = 0
+local lastFlourish = 0 / 0
 local stamp: Stamp? = nil
 local stampToken = 0
 -- Rest position of a figure that is being knocked back, so overlapping blows never drift it.
@@ -402,6 +415,82 @@ local function buildBanner(parent: Frame): Banner
 	}
 end
 
+-- One mark serves every kind: a ring (gold seal, violet sigil) and lotus petals (jade heal), shown as needed.
+local function buildMark(parent: Frame): Mark
+	local holder: Frame = make("Frame", {
+		Name = "TechniqueMark",
+		Size = UDim2.fromOffset(92, 92),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 7,
+	}, parent)
+	local scale: UIScale = make("UIScale", {}, holder)
+	local ring: Frame = make("Frame", {
+		Name = "Ring",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 7,
+	}, holder)
+	round(ring)
+	local line: UIStroke = make("UIStroke", { Color = Colors.Gold, Thickness = 3 }, ring)
+	local petals: Frame = make("Frame", {
+		Name = "Petals",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 7,
+	}, holder)
+	for index = 1, 4 do
+		local petal: Frame = make("Frame", {
+			Size = UDim2.fromScale(0.3, 0.96),
+			Position = UDim2.fromScale(0.5, 0.5),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundColor3 = FLOURISH_STYLES.heal.color,
+			BorderSizePixel = 0,
+			Rotation = index * 45,
+			ZIndex = 7,
+		}, petals)
+		round(petal)
+	end
+	local glyph: TextLabel = make("TextLabel", {
+		Name = "Glyph",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "",
+		ZIndex = 8,
+	}, holder)
+	UITheme.applyHanzi(glyph, UITheme.TextSize.Hanzi)
+	make("UIStroke", { Color = Colors.InkStroke, Thickness = 2 }, glyph)
+	return { holder = holder, scale = scale, ring = ring, line = line, petals = petals, glyph = glyph }
+end
+
+-- Ink arc of a sweep: one brushed crescent standing in front of the struck row.
+local function buildArc(parent: Frame): Arc
+	local frame: Frame = make("Frame", {
+		Name = "InkArc",
+		Size = UDim2.fromScale(0.3, 0.9),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 4,
+	}, parent)
+	round(frame)
+	local line: UIStroke = make("UIStroke", { Color = Colors.HanziInk, Thickness = 12 }, frame)
+	local wipe: UIGradient = make("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.55, 1),
+			NumberSequenceKeypoint.new(0.8, 0.25),
+			NumberSequenceKeypoint.new(1, 0.1),
+		}),
+	}, line)
+	return { frame = frame, line = line, wipe = wipe }
+end
+
 local function buildStamp(parent: Frame): Stamp
 	local plate: CanvasGroup = make("CanvasGroup", {
 		Name = "ClearStamp",
@@ -485,6 +574,11 @@ function CombatFeelFX.mount(field: Frame, figHeight: number, scale: UIScale?)
 	for slot = 1, CombatFeel.MAX_WASHES do
 		washes[slot] = buildWash(created)
 	end
+	markPool.reset()
+	for slot = 1, CombatFeel.MAX_FLOURISHES do
+		marks[slot] = buildMark(created)
+	end
+	arc = buildArc(created)
 	banner = buildBanner(created)
 	stamp = buildStamp(created)
 end
@@ -530,6 +624,14 @@ function CombatFeelFX.clear()
 	if parts then
 		parts.plate.Visible = false
 		parts.streak.Visible = false
+	end
+	markPool.reset()
+	for _, mark in marks do
+		mark.holder.Visible = false
+	end
+	arcToken += 1
+	if arc then
+		arc.frame.Visible = false
 	end
 end
 
@@ -641,25 +743,13 @@ function CombatFeelFX.impact(target: Target, blow: CombatFeel.Blow, facing: numb
 end
 
 -- Skill moment: an ink-brush streak across the arena and the technique's hanzi on a lacquer banner for
--- about a second. `kind` "boss" is the darker blood-lotus board. `throttled` banners (hero crits) respect
--- BANNER_COOLDOWN; skill casts always replace whatever is showing.
-function CombatFeelFX.skill(
-	kind: CombatFeel.BannerKind,
-	hanzi: string,
-	english: string,
-	glyph: string,
-	facing: number,
-	throttled: boolean?
-)
+-- about a second. `kind` "boss" is the darker blood-lotus board. Raised only by a real cast (a hero's
+-- signature technique or a boss skill); a new cast replaces whatever is showing.
+function CombatFeelFX.skill(kind: CombatFeel.BannerKind, hanzi: string, english: string, glyph: string, facing: number)
 	local parts = banner
 	if not parts or not parts.plate.Parent or not gateOpen() then
 		return
 	end
-	local now = os.clock()
-	if throttled and now - lastBanner < CombatFeel.BANNER_COOLDOWN then
-		return
-	end
-	lastBanner = now
 	bannerToken += 1
 	local token = bannerToken
 	local still = reducedMotion()
@@ -718,6 +808,85 @@ function CombatFeelFX.skill(
 			streak.Visible = false
 		end
 	end)
+end
+
+-- Flourish of a signature technique over the units standing at `targets`: "sweep" brushes one ink arc in
+-- front of the struck row, "heal" opens a jade lotus, "shield" sets a gold seal ring and "stun" a violet
+-- thunder sigil on each target. One soft fade per cast, at most three casts a second; under ReduceMotion
+-- the shapes appear at rest and fade without moving.
+function CombatFeelFX.flourish(kind: string, targets: { UDim2 }, facing: number)
+	local now = os.clock()
+	if not layer or #targets == 0 or not gateOpen() or not CombatFeel.flourishAllowed(now, lastFlourish) then
+		return
+	end
+	local still = reducedMotion()
+	local duration = math.max(seconds(CombatFeel.FLOURISH_SECONDS), CombatFeel.FLOURISH_MIN_GAP)
+	if kind == "sweep" then
+		local parts = arc
+		if not parts then
+			return
+		end
+		lastFlourish = now
+		arcToken += 1
+		local token = arcToken
+		local x, y = 0, 0
+		for _, at in targets do
+			x += at.X.Scale / #targets
+			y += at.Y.Scale / #targets
+		end
+		parts.frame.Position = UDim2.new(x - 0.12 * facing, 0, y, -figureHeight * 0.45)
+		parts.wipe.Rotation = if facing > 0 then 0 else 180
+		parts.frame.Rotation = if still then 0 else -24 * facing
+		parts.line.Transparency = 0.1
+		parts.frame.Visible = true
+		if not still then
+			tween(parts.frame, duration, { Rotation = 18 * facing }, Enum.EasingStyle.Quart)
+		end
+		tween(parts.line, duration, { Transparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		task.delay(duration, function()
+			if token == arcToken then
+				parts.frame.Visible = false
+			end
+		end)
+		return
+	end
+	local look = FLOURISH_STYLES[kind]
+	if not look then
+		return
+	end
+	lastFlourish = now
+	local rest = textScale()
+	for _, at in targets do
+		local slot, token = markPool.acquire(false)
+		if not slot then
+			break
+		end
+		local mark = marks[slot]
+		mark.holder.Position = body(at)
+		mark.ring.Visible = not look.petals
+		mark.line.Color = look.color
+		mark.line.Transparency = 0.1
+		mark.petals.Visible = look.petals
+		mark.glyph.Text = look.glyph
+		mark.glyph.TextColor3 = Colors.HanziCream
+		mark.glyph.TextTransparency = 0
+		for _, petal in mark.petals:GetChildren() do
+			(petal :: Frame).BackgroundTransparency = 0.45
+			tween(petal, duration, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		end
+		mark.scale.Scale = if still then rest else rest * 0.55
+		mark.holder.Visible = true
+		if not still then
+			tween(mark.scale, duration * 0.6, { Scale = rest }, Enum.EasingStyle.Quart)
+		end
+		tween(mark.line, duration, { Transparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		tween(mark.glyph, duration, { TextTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		task.delay(duration + 0.02, function()
+			if markPool.release(slot, token) then
+				mark.holder.Visible = false
+			end
+		end)
+	end
 end
 
 -- A fallen unit dissolves into ink wash: the figure darkens to ink and fades while brush washes spread

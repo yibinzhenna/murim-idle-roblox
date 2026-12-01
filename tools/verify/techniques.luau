@@ -1,0 +1,354 @@
+--!strict
+
+--[[
+	Headless checks for Hero Signature Techniques (Shared/Techniques + the cast path in BattleConfig.act).
+
+	  lune run tools/verify/techniques.luau            run the checks
+	  lune run tools/verify/techniques.luau --balance  also print clear rounds for a few fixtures
+
+	Both modules are pure Luau, so they are loaded straight from src with a seeded generator.
+]]
+
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local process = require("@lune/process")
+
+local Techniques =
+	luau.load(fs.readFile("src/ReplicatedStorage/Shared/Techniques.luau"), { debugName = "Techniques" })()
+local TECHNIQUES_PATH = {}
+local BattleConfig = luau.load(fs.readFile("src/ReplicatedStorage/BattleConfig.luau"), {
+	debugName = "BattleConfig",
+	environment = {
+		script = { Parent = { Shared = { Techniques = TECHNIQUES_PATH } } },
+		require = function(target: any): any
+			assert(target == TECHNIQUES_PATH, "BattleConfig requires something other than Shared/Techniques")
+			return Techniques
+		end,
+	},
+})()
+
+local checks = 0
+local failures: { string } = {}
+
+local function check(condition: any, message: string)
+	checks += 1
+	if not condition then
+		table.insert(failures, message)
+	end
+end
+
+local function finite(value: any): boolean
+	return type(value) == "number" and value == value and math.abs(value) ~= math.huge
+end
+
+-- Small deterministic generator (LCG) so every run sees the same fights.
+local function seeded(seed: number): () -> number
+	local state = seed
+	return function(): number
+		state = (state * 1103515245 + 12345) % 2147483648
+		return state / 2147483648
+	end
+end
+
+-- Table ---------------------------------------------------------------------------------------------------
+
+local KINDS: { [string]: boolean } = {}
+for _, kind in Techniques.KINDS do
+	KINDS[kind] = true
+end
+
+-- Every hero id in the hero config, plus the arena's starter squad.
+local roster = fs.readFile("src/ReplicatedStorage/HeroRoster.luau")
+local heroCount = 0
+for id, english, hanzi in
+	string.gmatch(
+		roster,
+		'\tid = "([%w_]+)",\n[^\n]*\n[^\n]*\n\t\ttechniqueName = "([^"]+)",\n\t\ttechniqueHanzi = "([^"]+)"'
+	)
+do
+	heroCount += 1
+	local technique = Techniques.get(id)
+	check(technique ~= nil, `hero {id} has no technique`)
+	if technique then
+		check(technique.hanzi == hanzi, `{id}: hanzi {technique.hanzi} differs from HeroRoster {hanzi}`)
+		check(technique.english == english, `{id}: english name differs from HeroRoster "{english}"`)
+	end
+end
+check(heroCount >= 16, `only {heroCount} heroes were read from HeroRoster`)
+for _, template in BattleConfig.StarterSquad do
+	check(Techniques.get(template.id) ~= nil, `starter {template.id} has no technique`)
+end
+
+local kindsUsed: { [string]: boolean } = {}
+for id, technique in Techniques.ByHero do
+	kindsUsed[technique.kind] = true
+	check(KINDS[technique.kind] == true, `{id}: unknown kind {technique.kind}`)
+	check(utf8.len(technique.hanzi) ~= nil and #technique.hanzi >= 6, `{id}: hanzi name is missing`)
+	check(not string.find(technique.hanzi, "[%w%s]"), `{id}: hanzi name holds latin text`)
+	check(#technique.english >= 4 and #technique.english <= 28, `{id}: english name length`)
+	check(
+		finite(technique.energyCost) and technique.energyCost >= 60 and technique.energyCost <= Techniques.ENERGY_CAP,
+		`{id}: energyCost {technique.energyCost} outside 60..{Techniques.ENERGY_CAP}`
+	)
+	local low, high = 1.5, 2.5
+	if technique.kind == "sweep" then
+		low, high = 0.4, 0.9
+	elseif technique.kind == "heal" or technique.kind == "shield" then
+		low, high = 0.5, 1.5
+	elseif technique.kind == "stun" then
+		low, high = 0.8, 1.5
+	end
+	check(
+		finite(technique.power) and technique.power >= low and technique.power <= high,
+		`{id}: {technique.kind} power {technique.power} outside {low}..{high}`
+	)
+end
+for kind in KINDS do
+	check(kindsUsed[kind], `no hero uses the {kind} kind`)
+end
+check(Techniques.DAMAGE_SCALE == BattleConfig.DAMAGE_SCALE, "Techniques.DAMAGE_SCALE differs from BattleConfig")
+check(Techniques.ENERGY_CAP == 100, "energy cap is 100")
+check(Techniques.ENERGY_PER_ATTACK > 0 and Techniques.ENERGY_PER_ATTACK <= 50, "a cast takes at least two attacks")
+check(
+	Techniques.ENERGY_PER_HIT_TAKEN > 0 and Techniques.ENERGY_PER_HIT_TAKEN <= Techniques.ENERGY_PER_ATTACK,
+	"hit gain"
+)
+check(Techniques.gain(95, 25) == 100, "energy caps at 100")
+check(Techniques.gain(0 / 0, 25) == 25 and Techniques.gain(10, 0 / 0) == 10, "nan energy")
+check(Techniques.gain(10, -50) == 0, "energy never goes negative")
+check(Techniques.ratio(50, 100) == 0.5 and Techniques.ratio(500, 100) == 1, "meter ratio")
+check(Techniques.ratio(0 / 0, 100) == 0 and Techniques.ratio(50, 0) == 0, "meter ratio guards")
+
+-- Resolver ------------------------------------------------------------------------------------------------
+
+local function fighter(uid: string, hp: number, atk: number, def: number): any
+	return { uid = uid, hp = hp, maxHp = math.max(hp, 1), atk = atk, def = def, stun = 0, stunGuard = 0 }
+end
+
+local function party(): ({ any }, { any })
+	local allies = { fighter("a1", 700, 66, 34), fighter("a2", 0, 50, 44), fighter("a3", 300, 72, 18) }
+	local enemies = { fighter("e1", 1500, 52, 14), fighter("e2", 120, 40, 10), fighter("e3", 0, 40, 10) }
+	return allies, enemies
+end
+
+local function encode(results: { any }): string
+	local parts = {}
+	for _, r in results do
+		table.insert(parts, `{r.targetId}:{r.damage}:{r.heal}:{r.shield}:{r.stunTurns}`)
+	end
+	return table.concat(parts, "|")
+end
+
+for id, technique in Techniques.ByHero do
+	local allies, enemies = party()
+	local before = encode(allies) .. allies[1].hp .. enemies[1].hp
+	local first = Techniques.resolve(technique, allies[1], allies, enemies, seeded(7))
+	local second = Techniques.resolve(technique, allies[1], allies, enemies, seeded(7))
+	check(encode(first) == encode(second), `{id}: resolver is not deterministic for one seed`)
+	check(encode(allies) .. allies[1].hp .. enemies[1].hp == before, `{id}: resolver mutated its arguments`)
+	check(#first >= 1 and #first <= Techniques.MAX_RESULTS, `{id}: {#first} results`)
+	local live = { a1 = true, a3 = true, e1 = true, e2 = true }
+	for _, result in first do
+		check(live[result.targetId] == true, `{id}: targets fallen or unknown unit {result.targetId}`)
+		for _, key in { "damage", "heal", "shield", "stunTurns" } do
+			local value = result[key]
+			check(value == nil or (finite(value) and value >= 1 and value % 1 == 0), `{id}: {key} is {value}`)
+		end
+		local hostile = string.sub(result.targetId, 1, 1) == "e"
+		check(hostile == (result.damage ~= nil), `{id}: damage on the wrong side`)
+		check(hostile or result.heal ~= nil or result.shield ~= nil, `{id}: empty ally result`)
+		check(result.stunTurns == nil or technique.kind == "stun", `{id}: stuns without being a stun`)
+	end
+	if technique.kind == "sweep" then
+		check(#first == 2, `{id}: sweep hits every living enemy`)
+	elseif technique.kind == "strike" then
+		check(#first == 1 and first[1].targetId == "e2", `{id}: strike picks the lowest-HP enemy`)
+	elseif technique.kind == "stun" then
+		check(first[1].stunTurns == Techniques.STUN_TURNS, `{id}: stun lands on a fresh target`)
+		enemies[1].stunGuard = 1
+		enemies[2].stunGuard = 1
+		local guarded = Techniques.resolve(technique, allies[1], allies, enemies, seeded(7))
+		check(guarded[1].stunTurns == nil, `{id}: stun ignores the guard`)
+	end
+	-- Degenerate fighters never produce NaN or infinite numbers.
+	local odd = { fighter("e1", 10, 0, 0) }
+	for _, result in Techniques.resolve(technique, fighter("a1", 1, 0, 0), { fighter("a1", 1, 0, 0) }, odd, seeded(1)) do
+		for _, key in { "damage", "heal", "shield" } do
+			check(result[key] == nil or finite(result[key]), `{id}: {key} is not finite for a 0 ATK caster`)
+		end
+	end
+	check(#Techniques.resolve(technique, allies[1], {}, {}, seeded(1)) == 0, `{id}: results with nobody on the field`)
+end
+
+-- Client-side sanitiser: clamps, drops junk, never throws.
+do
+	local clean = Techniques.sanitizeResults({
+		{ targetId = "e1", damage = 12.9, stunTurns = 99, hp = -5 },
+		{ targetId = 4, damage = 5 },
+		{ targetId = "a1", heal = 0 / 0, shield = math.huge, damage = -3 },
+		"junk",
+		{ targetId = "e2", damage = 1 },
+	})
+	check(#clean == 2, `sanitiser kept {#clean} entries`)
+	check(
+		clean[1].damage == 12 and clean[1].stunTurns == Techniques.STUN_TURNS and clean[1].hp == 0,
+		"sanitiser clamps"
+	)
+	check(clean[2].heal == nil and clean[2].shield == nil and clean[2].damage == nil, "sanitiser drops nan / inf")
+	check(#Techniques.sanitizeResults(nil) == 0 and #Techniques.sanitizeResults("x") == 0, "sanitiser on junk")
+	local many = {}
+	for index = 1, 50 do
+		many[index] = { targetId = "e1", damage = 1 }
+	end
+	check(#Techniques.sanitizeResults(many) == Techniques.MAX_RESULTS, "sanitiser caps the list")
+end
+
+-- Battle sim ----------------------------------------------------------------------------------------------
+
+type Stats = {
+	result: string,
+	rounds: number,
+	casts: number,
+	enemyStunned: number,
+	enemyTurns: number,
+	maxStreak: number,
+}
+
+local function fight(enemies: { any }, level: number, seed: number, roundCap: number): Stats
+	local random = seeded(seed)
+	local battle = BattleConfig.newBattle(BattleConfig.buildSquad(BattleConfig.StarterSquad, level), enemies)
+	local stats: Stats =
+		{ result = "timeout", rounds = roundCap, casts = 0, enemyStunned = 0, enemyTurns = 0, maxStreak = 0 }
+	local streak: { [string]: number } = {}
+	for round = 1, roundCap do
+		for _, actor in BattleConfig.turnOrder(battle) do
+			local stunned = actor.hp > 0 and actor.stun > 0
+			local action = BattleConfig.act(battle, actor, random)
+			if actor.side == "enemy" and actor.hp > 0 then
+				stats.enemyTurns += 1
+				streak[actor.uid] = if stunned then (streak[actor.uid] or 0) + 1 else 0
+				stats.maxStreak = math.max(stats.maxStreak, streak[actor.uid])
+				if stunned then
+					stats.enemyStunned += 1
+					check(action == nil, "a stunned unit still acted")
+				end
+			end
+			if action and action.kind == "technique" then
+				stats.casts += 1
+				check(Techniques.get(action.techniqueId) ~= nil, "cast of an unknown technique")
+				check(action.casterId == actor.uid and actor.energy == 0, "a cast empties the caster's meter")
+				check(#action.results >= 1, "a cast with no results")
+			end
+			for _, unit in battle.units do
+				check(
+					finite(unit.hp) and unit.hp >= 0 and unit.hp <= unit.maxHp,
+					`{unit.uid} hp {unit.hp} out of range (seed {seed})`
+				)
+				check(
+					finite(unit.energy) and unit.energy >= 0 and unit.energy <= Techniques.ENERGY_CAP,
+					`{unit.uid} energy {unit.energy} out of range`
+				)
+				check(finite(unit.shield) and unit.shield >= 0, `{unit.uid} shield {unit.shield}`)
+				check(unit.side == "ally" or unit.energy == 0, "a mob or boss built Inner Energy")
+			end
+			local outcome = BattleConfig.outcome(battle)
+			if outcome then
+				stats.result = outcome
+				stats.rounds = round
+				return stats
+			end
+		end
+	end
+	return stats
+end
+
+type Fixture = { name: string, level: number, cap: number, build: () -> { any } }
+local FIXTURES: { Fixture } = {
+	{
+		name = "idle stage 1 wave 5, Lv 1",
+		level = 1,
+		cap = BattleConfig.IDLE_ROUND_CAP,
+		build = function()
+			return BattleConfig.buildIdleWave(1, 5)
+		end,
+	},
+	{
+		name = "story 1 Iron Fang Gou, Lv 1",
+		level = 1,
+		cap = BattleConfig.STORY_ROUND_CAP,
+		build = function()
+			return BattleConfig.buildStoryEnemies(1)
+		end,
+	},
+	{
+		name = "story 5 Iron Blood Warlord, Lv 5",
+		level = 5,
+		cap = BattleConfig.STORY_ROUND_CAP,
+		build = function()
+			return BattleConfig.buildStoryEnemies(5)
+		end,
+	},
+	{
+		name = "story 10 Crimson Lotus Elder, Lv 9",
+		level = 9,
+		cap = BattleConfig.STORY_ROUND_CAP,
+		build = function()
+			return BattleConfig.buildStoryEnemies(10)
+		end,
+	},
+}
+
+local SEEDS = 200
+local balance = table.find(process.args, "--balance") ~= nil
+local totalCasts, stunned, turns, longest = 0, 0, 0, 0
+for _, fixture in FIXTURES do
+	local wins, rounds = 0, 0
+	for seed = 1, SEEDS do
+		local stats = fight(fixture.build(), fixture.level, seed, fixture.cap)
+		local again = fight(fixture.build(), fixture.level, seed, fixture.cap)
+		check(
+			stats.result == again.result and stats.rounds == again.rounds,
+			`{fixture.name}: seed {seed} is not deterministic`
+		)
+		wins += if stats.result == "victory" then 1 else 0
+		rounds += stats.rounds
+		totalCasts += stats.casts
+		stunned += stats.enemyStunned
+		turns += stats.enemyTurns
+		longest = math.max(longest, stats.maxStreak)
+	end
+	if balance then
+		print(
+			string.format(
+				"balance: %-36s win %5.1f%%  mean rounds %.2f",
+				fixture.name,
+				wins / SEEDS * 100,
+				rounds / SEEDS
+			)
+		)
+	end
+end
+check(totalCasts >= SEEDS, `only {totalCasts} casts across the fixtures`)
+check(longest <= Techniques.STUN_TURNS, `an enemy lost {longest} turns in a row to stuns`)
+check(turns > 0 and stunned / turns <= 0.34, `enemies lost {stunned}/{turns} turns to stuns`)
+-- Story bosses are not trivialised: the first boss still takes more than two rounds on average.
+do
+	local rounds = 0
+	for seed = 1, 50 do
+		rounds += fight(BattleConfig.buildStoryEnemies(1), 1, seed, BattleConfig.STORY_ROUND_CAP).rounds
+	end
+	check(rounds / 50 >= 3, `story 1 clears in {rounds / 50} rounds on average`)
+end
+
+print(`techniques: {checks} checks`)
+if #failures > 0 then
+	print(`techniques: {#failures} failure(s)`)
+	for index, message in failures do
+		if index > 20 then
+			break
+		end
+		print("  " .. message)
+	end
+	process.exit(1)
+end
+print("techniques: OK")
