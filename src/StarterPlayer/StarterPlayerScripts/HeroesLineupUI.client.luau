@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local BondConfig = require(ReplicatedStorage.BondConfig)
 local HeroLineupRemotes = require(ReplicatedStorage.HeroLineupRemotes)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
@@ -28,12 +29,12 @@ type Notice = HeroLineupRemotes.Notice
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local actionRemote = HeroLineupRemotes.getRemote(HeroLineupRemotes.ACTION)
-local syncRemote = HeroLineupRemotes.getRemote(HeroLineupRemotes.SYNC)
+-- Fetched in the background (see the end of the file): waiting here would block the whole panel, and the
+-- Heroes medallion would light up over nothing, whenever the server is slow to create the remotes.
+local actionRemote: RemoteEvent? = nil
 local Actions = HeroLineupRemotes.Actions
 local EMPTY = HeroLineupRemotes.EMPTY_SLOT
 local PANEL_NAME = HeroLineupRemotes.PANEL_NAME
-local ACTIVE_PANEL = HeroLineupRemotes.Attributes.ActivePanel
 
 local rgb = Color3.fromRGB
 local C = {
@@ -133,7 +134,7 @@ local function label(parent: Instance, text: string, props: { [string]: any }?):
 		BackgroundTransparency = 1,
 		Text = text,
 		FontFace = SANS,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.Ink,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
@@ -160,7 +161,7 @@ local function button(
 	local b = new("TextButton", {
 		Text = text,
 		FontFace = SANS_BOLD,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.White,
 		BackgroundColor3 = color,
 		AutoButtonColor = true,
@@ -191,7 +192,9 @@ local function formatNumber(value: number): string
 end
 
 local function send(action: string, ...: any)
-	actionRemote:FireServer(action, ...)
+	if actionRemote then
+		actionRemote:FireServer(action, ...)
+	end
 end
 
 local function getHeroState(heroId: string): HeroLineupRemotes.HeroView?
@@ -263,8 +266,8 @@ local function factionSeal(parent: Instance, factionId: string, diameter: number
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextColor3 = C.White,
 		TextTransparency = if dim then 0.5 else 0,
-		FontFace = SERIF_BOLD,
-		TextSize = math.floor(diameter * 0.6),
+		FontFace = UITheme.Faces.Hanzi,
+		TextSize = math.floor(diameter * 0.62),
 		ZIndex = 2,
 	})
 	return seal
@@ -558,15 +561,17 @@ local screenGui = new("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, playerGui)
 
-local panel = new("CanvasGroup", {
+-- A plain Frame, not a CanvasGroup faded in from GroupTransparency = 1: the panel must be on screen the
+-- moment PanelRouter shows it, even if the first render fails.
+local panel = new("Frame", {
 	Name = "Panel",
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
 	Size = UDim2.fromOffset(PANEL_SIZE.X, PANEL_SIZE.Y),
 	BackgroundColor3 = C.Parchment,
-	GroupTransparency = 1,
-	Visible = false,
+	Active = true,
 }, screenGui)
+local backdrop = PanelRouter.backdrop(screenGui)
 corner(panel, 4)
 stroke(panel, C.Lacquer, 3, 0)
 MurimFrame.dress(panel, { rollers = false })
@@ -608,7 +613,7 @@ local walletLabel = label(header, "", {
 	Size = UDim2.fromOffset(280, HEADER_HEIGHT),
 	TextXAlignment = Enum.TextXAlignment.Right,
 	FontFace = SANS_BOLD,
-	TextSize = 14,
+	TextSize = 15,
 	TextColor3 = C.GoldPale,
 	ZIndex = 6,
 })
@@ -635,7 +640,7 @@ local toast = new("TextLabel", {
 	BackgroundTransparency = 1,
 	TextTransparency = 1,
 	FontFace = SANS_BOLD,
-	TextSize = 14,
+	TextSize = 15,
 	TextColor3 = C.GoldPale,
 	Text = "",
 	ZIndex = 40,
@@ -680,9 +685,7 @@ local backButton = button(
 backButton.ZIndex = 7
 backButton.TextColor3 = C.GoldPale
 
-local closeButton = button(header, "X", C.Crimson, UDim2.fromOffset(36, 36), UDim2.new(1, -48, 0, 8), function()
-	setOpen(false)
-end)
+local closeButton = button(header, "X", C.Crimson, UDim2.fromOffset(36, 36), UDim2.new(1, -48, 0, 8), function() end)
 MurimFrame.closeSeal(closeButton)
 MurimFrame.plaque(header)
 closeButton.ZIndex = 7
@@ -871,7 +874,7 @@ local searchBox = new("TextBox", {
 	PlaceholderColor3 = C.InkSoft,
 	Text = "",
 	FontFace = SANS,
-	TextSize = 14,
+	TextSize = 15,
 	TextColor3 = C.Ink,
 	ClearTextOnFocus = false,
 	TextXAlignment = Enum.TextXAlignment.Left,
@@ -890,7 +893,7 @@ local ownedLabel = label(ownedPill, "Owned 0 / 16", {
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = C.GoldPale,
 	FontFace = SANS_BOLD,
-	TextSize = 14,
+	TextSize = 15,
 })
 
 button(rightPanel, "Archive", C.LacquerSoft, UDim2.fromOffset(86, 32), UDim2.fromOffset(300, 10), function()
@@ -1024,7 +1027,7 @@ local function renderSlots()
 				TextWrapped = false,
 				ZIndex = 5,
 			})
-			new("UITextSizeConstraint", { MaxTextSize = 14 }, tagText)
+			new("UITextSizeConstraint", { MaxTextSize = 15 }, tagText)
 			local open = new("TextButton", {
 				BackgroundTransparency = 1,
 				Text = "",
@@ -1038,7 +1041,7 @@ local function renderSlots()
 				send(Actions.RemoveSlot, slot)
 			end)
 			remove.ZIndex = 7
-			remove.TextSize = 14
+			remove.TextSize = 15
 		else
 			label(holder, "+", {
 				AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1068,7 +1071,7 @@ local function renderActiveBonds()
 		label(bondPills, "No bonds yet. Field 2 heroes of one faction or style.", {
 			TextColor3 = C.InkSoft,
 			FontFace = SANS,
-			TextSize = 14,
+			TextSize = 15,
 		})
 		return
 	end
@@ -1079,27 +1082,27 @@ local function renderActiveBonds()
 		local seal = frame(p, {
 			AnchorPoint = Vector2.new(0, 0.5),
 			Position = UDim2.new(0, 5, 0.5, 0),
-			Size = UDim2.fromOffset(34, 34),
+			Size = UDim2.fromOffset(38, 38),
 			BackgroundColor3 = bond.color,
 		})
 		round(seal)
 		label(seal, bond.hanzi, {
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextColor3 = C.White,
-			FontFace = SERIF_BOLD,
-			TextSize = 20,
+			FontFace = UITheme.Faces.Hanzi,
+			TextSize = UITheme.TextSize.HanziMin,
 		})
 		label(p, `{bond.name} ({bond.tierCount})`, {
 			Position = UDim2.fromOffset(46, 3),
 			Size = UDim2.new(1, -52, 0, 20),
 			FontFace = SANS_BOLD,
-			TextSize = 14,
+			TextSize = 15,
 		})
 		label(p, BondConfig.describeBonus(bond.bonus), {
 			Position = UDim2.fromOffset(46, 21),
 			Size = UDim2.new(1, -52, 0, 18),
 			FontFace = SANS,
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.JadeDeep,
 		})
 	end
@@ -1156,7 +1159,7 @@ local function buildHeroCard(parent: Instance, hero: Hero, order: number)
 		Position = UDim2.fromOffset(8, 137),
 		Size = UDim2.new(1, -16, 0, 16),
 		FontFace = SANS,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.InkSoft,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		TextWrapped = false,
@@ -1215,7 +1218,7 @@ local function buildHeroCard(parent: Instance, hero: Hero, order: number)
 			Size = UDim2.new(1, 0, 0, 18),
 			TextXAlignment = Enum.TextXAlignment.Center,
 			FontFace = SANS,
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.Parchment,
 			ZIndex = 8,
 		})
@@ -1282,7 +1285,7 @@ local function renderFactionPills()
 			end
 		)
 		b.LayoutOrder = order
-		b.TextSize = 14
+		b.TextSize = 15
 		b.TextColor3 = if active then C.White else C.Ink
 		round(b)
 	end
@@ -1375,7 +1378,7 @@ local function renderBondsPopup()
 		local seal = frame(row, {
 			AnchorPoint = Vector2.new(0, 0.5),
 			Position = UDim2.new(0, 8, 0.5, 0),
-			Size = UDim2.fromOffset(38, 38),
+			Size = UDim2.fromOffset(40, 40),
 			BackgroundColor3 = bond.color,
 			BackgroundTransparency = if entry.activeTier then 0 else 0.45,
 			ZIndex = 34,
@@ -1384,8 +1387,8 @@ local function renderBondsPopup()
 		label(seal, bond.hanzi, {
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextColor3 = C.White,
-			FontFace = SERIF_BOLD,
-			TextSize = 22,
+			FontFace = UITheme.Faces.Hanzi,
+			TextSize = UITheme.TextSize.HanziMin,
 			ZIndex = 35,
 		})
 		local maxCount = bond.tiers[#bond.tiers].count
@@ -1400,7 +1403,7 @@ local function renderBondsPopup()
 			Position = UDim2.fromOffset(56, 26),
 			Size = UDim2.fromOffset(250, 20),
 			FontFace = SANS,
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.InkSoft,
 			ZIndex = 34,
 		})
@@ -1410,7 +1413,7 @@ local function renderBondsPopup()
 				Position = UDim2.fromOffset(300, 4 + (index - 1) * 22),
 				Size = UDim2.fromOffset(330, 22),
 				FontFace = if reached then SANS_BOLD else SANS,
-				TextSize = 14,
+				TextSize = 15,
 				TextColor3 = if reached then C.JadeDeep else C.InkSoft,
 				ZIndex = 34,
 			})
@@ -1422,7 +1425,7 @@ local bondsButton = button(bondsButtonHolder, "Bonds", C.JadeButton, UDim2.fromS
 	renderBondsPopup()
 	bondsOverlay.Visible = true
 end)
-bondsButton.TextSize = 14
+bondsButton.TextSize = 15
 
 -- View 2: Hero detail ----------------------------------------------------------------------------
 
@@ -1529,7 +1532,7 @@ local function statBox(parent: Instance, stat: string, value: number, x: number)
 		Position = UDim2.fromOffset(10, 4),
 		Size = UDim2.new(1, -20, 0, 18),
 		FontFace = SANS_BOLD,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.White,
 		TextTransparency = 0.15,
 	})
@@ -1573,12 +1576,11 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 			0
 		)
 		gradient(medallion, Color3.new(1, 1, 1), Color3.new(0.65, 0.65, 0.65))
-		label(medallion, if index == 1 then "技" else HeroRoster.Styles[hero.style].hanzi, {
+		local styleGlyph = label(medallion, if index == 1 then "技" else HeroRoster.Styles[hero.style].hanzi, {
 			TextXAlignment = Enum.TextXAlignment.Center,
-			FontFace = SERIF_BOLD,
 			TextSize = 30,
-			TextColor3 = C.White,
 		})
+		UITheme.applyHanzi(styleGlyph, 30)
 		if not unlocked then
 			local lock = frame(medallion, {
 				Size = UDim2.fromScale(1, 1),
@@ -1590,7 +1592,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 			label(lock, `LOCKED\n{skill.tag}`, {
 				TextXAlignment = Enum.TextXAlignment.Center,
 				FontFace = SANS_BOLD,
-				TextSize = 14,
+				TextSize = 15,
 				TextColor3 = C.GoldPale,
 				ZIndex = 4,
 			})
@@ -1600,7 +1602,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 			Size = UDim2.fromOffset(142, 18),
 			TextXAlignment = Enum.TextXAlignment.Center,
 			FontFace = SANS_BOLD,
-			TextSize = 14,
+			TextSize = 15,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			TextWrapped = false,
 		})
@@ -1609,7 +1611,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 			Size = UDim2.fromOffset(142, 14),
 			TextXAlignment = Enum.TextXAlignment.Center,
 			FontFace = SANS,
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.InkSoft,
 		})
 		medallion.Activated:Connect(function()
@@ -1628,7 +1630,7 @@ local function skillMedallions(parent: Instance, hero: Hero, level: number)
 		Position = UDim2.fromOffset(12, 0),
 		Size = UDim2.new(1, -24, 1, 0),
 		FontFace = SANS,
-		TextSize = 14,
+		TextSize = 15,
 	})
 end
 
@@ -1648,7 +1650,7 @@ local function renderUpgradeTab(content: Frame, hero: Hero, state: HeroLineupRem
 		{
 			Position = UDim2.fromOffset(14, 10),
 			Size = UDim2.new(1, -28, 0, 40),
-			TextSize = 14,
+			TextSize = 15,
 		}
 	)
 	button(
@@ -1687,7 +1689,7 @@ local function renderUpgradeTab(content: Frame, hero: Hero, state: HeroLineupRem
 	label(content, "Level Max buys as many levels as your Coins allow. Passives unlock at Lv 25, 100 and 200.", {
 		Position = UDim2.fromOffset(14, 120),
 		Size = UDim2.new(1, -28, 0, 40),
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.InkSoft,
 	})
 end
@@ -1706,26 +1708,26 @@ local function renderGearTab(content: Frame, hero: Hero, state: HeroLineupRemote
 		stroke(seal, C.Gold, 1.5, 0.1)
 		label(seal, slot.hanzi, {
 			TextXAlignment = Enum.TextXAlignment.Center,
-			FontFace = SERIF_BOLD,
-			TextSize = 22,
+			FontFace = UITheme.Faces.Hanzi,
+			TextSize = UITheme.TextSize.HanziMin,
 			TextColor3 = C.GoldPale,
 		})
 		label(content, `{slot.name}  +{level} / {HeroRoster.MAX_GEAR_LEVEL}`, {
 			Position = UDim2.fromOffset(62, y),
 			Size = UDim2.fromOffset(140, 18),
 			FontFace = SANS_BOLD,
-			TextSize = 14,
+			TextSize = 15,
 		})
 		label(content, `{BondConfig.describeBonus(slot.bonus)} per level`, {
 			Position = UDim2.fromOffset(62, y + 18),
 			Size = UDim2.fromOffset(140, 16),
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.InkSoft,
 		})
 		label(content, GearPanel.getEquippedName(hero.id, slot.id), {
 			Position = UDim2.fromOffset(62, y + 34),
 			Size = UDim2.fromOffset(140, 16),
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.Maroon,
 			TextWrapped = false,
 			TextTruncate = Enum.TextTruncate.AtEnd,
@@ -1779,7 +1781,7 @@ local function renderStarTab(content: Frame, hero: Hero, state: HeroLineupRemote
 			Position = UDim2.fromOffset(14 + ((index - 1) % 2) * 200, 40 + math.floor((index - 1) / 2) * 24),
 			Size = UDim2.fromOffset(196, 22),
 			FontFace = SANS_BOLD,
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = STAT_COLORS[stat],
 		})
 	end
@@ -1789,7 +1791,7 @@ local function renderStarTab(content: Frame, hero: Hero, state: HeroLineupRemote
 		{
 			Position = UDim2.fromOffset(14, 96),
 			Size = UDim2.new(1, -28, 0, 36),
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.InkSoft,
 		}
 	)
@@ -1823,7 +1825,7 @@ local function renderAscendTab(content: Frame, hero: Hero, state: HeroLineupRemo
 		label(content, `{hero.name} has walked every gate. Level cap {HeroRoster.getLevelCap(state.stars, tier)}.`, {
 			Position = UDim2.fromOffset(14, 44),
 			Size = UDim2.new(1, -28, 0, 40),
-			TextSize = 14,
+			TextSize = 15,
 		})
 		return
 	end
@@ -1835,14 +1837,14 @@ local function renderAscendTab(content: Frame, hero: Hero, state: HeroLineupRemo
 		Position = UDim2.fromOffset(14, 38),
 		Size = UDim2.fromOffset(200, 20),
 		FontFace = SANS_BOLD,
-		TextSize = 14,
+		TextSize = 15,
 	})
 	for index, stat in { "ATK", "HP", "DEF" } do
 		label(content, `{stat}  {formatNumber(current[stat])} → {formatNumber(nextStats[stat])}`, {
 			Position = UDim2.fromOffset(14 + ((index - 1) % 2) * 200, 60 + math.floor((index - 1) / 2) * 20),
 			Size = UDim2.fromOffset(196, 20),
 			FontFace = SANS_BOLD,
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = STAT_COLORS[stat],
 		})
 	end
@@ -1857,7 +1859,7 @@ local function renderAscendTab(content: Frame, hero: Hero, state: HeroLineupRemo
 	label(content, requirement, {
 		Position = UDim2.fromOffset(14, 104),
 		Size = UDim2.fromOffset(250, 36),
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = if atCap and hasStars then C.JadeDeep else C.InkSoft,
 	})
 	button(
@@ -1918,7 +1920,7 @@ local function renderAscendPanel(parent: Instance, hero: Hero, state: HeroLineup
 		Size = UDim2.new(1, 0, 0, 20),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		FontFace = SANS_BOLD,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.Parchment,
 	})
 	label(
@@ -1929,7 +1931,7 @@ local function renderAscendPanel(parent: Instance, hero: Hero, state: HeroLineup
 			Size = UDim2.new(1, 0, 0, 20),
 			TextXAlignment = Enum.TextXAlignment.Center,
 			FontFace = SANS,
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.GoldPale,
 		}
 	)
@@ -2080,7 +2082,7 @@ local function renderDetail()
 			{
 				Position = UDim2.fromOffset(14, 10),
 				Size = UDim2.new(1, -28, 0, 60),
-				TextSize = 14,
+				TextSize = 15,
 			}
 		)
 	end
@@ -2120,7 +2122,7 @@ local archiveSearchBox = new("TextBox", {
 	PlaceholderColor3 = C.InkSoft,
 	Text = "",
 	FontFace = SANS,
-	TextSize = 14,
+	TextSize = 15,
 	TextColor3 = C.Ink,
 	ClearTextOnFocus = false,
 	TextXAlignment = Enum.TextXAlignment.Left,
@@ -2187,7 +2189,7 @@ local chestLabel = label(chestButton, "Claim reward", {
 	Position = UDim2.fromOffset(52, 0),
 	Size = UDim2.new(1, -58, 1, 0),
 	FontFace = SANS_BOLD,
-	TextSize = 14,
+	TextSize = 15,
 	TextColor3 = C.White,
 })
 chestButton.Activated:Connect(function()
@@ -2272,7 +2274,7 @@ local function renderArchive()
 				Size = UDim2.new(1, -8, 0, 20),
 				TextXAlignment = Enum.TextXAlignment.Center,
 				FontFace = SERIF_BOLD,
-				TextSize = 14,
+				TextSize = 15,
 				TextTruncate = Enum.TextTruncate.AtEnd,
 				TextWrapped = false,
 				TextColor3 = if state then C.Ink else C.TanDeep,
@@ -2310,7 +2312,7 @@ local function renderArchive()
 			Position = UDim2.fromOffset(42, 0),
 			Size = UDim2.new(1, -46, 1, 0),
 			FontFace = SANS_BOLD,
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.GoldPale,
 		})
 	end
@@ -2321,7 +2323,7 @@ local function renderArchive()
 		Position = UDim2.fromOffset(650, 4),
 		Size = UDim2.new(1, -650, 1, -8),
 		TextColor3 = C.Parchment,
-		TextSize = 14,
+		TextSize = 15,
 	})
 end
 
@@ -2366,36 +2368,20 @@ setOpen = function(open: boolean)
 	isOpen = open
 	if open then
 		updateScale()
-		panel.Visible = true
 		view = "lineup"
-		render()
-		TweenService:Create(panel, FADE, { GroupTransparency = 0 }):Play()
 		send(Actions.Sync)
+		render()
 	else
 		bondsOverlay.Visible = false
-		local fade = TweenService:Create(panel, FADE, { GroupTransparency = 1 })
-		fade.Completed:Connect(function()
-			if not isOpen then
-				panel.Visible = false
-			end
-		end)
-		fade:Play()
-		if player:GetAttribute(ACTIVE_PANEL) == PANEL_NAME then
-			player:SetAttribute(ACTIVE_PANEL, "")
-		end
 	end
 end
-
-player:GetAttributeChangedSignal(ACTIVE_PANEL):Connect(function()
-	setOpen(player:GetAttribute(ACTIVE_PANEL) == PANEL_NAME)
-end)
 
 local camera = Workspace.CurrentCamera
 if camera then
 	camera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
 end
 
-syncRemote.OnClientEvent:Connect(function(nextSnapshot: Snapshot, notice: Notice?)
+local function onSync(nextSnapshot: Snapshot, notice: Notice?)
 	snapshot = nextSnapshot
 	if selectedHeroId and view == "detail" and not HeroRoster.getHero(selectedHeroId) then
 		view = "lineup"
@@ -2404,7 +2390,7 @@ syncRemote.OnClientEvent:Connect(function(nextSnapshot: Snapshot, notice: Notice
 	if notice and isOpen then
 		showNotice(notice)
 	end
-end)
+end
 
 GearPanel.onChanged(function()
 	if isOpen and view == "detail" and detailTab == "Gear" then
@@ -2439,5 +2425,20 @@ task.spawn(function()
 	economySync:FireServer()
 end)
 
-send(Actions.Sync)
-setOpen(player:GetAttribute(ACTIVE_PANEL) == PANEL_NAME)
+PanelRouter.register(PANEL_NAME, {
+	roots = { backdrop, panel },
+	close = { closeButton, backdrop },
+	onOpen = function()
+		setOpen(true)
+	end,
+	onClose = function()
+		setOpen(false)
+	end,
+})
+
+task.spawn(function()
+	local syncRemote = HeroLineupRemotes.getRemote(HeroLineupRemotes.SYNC)
+	syncRemote.OnClientEvent:Connect(onSync)
+	actionRemote = HeroLineupRemotes.getRemote(HeroLineupRemotes.ACTION)
+	send(Actions.Sync)
+end)

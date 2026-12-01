@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
 local HeroSpriteAssets = require(ReplicatedStorage.HeroSpriteAssets)
@@ -30,7 +31,6 @@ local syncRemote = SummoningRemotes.getRemote(SummoningRemotes.SYNC)
 local resultRemote = SummoningRemotes.getRemote(SummoningRemotes.RESULT)
 local Actions = SummoningRemotes.Actions
 local PANEL_NAME = SummoningRemotes.PANEL_NAME
-local ACTIVE_PANEL = SummoningRemotes.ACTIVE_PANEL_ATTRIBUTE
 
 local rgb = Color3.fromRGB
 local C = {
@@ -129,7 +129,7 @@ local function label(parent: Instance, text: string, props: { [string]: any }?):
 		BackgroundTransparency = 1,
 		Text = text,
 		FontFace = SANS,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.Ink,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
@@ -200,8 +200,9 @@ local panel = new("CanvasGroup", {
 	Size = UDim2.fromOffset(PANEL_SIZE.X, PANEL_SIZE.Y),
 	BackgroundColor3 = C.Parchment,
 	GroupTransparency = 1,
-	Visible = false,
+	Active = true,
 }, screenGui)
+local backdrop = PanelRouter.backdrop(screenGui)
 corner(panel, 4)
 border(panel, C.Lacquer, 3)
 MurimFrame.dress(panel, { rollers = false })
@@ -304,7 +305,7 @@ border(scrollMargin, C.Lacquer, 1, 0.6)
 label(scroll, verticalText("招賢令"), {
 	Position = UDim2.fromOffset(28, 30),
 	Size = UDim2.fromOffset(70, 210),
-	FontFace = SERIF_BOLD,
+	FontFace = UITheme.Faces.Hanzi,
 	TextSize = 56,
 	TextColor3 = C.Lacquer,
 	TextXAlignment = Enum.TextXAlignment.Center,
@@ -339,7 +340,7 @@ local sealGlyph = label(seal, "令", {
 	TextSize = 30,
 	TextColor3 = C.Cream,
 })
-outline(sealGlyph, 1)
+UITheme.applyHanzi(sealGlyph, 30)
 
 frame(scroll, {
 	Position = UDim2.fromOffset(28, 254),
@@ -351,7 +352,7 @@ label(scroll, "SUMMON RATES", {
 	Position = UDim2.fromOffset(28, 262),
 	Size = UDim2.new(1, -56, 0, 22),
 	FontFace = SANS_BOLD,
-	TextSize = 14,
+	TextSize = 15,
 	TextColor3 = C.InkSoft,
 })
 for index = #HeroRoster.RarityOrder, 1, -1 do
@@ -388,7 +389,7 @@ label(
 		Position = UDim2.fromOffset(28, 412),
 		Size = UDim2.new(1, -56, 0, 66),
 		FontFace = SERIF,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.InkSoft,
 		TextYAlignment = Enum.TextYAlignment.Top,
 	}
@@ -423,7 +424,7 @@ local function section(y: number, height: number, caption: string): Frame
 	local tabText = label(tab, caption, {
 		TextXAlignment = Enum.TextXAlignment.Center,
 		FontFace = SANS_BOLD,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.GoldPale,
 		ZIndex = 3,
 	})
@@ -446,7 +447,7 @@ local treasuryGlyph = label(treasurySeal, "令", {
 	TextSize = 36,
 	TextColor3 = C.Cream,
 })
-outline(treasuryGlyph, 1.5)
+UITheme.applyHanzi(treasuryGlyph, 36)
 local edictCount = label(treasury, "—", {
 	Position = UDim2.fromOffset(96, 20),
 	Size = UDim2.fromOffset(200, 42),
@@ -466,7 +467,7 @@ local edictTimer = label(treasury, "", {
 	Position = UDim2.new(1, -18, 0, 26),
 	Size = UDim2.fromOffset(210, 52),
 	FontFace = SANS,
-	TextSize = 14,
+	TextSize = 15,
 	TextColor3 = C.InkSoft,
 	TextXAlignment = Enum.TextXAlignment.Right,
 })
@@ -496,7 +497,7 @@ local pityCount = label(fate, "", {
 	Position = UDim2.fromOffset(18, 76),
 	Size = UDim2.new(0.5, -18, 0, 28),
 	FontFace = SANS_BOLD,
-	TextSize = 14,
+	TextSize = 15,
 	TextColor3 = C.InkSoft,
 })
 local totalLabel = label(fate, "", {
@@ -504,7 +505,7 @@ local totalLabel = label(fate, "", {
 	Position = UDim2.new(1, -18, 0, 76),
 	Size = UDim2.new(0.5, -18, 0, 28),
 	FontFace = SANS,
-	TextSize = 14,
+	TextSize = 15,
 	TextColor3 = C.InkSoft,
 	TextXAlignment = Enum.TextXAlignment.Right,
 })
@@ -528,7 +529,7 @@ local function summonButton(x: UDim, count: number, title: string, caption: stri
 		Position = UDim2.fromOffset(10, 52),
 		Size = UDim2.new(1, -20, 0, 30),
 		FontFace = SANS_BOLD,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.Cream,
 		TextXAlignment = Enum.TextXAlignment.Center,
 	})
@@ -585,7 +586,7 @@ local toast = label(column, "", {
 	BackgroundTransparency = 1,
 	TextTransparency = 1,
 	FontFace = SANS_BOLD,
-	TextSize = 14,
+	TextSize = 15,
 	TextColor3 = C.GoldPale,
 	TextXAlignment = Enum.TextXAlignment.Center,
 	ZIndex = 20,
@@ -718,7 +719,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 	local bandText = label(band, string.upper(rarity.label), {
 		TextXAlignment = Enum.TextXAlignment.Center,
 		FontFace = SANS_BOLD,
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.Cream,
 		ZIndex = 35,
 	})
@@ -729,7 +730,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.new(1, -2, 0, 22),
 			Size = UDim2.fromOffset(92, 92),
-			FontFace = SERIF_BOLD,
+			FontFace = UITheme.Faces.Hanzi,
 			TextSize = 84,
 			TextColor3 = faction.color,
 			TextTransparency = 0.82,
@@ -798,7 +799,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 	if pull.isNew then
 		local stamp = frame(sheet, {
 			Position = UDim2.fromOffset(10, 136),
-			Size = UDim2.fromOffset(30, 30),
+			Size = UDim2.fromOffset(40, 40),
 			BackgroundColor3 = C.Seal,
 			Rotation = -6,
 			ZIndex = 35,
@@ -808,14 +809,14 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 		local stampGlyph = label(stamp, "新", {
 			TextXAlignment = Enum.TextXAlignment.Center,
 			FontFace = SERIF_BOLD,
-			TextSize = 18,
+			TextSize = 26,
 			TextColor3 = C.Cream,
 			ZIndex = 36,
 		})
-		outline(stampGlyph, 1)
+		UITheme.applyHanzi(stampGlyph, 26)
 		label(sheet, "New hero", {
-			Position = UDim2.fromOffset(48, 136),
-			Size = UDim2.new(1, -54, 0, 30),
+			Position = UDim2.fromOffset(58, 141),
+			Size = UDim2.new(1, -64, 0, 30),
 			FontFace = SERIF_BOLD,
 			TextSize = 15,
 			TextColor3 = C.Seal,
@@ -827,7 +828,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 			Position = UDim2.fromOffset(10, 132),
 			Size = UDim2.new(1, -20, 0, 18),
 			FontFace = SANS_BOLD,
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.Ink,
 			ZIndex = 35,
 		})
@@ -849,7 +850,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 			Position = UDim2.fromOffset(10, 160),
 			Size = UDim2.new(1, -20, 0, 16),
 			FontFace = SANS,
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.InkSoft,
 			ZIndex = 35,
 		})
@@ -868,7 +869,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 		local fateText = label(fateTag, "FATE", {
 			TextXAlignment = Enum.TextXAlignment.Center,
 			FontFace = SANS_BOLD,
-			TextSize = 14,
+			TextSize = 15,
 			TextColor3 = C.GoldPale,
 			ZIndex = 38,
 		})
@@ -1040,7 +1041,6 @@ local function setOpen(open: boolean)
 	isOpen = open
 	if open then
 		updateScale()
-		panel.Visible = true
 		render()
 		updateTimer()
 		TweenService:Create(panel, FADE, { GroupTransparency = 0 }):Play()
@@ -1049,16 +1049,7 @@ local function setOpen(open: boolean)
 		if revealing then
 			finishReveal()
 		end
-		local fade = TweenService:Create(panel, FADE, { GroupTransparency = 1 })
-		fade.Completed:Connect(function()
-			if not isOpen then
-				panel.Visible = false
-			end
-		end)
-		fade:Play()
-		if player:GetAttribute(ACTIVE_PANEL) == PANEL_NAME then
-			player:SetAttribute(ACTIVE_PANEL, "")
-		end
+		TweenService:Create(panel, FADE, { GroupTransparency = 1 }):Play()
 	end
 end
 
@@ -1068,14 +1059,6 @@ skipRow.Activated:Connect(function()
 		finishReveal()
 	end
 	render()
-end)
-
-closeButton.Activated:Connect(function()
-	setOpen(false)
-end)
-
-player:GetAttributeChangedSignal(ACTIVE_PANEL):Connect(function()
-	setOpen(player:GetAttribute(ACTIVE_PANEL) == PANEL_NAME)
 end)
 
 local camera = Workspace.CurrentCamera
@@ -1122,4 +1105,14 @@ task.spawn(function()
 end)
 
 send(Actions.Sync)
-setOpen(player:GetAttribute(ACTIVE_PANEL) == PANEL_NAME)
+PanelRouter.register(PANEL_NAME, {
+	roots = { backdrop, panel },
+	close = { closeButton, backdrop },
+	closeDelay = FADE.Time,
+	onOpen = function()
+		setOpen(true)
+	end,
+	onClose = function()
+		setOpen(false)
+	end,
+})

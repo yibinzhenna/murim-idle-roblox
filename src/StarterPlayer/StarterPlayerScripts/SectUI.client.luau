@@ -12,6 +12,7 @@ local Realms = require(ReplicatedStorage.Shared.Realms)
 local SectConfig = require(ReplicatedStorage.Shared.SectConfig)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
 type Snapshot = SectConfig.Snapshot
 
@@ -108,8 +109,9 @@ panel.Position = HIDDEN_POSITION
 panel.Size = UDim2.fromOffset(360, 420)
 panel.BackgroundColor3 = Colors.Parchment
 panel.GroupTransparency = 1
-panel.Visible = false
+panel.Active = true
 panel.Parent = screenGui
+local backdrop = PanelRouter.backdrop(screenGui, 0.7)
 corner(panel, UITheme.Sizes.CornerRadius)
 stroke(panel, Colors.GoldMuted, 0.2)
 
@@ -318,24 +320,26 @@ end
 local function setOpen(open: boolean)
 	isOpen = open
 	if open then
-		panel.Visible = true
 		render()
 		send(Actions.Sync)
 		TweenService:Create(panel, FADE, { GroupTransparency = 0, Position = SHOWN_POSITION }):Play()
 	else
-		local fade = TweenService:Create(panel, FADE, { GroupTransparency = 1, Position = HIDDEN_POSITION })
-		fade.Completed:Connect(function()
-			if not isOpen then
-				panel.Visible = false
-			end
-		end)
-		fade:Play()
+		TweenService:Create(panel, FADE, { GroupTransparency = 1, Position = HIDDEN_POSITION }):Play()
 	end
 end
 
-toggle.Activated:Connect(function()
-	setOpen(not isOpen)
-end)
+PanelRouter.register("Sect", {
+	roots = { backdrop, panel },
+	button = toggle,
+	close = { backdrop },
+	closeDelay = FADE.Time,
+	onOpen = function()
+		setOpen(true)
+	end,
+	onClose = function()
+		setOpen(false)
+	end,
+})
 
 -- Server -> client data is still checked; malformed payloads are ignored.
 local function readSnapshot(payload: unknown): Snapshot?

@@ -304,7 +304,7 @@ local function build(): Refs
 		Size = UDim2.fromOffset(24, 20),
 		Position = UDim2.new(1, -34, 1, -26),
 		Text = "▼",
-		TextSize = 14,
+		TextSize = 15,
 		TextColor3 = C.InkSoft,
 		Visible = false,
 	})

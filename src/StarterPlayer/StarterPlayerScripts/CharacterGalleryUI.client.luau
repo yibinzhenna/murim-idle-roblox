@@ -14,6 +14,7 @@ local CharacterArt = require(ReplicatedStorage.Shared.CharacterArt)
 local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
 type CharacterProfile = CharacterArt.CharacterProfile
 
@@ -90,7 +91,7 @@ local function newButton(
 	button.AutoButtonColor = false
 	button.Text = text
 	button.FontFace = Faces.Button
-	button.TextSize = 14
+	button.TextSize = 15
 	button.TextColor3 = Colors.Parchment
 	button.Parent = parent
 	addCorner(button, 5)
@@ -142,7 +143,6 @@ backdrop.BackgroundTransparency = 1
 backdrop.BorderSizePixel = 0
 backdrop.AutoButtonColor = false
 backdrop.Text = ""
-backdrop.Visible = false
 backdrop.ZIndex = 5
 backdrop.Parent = screenGui
 
@@ -154,7 +154,7 @@ panel.Size = UDim2.fromOffset(PANEL_SIZE.X, PANEL_SIZE.Y)
 panel.BackgroundColor3 = Colors.Lacquer
 panel.BorderSizePixel = 0
 panel.GroupTransparency = 1
-panel.Visible = false
+panel.Active = true
 panel.ZIndex = 6
 panel.Parent = screenGui
 addCorner(panel, 4)
@@ -271,7 +271,7 @@ local nameLabel =
 local titleLabel =
 	newLabel("Title", detail, UDim2.fromOffset(16, 258), UDim2.fromOffset(328, 20), "", Faces.Display, 17, Colors.Ink)
 local sectLabel =
-	newLabel("Sect", detail, UDim2.fromOffset(16, 286), UDim2.fromOffset(328, 18), "", Faces.Body, 13, Colors.InkSoft)
+	newLabel("Sect", detail, UDim2.fromOffset(16, 286), UDim2.fromOffset(328, 18), "", Faces.Body, 15, Colors.InkSoft)
 local elementLabel = newLabel(
 	"Element",
 	detail,
@@ -279,16 +279,16 @@ local elementLabel = newLabel(
 	UDim2.fromOffset(328, 18),
 	"",
 	Faces.Body,
-	13,
+	15,
 	Colors.InkSoft
 )
 local weaponLabel =
-	newLabel("Weapon", detail, UDim2.fromOffset(16, 322), UDim2.fromOffset(328, 18), "", Faces.Body, 13, Colors.InkSoft)
+	newLabel("Weapon", detail, UDim2.fromOffset(16, 322), UDim2.fromOffset(328, 18), "", Faces.Body, 15, Colors.InkSoft)
 local rarityLabel =
 	newLabel("Rarity", detail, UDim2.fromOffset(16, 340), UDim2.fromOffset(328, 18), "", Faces.Body, 13, GOLD)
 
 local bioLabel =
-	newLabel("Bio", detail, UDim2.fromOffset(16, 366), UDim2.fromOffset(328, 66), "", Faces.Body, 13, Colors.Ink)
+	newLabel("Bio", detail, UDim2.fromOffset(16, 366), UDim2.fromOffset(328, 66), "", Faces.Body, 15, Colors.Ink)
 bioLabel.TextWrapped = true
 bioLabel.TextYAlignment = Enum.TextYAlignment.Top
 bioLabel.TextTransparency = 0.12
@@ -300,7 +300,7 @@ newLabel(
 	UDim2.fromOffset(70, 22),
 	"Palette",
 	Faces.Body,
-	12,
+	15,
 	Colors.InkSoft
 )
 local swatches: { Frame } = {}
@@ -433,20 +433,15 @@ local function fitScale(): number
 end
 
 local isOpen = false
-local transitionId = 0
 
 local function setOpen(open: boolean)
 	if isOpen == open then
 		return
 	end
 	isOpen = open
-	transitionId += 1
-	local myTransition = transitionId
 	local scale = fitScale()
 
 	if open then
-		backdrop.Visible = true
-		panel.Visible = true
 		panelScale.Scale = scale * 0.96
 		TweenService:Create(backdrop, OPEN, { BackgroundTransparency = 0.45 }):Play()
 		TweenService:Create(panel, OPEN, { GroupTransparency = 0 }):Play()
@@ -456,24 +451,21 @@ local function setOpen(open: boolean)
 		TweenService:Create(backdrop, CLOSE, { BackgroundTransparency = 1 }):Play()
 		TweenService:Create(panel, CLOSE, { GroupTransparency = 1 }):Play()
 		TweenService:Create(panelScale, CLOSE, { Scale = scale * 0.97 }):Play()
-		task.delay(CLOSE.Time, function()
-			if transitionId == myTransition then
-				backdrop.Visible = false
-				panel.Visible = false
-			end
-		end)
 	end
 end
 
-codexButton.Activated:Connect(function()
-	setOpen(not isOpen)
-end)
-closeButton.Activated:Connect(function()
-	setOpen(false)
-end)
-backdrop.Activated:Connect(function()
-	setOpen(false)
-end)
+PanelRouter.register("Codex", {
+	roots = { backdrop, panel },
+	button = codexButton,
+	close = { closeButton, backdrop },
+	closeDelay = CLOSE.Time,
+	onOpen = function()
+		setOpen(true)
+	end,
+	onClose = function()
+		setOpen(false)
+	end,
+})
 
 local function watchViewport()
 	local camera = Workspace.CurrentCamera

@@ -15,6 +15,7 @@ local BountyConfig = require(ReplicatedStorage.BountyConfig)
 local BountyRemotes = require(ReplicatedStorage.BountyRemotes)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
 type Snapshot = BountyRemotes.Snapshot
 
@@ -135,14 +136,6 @@ local function styleClaim(b: TextButton, s: UIStroke, state: string, waitingText
 	end
 end
 
-local function setPanel(name: string)
-	player:SetAttribute("ActivePanel", name)
-	local events = ReplicatedStorage:FindFirstChild("MurimUIEvents")
-	if events and events:IsA("BindableEvent") then
-		events:Fire(name)
-	end
-end
-
 -- Root ------------------------------------------------------------------------------------------------
 
 local screenGui = Instance.new("ScreenGui")
@@ -170,7 +163,7 @@ stroke(tooltip, Colors.GoldMuted, 0.3)
 label(tooltip, "Daily Bounties", {
 	Size = UDim2.fromScale(1, 1),
 	TextXAlignment = Enum.TextXAlignment.Center,
-	TextSize = 14,
+	TextSize = 15,
 })
 
 toggle.MouseEnter:Connect(function()
@@ -189,7 +182,7 @@ shade.BackgroundColor3 = Colors.Lacquer
 shade.BackgroundTransparency = 1
 shade.AutoButtonColor = false
 shade.Text = ""
-shade.Visible = false
+PanelRouter.hide(shade)
 shade.Parent = screenGui
 
 local scroll = frame(shade, UDim2.fromOffset(SCROLL_SIZE.X, SCROLL_SIZE.Y), UDim2.fromScale(0.5, 0.5))
@@ -225,7 +218,7 @@ local subtitle = label(body, "", {
 	Size = UDim2.new(1, -80, 0, 18),
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = INK_SOFT,
-	TextSize = 14,
+	TextSize = 15,
 })
 
 local closeButton = Instance.new("TextButton")
@@ -234,7 +227,7 @@ closeButton.Size = UDim2.fromOffset(28, 28)
 closeButton.Position = UDim2.new(1, -42, 0, 18)
 closeButton.BackgroundColor3 = CRIMSON
 closeButton.FontFace = Faces.Title
-closeButton.TextSize = 14
+closeButton.TextSize = 15
 closeButton.TextColor3 = Colors.Parchment
 closeButton.Text = UITheme.Glyphs.Close
 closeButton.Parent = body
@@ -273,9 +266,9 @@ for index, bounty in BountyConfig.Bounties do
 	label(seal, bounty.glyph, {
 		Size = UDim2.fromScale(1, 1),
 		TextXAlignment = Enum.TextXAlignment.Center,
-		TextColor3 = Colors.Parchment,
-		TextSize = 20,
-		FontFace = Faces.Title,
+		TextColor3 = UITheme.Colors.HanziCream,
+		TextSize = UITheme.TextSize.HanziMin,
+		FontFace = Faces.Hanzi,
 	})
 
 	label(row, bounty.title, {
@@ -287,14 +280,14 @@ for index, bounty in BountyConfig.Bounties do
 		Position = UDim2.fromOffset(60, 27),
 		Size = UDim2.new(1, -210, 0, 14),
 		TextColor3 = CRIMSON,
-		TextSize = 14,
+		TextSize = 15,
 	})
 	local count = label(row, "", {
 		Position = UDim2.new(1, -150, 0, 27),
 		Size = UDim2.fromOffset(40, 14),
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextColor3 = INK_SOFT,
-		TextSize = 14,
+		TextSize = 15,
 	})
 
 	local track = frame(row, UDim2.new(1, -170, 0, 8), UDim2.fromOffset(60, 45), TRACK_COLOR)
@@ -335,7 +328,7 @@ local completionCount = label(body, "", {
 	Size = UDim2.new(0.5, -16, 0, 20),
 	TextXAlignment = Enum.TextXAlignment.Right,
 	TextColor3 = INK_SOFT,
-	TextSize = 14,
+	TextSize = 15,
 })
 
 local completionTrack = frame(body, UDim2.new(1, -40, 0, 8), UDim2.fromOffset(20, CHEST_TOP + 26), TRACK_COLOR)
@@ -375,10 +368,10 @@ for index, chest in BountyConfig.Chests do
 		Position = UDim2.fromOffset(10, 32),
 		Size = UDim2.new(1, -20, 0, 16),
 		TextColor3 = CRIMSON,
-		TextSize = 14,
+		TextSize = 15,
 	})
 	local button, buttonStroke = claimButton(card, UDim2.fromOffset(70, 24), UDim2.new(1, -78, 0, 6))
-	button.TextSize = 14
+	button.TextSize = 15
 	button.Activated:Connect(function()
 		local s = snapshot
 		if s and BountyConfig.isChestClaimable(BountyRemotes.toSaveData(s), chest) then
@@ -468,7 +461,6 @@ local function setOpen(open: boolean)
 	isOpen = open
 	tooltip.Visible = false
 	if open then
-		shade.Visible = true
 		scrollScale.Scale = fitScale() * 0.96
 		TweenService:Create(shade, FADE, { BackgroundTransparency = 0.45 }):Play()
 		TweenService:Create(scrollScale, FADE, { Scale = fitScale() }):Play()
@@ -476,13 +468,7 @@ local function setOpen(open: boolean)
 		actionRemote:FireServer(Actions.Sync)
 		render()
 	else
-		local fade = TweenService:Create(shade, FADE, { BackgroundTransparency = 1 })
-		fade.Completed:Connect(function()
-			if not isOpen then
-				shade.Visible = false
-			end
-		end)
-		fade:Play()
+		TweenService:Create(shade, FADE, { BackgroundTransparency = 1 }):Play()
 	end
 end
 
@@ -492,22 +478,6 @@ syncRemote.OnClientEvent:Connect(function(newSnapshot: Snapshot, notice: BountyR
 	if notice and isOpen then
 		showNotice(notice)
 	end
-end)
-
-toggle.Activated:Connect(function()
-	setPanel(if player:GetAttribute("ActivePanel") == PANEL_NAME then "Battle" else PANEL_NAME)
-end)
-
-local function closePanel()
-	if player:GetAttribute("ActivePanel") == PANEL_NAME then
-		setPanel("Battle")
-	end
-end
-closeButton.Activated:Connect(closePanel)
-shade.Activated:Connect(closePanel)
-
-player:GetAttributeChangedSignal("ActivePanel"):Connect(function()
-	setOpen(player:GetAttribute("ActivePanel") == PANEL_NAME)
 end)
 
 local elapsed = 0
@@ -543,5 +513,16 @@ Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
 
 screenGui.Parent = playerGui
 render()
-setOpen(player:GetAttribute("ActivePanel") == PANEL_NAME)
+PanelRouter.register(PANEL_NAME, {
+	roots = { shade },
+	button = toggle,
+	close = { closeButton, shade },
+	closeDelay = FADE.Time,
+	onOpen = function()
+		setOpen(true)
+	end,
+	onClose = function()
+		setOpen(false)
+	end,
+})
 actionRemote:FireServer(Actions.Sync)

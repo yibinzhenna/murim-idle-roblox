@@ -13,6 +13,7 @@ local ArchiveConfig = require(ReplicatedStorage.Shared.ArchiveConfig)
 local ArchiveRemotes = require(ReplicatedStorage.Shared.ArchiveRemotes)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
 type Snapshot = ArchiveRemotes.Snapshot
 type Milestone = ArchiveConfig.Milestone
@@ -108,14 +109,6 @@ local function outline(target: GuiObject, transparency: number?)
 	text.TextStrokeTransparency = transparency or 0.25
 end
 
-local function setPanel(name: string)
-	player:SetAttribute("ActivePanel", name)
-	local events = ReplicatedStorage:FindFirstChild("MurimUIEvents")
-	if events and events:IsA("BindableEvent") then
-		events:Fire(name)
-	end
-end
-
 -- Root ------------------------------------------------------------------------------------------------
 
 local screenGui = Instance.new("ScreenGui")
@@ -143,7 +136,7 @@ stroke(tooltip, GOLD, 0.3)
 label(tooltip, "Archive of Deeds", {
 	Size = UDim2.fromScale(1, 1),
 	TextXAlignment = Enum.TextXAlignment.Center,
-	TextSize = 14,
+	TextSize = 15,
 })
 
 toggle.MouseEnter:Connect(function()
@@ -162,7 +155,7 @@ shade.BackgroundColor3 = LACQUER_DEEP
 shade.BackgroundTransparency = 1
 shade.AutoButtonColor = false
 shade.Text = ""
-shade.Visible = false
+PanelRouter.hide(shade)
 shade.Parent = screenGui
 
 local scroll = frame(shade, UDim2.fromOffset(SCROLL_SIZE.X, SCROLL_SIZE.Y), UDim2.fromScale(0.5, 0.5))
@@ -210,7 +203,7 @@ closeButton.Size = UDim2.fromOffset(28, 28)
 closeButton.Position = UDim2.new(1, -42, 0, 18)
 closeButton.BackgroundColor3 = LACQUER
 closeButton.FontFace = Faces.Button
-closeButton.TextSize = 14
+closeButton.TextSize = 15
 closeButton.TextColor3 = PARCHMENT
 closeButton.Text = UITheme.Glyphs.Close
 closeButton.Parent = body
@@ -288,16 +281,13 @@ local function buildRow(milestone: Milestone): Row
 	local seal = frame(root, UDim2.fromOffset(52, 52), UDim2.new(0, 10, 0.5, -26), LACQUER)
 	corner(seal, 6)
 	stroke(seal, GOLD, 0.15, 1.5)
-	outline(
-		label(seal, milestone.hanzi, {
-			Size = UDim2.fromScale(1, 1),
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextColor3 = GOLD,
-			TextSize = 26,
-			FontFace = Faces.Title,
-		}),
-		0.1
-	)
+	label(seal, milestone.hanzi, {
+		Size = UDim2.fromScale(1, 1),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextColor3 = UITheme.Colors.HanziCream,
+		TextSize = 30,
+		FontFace = Faces.Hanzi,
+	})
 
 	label(root, milestone.title, {
 		Position = UDim2.fromOffset(72, 6),
@@ -316,7 +306,7 @@ local function buildRow(milestone: Milestone): Row
 		Size = UDim2.fromOffset(60, 16),
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextColor3 = INK_SOFT,
-		TextSize = 14,
+		TextSize = 15,
 		FontFace = Faces.Numbers,
 	})
 	local track = frame(root, UDim2.new(1, -190, 0, 6), UDim2.fromOffset(72, 45), TRACK_COLOR)
@@ -327,7 +317,7 @@ local function buildRow(milestone: Milestone): Row
 		Position = UDim2.fromOffset(72, 52),
 		Size = UDim2.new(1, -190, 0, 16),
 		TextColor3 = CINNABAR,
-		TextSize = 14,
+		TextSize = 15,
 	})
 
 	local claim = Instance.new("TextButton")
@@ -368,7 +358,7 @@ local footnote = label(body, "Hero collection chests are claimed in Heroes > Arc
 	Size = UDim2.new(1, -32, 0, 16),
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = INK_SOFT,
-	TextSize = 14,
+	TextSize = 15,
 })
 footnote.TextWrapped = true
 
@@ -477,20 +467,13 @@ local function setOpen(open: boolean)
 	isOpen = open
 	tooltip.Visible = false
 	if open then
-		shade.Visible = true
 		scrollScale.Scale = fitScale() * 0.96
 		TweenService:Create(shade, FADE, { BackgroundTransparency = 0.45 }):Play()
 		TweenService:Create(scrollScale, FADE, { Scale = fitScale() }):Play()
 		actionRemote:FireServer(Actions.Sync)
 		render()
 	else
-		local fade = TweenService:Create(shade, FADE, { BackgroundTransparency = 1 })
-		fade.Completed:Connect(function()
-			if not isOpen then
-				shade.Visible = false
-			end
-		end)
-		fade:Play()
+		TweenService:Create(shade, FADE, { BackgroundTransparency = 1 }):Play()
 	end
 end
 
@@ -500,22 +483,6 @@ syncRemote.OnClientEvent:Connect(function(newSnapshot: Snapshot, notice: Archive
 	if notice and isOpen then
 		showNotice(notice)
 	end
-end)
-
-toggle.Activated:Connect(function()
-	setPanel(if player:GetAttribute("ActivePanel") == PANEL_NAME then "Battle" else PANEL_NAME)
-end)
-
-local function closePanel()
-	if player:GetAttribute("ActivePanel") == PANEL_NAME then
-		setPanel("Battle")
-	end
-end
-closeButton.Activated:Connect(closePanel)
-shade.Activated:Connect(closePanel)
-
-player:GetAttributeChangedSignal("ActivePanel"):Connect(function()
-	setOpen(player:GetAttribute("ActivePanel") == PANEL_NAME)
 end)
 
 local function onViewportChanged()
@@ -536,5 +503,16 @@ Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
 
 screenGui.Parent = playerGui
 render()
-setOpen(player:GetAttribute("ActivePanel") == PANEL_NAME)
+PanelRouter.register(PANEL_NAME, {
+	roots = { shade },
+	button = toggle,
+	close = { closeButton, shade },
+	closeDelay = FADE.Time,
+	onOpen = function()
+		setOpen(true)
+	end,
+	onClose = function()
+		setOpen(false)
+	end,
+})
 actionRemote:FireServer(Actions.Sync)

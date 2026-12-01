@@ -15,6 +15,7 @@ local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 local RebirthRemotes = require(ReplicatedStorage.RebirthRemotes)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
 
 type Snapshot = RebirthRemotes.Snapshot
 
@@ -100,14 +101,6 @@ local function label(parent: Instance, text: string, props: { [string]: any }): 
 	return l
 end
 
-local function setPanel(name: string)
-	player:SetAttribute("ActivePanel", name)
-	local events = ReplicatedStorage:FindFirstChild("MurimUIEvents")
-	if events and events:IsA("BindableEvent") then
-		events:Fire(name)
-	end
-end
-
 -- Root ------------------------------------------------------------------------------------------------
 
 local screenGui = Instance.new("ScreenGui")
@@ -135,7 +128,7 @@ stroke(tooltip, GOLD, 0.3)
 label(tooltip, "Sect Rebirth", {
 	Size = UDim2.fromScale(1, 1),
 	TextXAlignment = Enum.TextXAlignment.Center,
-	TextSize = 14,
+	TextSize = 15,
 })
 
 toggle.MouseEnter:Connect(function()
@@ -154,7 +147,7 @@ shade.BackgroundColor3 = LACQUER
 shade.BackgroundTransparency = 1
 shade.AutoButtonColor = false
 shade.Text = ""
-shade.Visible = false
+PanelRouter.hide(shade)
 shade.Parent = screenGui
 
 local scroll = frame(shade, UDim2.fromOffset(SCROLL_SIZE.X, SCROLL_SIZE.Y), UDim2.fromScale(0.5, 0.5))
@@ -191,7 +184,7 @@ local subtitle = label(body, "", {
 	Size = UDim2.new(1, -80, 0, 18),
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = INK_SOFT,
-	TextSize = 14,
+	TextSize = 15,
 })
 
 local closeButton = Instance.new("TextButton")
@@ -201,7 +194,7 @@ closeButton.Size = UDim2.fromOffset(28, 28)
 closeButton.Position = UDim2.new(1, -42, 0, 18)
 closeButton.BackgroundColor3 = LACQUER
 closeButton.FontFace = Faces.Button
-closeButton.TextSize = 14
+closeButton.TextSize = 15
 closeButton.TextColor3 = PARCHMENT
 closeButton.Text = UITheme.Glyphs.Close
 closeButton.Parent = body
@@ -218,13 +211,12 @@ stroke(ledger, GOLD, 0.45)
 local stamp = frame(ledger, UDim2.fromOffset(68, 68), UDim2.new(0, 12, 0.5, -34), LACQUER)
 corner(stamp, 6)
 stroke(stamp, GOLD, 0.15, 1.5)
-label(stamp, "道印", {
+local stampGlyph = label(stamp, "道印", {
 	Size = UDim2.fromScale(1, 1),
 	TextXAlignment = Enum.TextXAlignment.Center,
-	TextColor3 = GOLD,
 	TextSize = 26,
-	FontFace = Faces.Title,
 })
+UITheme.applyHanzi(stampGlyph, 26)
 
 local sealsLabel = label(ledger, "", {
 	Position = UDim2.fromOffset(94, 10),
@@ -244,7 +236,7 @@ local countLabel = label(ledger, "", {
 	Position = UDim2.fromOffset(94, 62),
 	Size = UDim2.new(1, -106, 0, 16),
 	TextColor3 = INK_SOFT,
-	TextSize = 14,
+	TextSize = 15,
 })
 
 -- Requirement track.
@@ -316,7 +308,7 @@ local footnote = label(body, "Collect your idle spoils first; they are forfeited
 	Size = UDim2.new(1, -32, 0, 16),
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = INK_SOFT,
-	TextSize = 14,
+	TextSize = 15,
 })
 footnote.TextWrapped = true
 
@@ -426,20 +418,13 @@ local function setOpen(open: boolean)
 	tooltip.Visible = false
 	confirming = false
 	if open then
-		shade.Visible = true
 		scrollScale.Scale = fitScale() * 0.96
 		TweenService:Create(shade, FADE, { BackgroundTransparency = 0.45 }):Play()
 		TweenService:Create(scrollScale, FADE, { Scale = fitScale() }):Play()
 		actionRemote:FireServer(Actions.Sync)
 		render()
 	else
-		local fade = TweenService:Create(shade, FADE, { BackgroundTransparency = 1 })
-		fade.Completed:Connect(function()
-			if not isOpen then
-				shade.Visible = false
-			end
-		end)
-		fade:Play()
+		TweenService:Create(shade, FADE, { BackgroundTransparency = 1 }):Play()
 	end
 end
 
@@ -452,22 +437,6 @@ syncRemote.OnClientEvent:Connect(function(newSnapshot: Snapshot, notice: Rebirth
 end)
 
 player:GetAttributeChangedSignal(STAGE_ATTRIBUTE):Connect(render)
-
-toggle.Activated:Connect(function()
-	setPanel(if player:GetAttribute("ActivePanel") == PANEL_NAME then "Battle" else PANEL_NAME)
-end)
-
-local function closePanel()
-	if player:GetAttribute("ActivePanel") == PANEL_NAME then
-		setPanel("Battle")
-	end
-end
-closeButton.Activated:Connect(closePanel)
-shade.Activated:Connect(closePanel)
-
-player:GetAttributeChangedSignal("ActivePanel"):Connect(function()
-	setOpen(player:GetAttribute("ActivePanel") == PANEL_NAME)
-end)
 
 local function onViewportChanged()
 	if isOpen then
@@ -487,5 +456,16 @@ Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchViewport)
 
 screenGui.Parent = playerGui
 render()
-setOpen(player:GetAttribute("ActivePanel") == PANEL_NAME)
+PanelRouter.register(PANEL_NAME, {
+	roots = { shade },
+	button = toggle,
+	close = { closeButton, shade },
+	closeDelay = FADE.Time,
+	onOpen = function()
+		setOpen(true)
+	end,
+	onClose = function()
+		setOpen(false)
+	end,
+})
 actionRemote:FireServer(Actions.Sync)

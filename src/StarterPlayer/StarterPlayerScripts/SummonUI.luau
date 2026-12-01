@@ -391,7 +391,7 @@ local function buildManualContent(cell: CanvasGroup, entry: DisplayEntry, isSing
 		})
 		dividerFade.Parent = divider
 
-		local loreLabel = createLabel("LoreLabel", body, entry.lore, UITheme.Faces.Body, 14, Colors.ParchmentDim)
+		local loreLabel = createLabel("LoreLabel", body, entry.lore, UITheme.Faces.Body, 15, Colors.ParchmentDim)
 		loreLabel.Position = UDim2.fromOffset(inset, top + nameHeight + 44)
 		loreLabel.Size = UDim2.new(1, -inset * 2, 0, 110)
 		loreLabel.TextYAlignment = Enum.TextYAlignment.Top

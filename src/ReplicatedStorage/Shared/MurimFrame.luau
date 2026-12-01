@@ -300,8 +300,8 @@ function MurimFrame.waxSeal(
 		BackgroundColor3 = Colors.Cinnabar,
 		BorderSizePixel = 0,
 		Text = text,
-		TextSize = math.max(14, math.floor(diameter * 0.5)),
-		FontFace = Faces.Title,
+		TextSize = math.max(UITheme.TextSize.Min, math.floor(diameter * 0.5)),
+		FontFace = Faces.Numbers,
 		TextColor3 = Colors.GoldPale,
 		ZIndex = zIndex or 1,
 	}, parent)
@@ -312,7 +312,12 @@ function MurimFrame.waxSeal(
 		Color = MurimFrame.BRASS,
 		Thickness = 2,
 	}, seal)
-	MurimFrame.inkStroke(seal)
+	if UITheme.isHanzi(text) then
+		-- The glyph fills about 65% of the seal and carries no outline, so its strokes stay apart.
+		UITheme.applyHanzi(seal, math.floor(diameter * 0.65))
+	else
+		MurimFrame.inkStroke(seal)
+	end
 	return seal
 end
 
@@ -453,7 +458,7 @@ end
 
 MurimFrame.DOCK_COLUMNS = 4
 MurimFrame.DOCK_ROWS = 2
-MurimFrame.DOCK_PLAQUE = Vector2.new(62, 46)
+MurimFrame.DOCK_PLAQUE = Vector2.new(84, 62)
 MurimFrame.DOCK_GAP = 4
 MurimFrame.DOCK_PAD = 6
 MurimFrame.DOCK_MARGIN = Vector2.new(10, 5)
@@ -479,7 +484,7 @@ local dockWatching = false
 local function arenaScale(): number
 	local camera = workspace.CurrentCamera
 	local viewport = if camera then camera.ViewportSize else Vector2.new(ARENA_MIN_WIDTH, ARENA_REF_HEIGHT)
-	local scale = math.clamp(viewport.Y / ARENA_REF_HEIGHT, 0.45, 2)
+	local scale = math.clamp(viewport.Y / ARENA_REF_HEIGHT, 0.6, 2)
 	if viewport.X / scale < ARENA_MIN_WIDTH then
 		scale = viewport.X / ARENA_MIN_WIDTH
 	end
@@ -596,6 +601,7 @@ function MurimFrame.dockButton(
 		Text = "",
 		ZIndex = 2,
 	}, if dockBoard then dockBoard.Parent else nil)
+	button:SetAttribute("MurimDock", true)
 	make("UIScale", {}, button)
 	MurimFrame.button(button, { color = Colors.LacquerHover })
 	for _, child in button:GetChildren() do
@@ -606,23 +612,20 @@ function MurimFrame.dockButton(
 
 	local seal: TextLabel = make("TextLabel", {
 		Name = "Seal",
-		Size = UDim2.new(1, 0, 0, 24),
+		Size = UDim2.new(1, 0, 0, 36),
 		Position = UDim2.fromOffset(0, 3),
 		BackgroundTransparency = 1,
 		Text = hanzi,
-		TextSize = 22,
-		FontFace = Faces.Title,
-		TextColor3 = Colors.GoldPale,
 		ZIndex = 3,
 	}, button)
-	MurimFrame.inkStroke(seal)
+	UITheme.applyHanzi(seal, UITheme.TextSize.Hanzi + 2)
 	local name: TextLabel = make("TextLabel", {
 		Name = "Caption",
-		Size = UDim2.new(1, 0, 0, 16),
-		Position = UDim2.new(0, 0, 1, -20),
+		Size = UDim2.new(1, 0, 0, 18),
+		Position = UDim2.new(0, 0, 1, -22),
 		BackgroundTransparency = 1,
 		Text = caption,
-		TextSize = 14,
+		TextSize = 15,
 		FontFace = Faces.Button,
 		TextColor3 = Colors.Text,
 		ZIndex = 3,
