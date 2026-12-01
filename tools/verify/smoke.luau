@@ -1593,6 +1593,24 @@ local function checkTitle(where: string)
 	end
 end
 
+-- The arena fights from the moment the player joins, so AudioManager must keep it silent until
+-- Shared/IntroGate opens: the gate attribute is unset and the Arena SoundGroup sits at volume 0.
+local INTRO_FINISHED = "MurimIntroFinished"
+local function arenaGroup(): any
+	return childPath(METHODS.GetService(game, "SoundService"), "MurimAudioRuntime/SFX/Arena")
+end
+local function checkArenaSilent(where: string)
+	local group = arenaGroup()
+	if not group then
+		fail(where, "SoundService.MurimAudioRuntime.SFX.Arena SoundGroup is missing")
+	elseif S[player].attrs[INTRO_FINISHED] == true or group.Volume ~= 0 then
+		fail(
+			where,
+			`arena audio is not gated (intro finished = {S[player].attrs[INTRO_FINISHED]}, volume {group.Volume})`
+		)
+	end
+end
+
 do
 	local where = "prologue cinematic"
 	local film = waitUntil(3, function()
@@ -1601,6 +1619,7 @@ do
 	if not film then
 		fail(where, "a new player never got the PrologueCinematic ScreenGui")
 	else
+		checkArenaSilent(where)
 		local button = checkSkipPlaque(where, "PrologueSkip")
 		if button then
 			-- A tap (press and release at once) must not skip.
@@ -1641,6 +1660,7 @@ do
 			fail(where, "the cinematic did not hand over to Elder Shen's DialogueUI")
 		else
 			checkSkipPlaque("prologue dialogue", "DialogueSkip")
+			checkArenaSilent("prologue dialogue")
 		end
 	end
 end
@@ -2645,6 +2665,28 @@ if VERBOSE then
 		print(
 			`   {S[gui].name} ({#METHODS.GetDescendants(gui)} descendants){if isShown(gui) then "" else " [disabled]"}`
 		)
+	end
+end
+
+-- Audio gate: the arena has been fighting all along; it opens only once the opening scene is done and
+-- Elder Shen's welcome scroll (onboarding step 0) is answered. Runs last because it moves both inputs.
+phase("audio gate")
+do
+	local where = "audio gate"
+	checkArenaSilent(where)
+	asClient(function()
+		METHODS.SetAttribute(player, "MurimStoryIntroDone", true)
+		METHODS.SetAttribute(player, "OnboardingStep", 0)
+	end)
+	ltask.wait(0.05)
+	checkArenaSilent(where .. " (welcome scroll still open)")
+	asClient(function()
+		METHODS.SetAttribute(player, "OnboardingStep", 1)
+	end)
+	ltask.wait(0.05)
+	local group = arenaGroup()
+	if S[player].attrs[INTRO_FINISHED] ~= true or not group or group.Volume ~= 1 then
+		fail(where, "arena audio stayed gated after the opening scene and the welcome scroll were finished")
 	end
 end
 

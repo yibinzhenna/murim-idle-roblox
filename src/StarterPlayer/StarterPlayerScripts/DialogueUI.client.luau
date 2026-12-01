@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
 local CharacterArt = require(ReplicatedStorage.Shared.CharacterArt)
+local IntroGate = require(ReplicatedStorage.Shared.IntroGate)
 local OnboardingConfig = require(ReplicatedStorage.Shared.OnboardingConfig)
 local PrologueTimeline = require(ReplicatedStorage.Shared.PrologueTimeline)
 local RemotesModule = require(ReplicatedStorage.Shared.Remotes)
@@ -720,6 +721,7 @@ local function runPostSummon(ui: Refs)
 	showDialogue(ui)
 	playBeats(ui, StoryPrologue.PostSummon, false)
 	phase = "done"
+	player:SetAttribute(IntroGate.STORY_DONE_ATTRIBUTE, true)
 	hideAll(ui)
 	ui.skip.destroy()
 	ui.screenGui:Destroy()
@@ -808,6 +810,7 @@ local function onStateSync(state: { prologueCompleted: boolean, tutorialSummonCl
 		runTutorialPrompt(ui)
 	else
 		phase = "done"
+		player:SetAttribute(IntroGate.STORY_DONE_ATTRIBUTE, true)
 	end
 
 	local ui = refs

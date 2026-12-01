@@ -10,11 +10,17 @@
 	put a Sound named after a cue (or "bgm") in SoundService.MurimAudio; its SoundId and Volume win.
 	AudioManager preloads every id once and silently disables any that fail to load.
 
-	Background music: when no BGM track is set (or it fails to load) AudioManager plays the AMBIENT
-	fallback, a slow generative D-major-pentatonic guzheng / bamboo-chime phrase played on a built-in
-	`rbxasset://sounds/` tone through soft EQ and temple reverb. Setting `BGM.id` (or authoring
-	SoundService.MurimAudio.bgm) crossfades to that track instead; a Sound named "bgm_pluck" there
-	swaps the fallback's pluck sample (e.g. one uploaded guzheng note, recorded at D).
+	Background music: BGM.id loops softly in the Music SoundGroup. If it is empty or fails to load,
+	AudioManager plays the AMBIENT fallback instead, a slow generative D-major-pentatonic phrase played on
+	a built-in `rbxasset://sounds/` tone through soft EQ and temple reverb. A Sound named "bgm" in
+	SoundService.MurimAudio replaces the track; one named "bgm_pluck" swaps the fallback's pluck sample.
+
+	Intro gate: music and every cue marked `arena` stay silent until Shared/IntroGate reports that the
+	prologue and Elder Shen's welcome are over. The arena fights from the moment the player joins, so
+	this is the one place that keeps it quiet; cue senders never check the intro themselves.
+
+	Library: every numeric asset id lives in AudioConfig.Library with the Creator Store name and creator
+	it was checked against. Never paste an id that was not looked up; leave the slot at "0" instead.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,9 +31,21 @@ export type Cue = {
 	volume: number,
 	pitch: number,
 	jitter: boolean,
+	-- Random pitch range is 1 +/- jitterSpread.
+	jitterSpread: number,
 	minInterval: number,
 	maxVoices: number,
 	fallback: string?,
+	-- Extra ids for the same cue; one of the loaded ids is picked at random each time.
+	variants: { string },
+	-- Arena sound: silent until the intro gate opens.
+	arena: boolean,
+}
+
+export type Asset = {
+	id: number,
+	name: string,
+	creator: string,
 }
 
 export type Bgm = {
@@ -76,20 +94,54 @@ AudioConfig.BGM_MUTED_ATTRIBUTE = "MurimAudioBGMMuted"
 AudioConfig.BUTTON_CUE_ATTRIBUTE = "AudioCue"
 
 AudioConfig.MAX_VOLUME = 0.6
-AudioConfig.PITCH_JITTER_MIN = 0.94
-AudioConfig.PITCH_JITTER_MAX = 1.06
+AudioConfig.DEFAULT_JITTER_SPREAD = 0.06
 AudioConfig.POOL_SIZE = 8
 -- Global ceiling across all SFX so 3x battles never stack into a wall of sound.
 AudioConfig.MAX_SFX_PER_SECOND = 12
 AudioConfig.MAX_FALLBACK_DEPTH = 3
 
--- Paste a calm guzheng / guqin loop here (an id you uploaded or one licensed to your experience, e.g.
--- "rbxassetid://123") or author SoundService.MurimAudio.bgm. While empty, or if it fails to load, the
--- AMBIENT pentatonic fallback below plays instead.
+-- Roblox-licensed Creator Store audio. Each entry was looked up by id through the Creator Store
+-- (toolbox-service item details): `name` and `creator` are what it returned, and the file behind the id
+-- was downloaded and decoded as Ogg Vorbis audio. Both creators are Roblox's licensed-library accounts
+-- (@ProSoundEffects for sound effects, @APMOfficial for APM Music).
+AudioConfig.Library = {
+	-- Two sabers striking: one bright ring, 0.6-0.8s, no second hit.
+	SaberClashA = {
+		id = 9119742750,
+		name = "Sword Draw Clang Unsheathing Two Sabers 6 (SFX)",
+		creator = "ProSoundEffects",
+	},
+	SaberClashB = {
+		id = 9119742967,
+		name = "Sword Draw Clang Unsheathing Two Sabers 7 (SFX)",
+		creator = "ProSoundEffects",
+	},
+	SaberClashC = {
+		id = 9119743883,
+		name = "Sword Draw Clang Unsheathing Two Sabers 19 (SFX)",
+		creator = "ProSoundEffects",
+	},
+	-- Heavier, lower clang layered under critical hits.
+	ShieldClang = {
+		id = 9119072660,
+		name = "Shield Clang As Hit Metal Sword Hubcap 1 (SFX)",
+		creator = "ProSoundEffects",
+	},
+	Gong = { id = 9114630450, name = "Gong Hit Resonant Trail 3 (SFX)", creator = "ProSoundEffects" },
+	-- "Simple and atmospheric plucked guzheng track (single instrument)", 88s, instrumental.
+	Guzheng = { id = 1837116223, name = "Guzheng", creator = "APMOfficial" },
+} :: { [string]: Asset }
+
+local function asset(key: string): string
+	return `rbxassetid://{AudioConfig.Library[key].id}`
+end
+
+-- Loops in the Music SoundGroup once the intro gate opens. SoundService.MurimAudio.bgm overrides it;
+-- if the track cannot load, the AMBIENT pentatonic fallback below plays instead.
 AudioConfig.BGM = {
-	id = "",
-	volume = 0.18,
-	fadeSeconds = 2.5,
+	id = asset("Guzheng"),
+	volume = 0.35,
+	fadeSeconds = 2,
 } :: Bgm
 
 AudioConfig.AMBIENT_OVERRIDE = "bgm_pluck"
@@ -101,7 +153,7 @@ AudioConfig.AMBIENT = {
 	scale = { 0, 2, 4, 7, 9, 12, 14, 16 },
 	volume = 0.32,
 	noteVolume = 0.55,
-	fadeSeconds = 4,
+	fadeSeconds = 2,
 	startDelay = 1.2,
 	phraseMinNotes = 3,
 	phraseMaxNotes = 6,
@@ -127,27 +179,44 @@ local function cue(id: string, volume: number, minInterval: number, maxVoices: n
 		volume = volume,
 		pitch = if type(options.pitch) == "number" then options.pitch else 1,
 		jitter = options.jitter ~= false,
+		jitterSpread = if type(options.jitterSpread) == "number"
+			then options.jitterSpread
+			else AudioConfig.DEFAULT_JITTER_SPREAD,
 		minInterval = minInterval,
 		maxVoices = maxVoices,
 		fallback = if type(options.fallback) == "string" then options.fallback else nil,
+		variants = if type(options.variants) == "table" then options.variants else {},
+		arena = options.arena == true,
 	}
 end
 
 AudioConfig.Cues = {
 	ui_click = cue("rbxasset://sounds/clickfast.wav", 0.22, 0.06, 2),
 	scroll_open = cue("", 0.2, 0.25, 1, { fallback = "ui_click", pitch = 0.82 }),
-	sword_hit = cue("rbxasset://sounds/swordslash.wav", 0.16, 0.09, 3),
-	crit_hit = cue("rbxasset://sounds/swordlunge.wav", 0.22, 0.18, 2, { fallback = "sword_hit" }),
-	boss_clear = cue("", 0.3, 2, 1, { fallback = "summon_reveal", pitch = 0.88, jitter = false }),
+	-- Steel on steel: three takes, pitch 0.92-1.08. At most two ring at once and one starts per 0.12s, so
+	-- a full squad landing together reads as a clash, not a wall of noise.
+	sword_hit = cue(asset("SaberClashA"), 0.3, 0.12, 2, {
+		variants = { asset("SaberClashB"), asset("SaberClashC") },
+		jitterSpread = 0.08,
+		arena = true,
+	}),
+	-- Crits and ultimates: the same blades pitched down and louder; crits add crit_impact underneath.
+	crit_hit = cue(asset("SaberClashA"), 0.42, 0.2, 2, {
+		variants = { asset("SaberClashC") },
+		pitch = 0.8,
+		jitterSpread = 0.05,
+		arena = true,
+	}),
+	boss_clear = cue("", 0.3, 2, 1, { fallback = "summon_reveal", pitch = 0.88, jitter = false, arena = true }),
 	summon_reveal = cue("rbxasset://sounds/unsheath.wav", 0.26, 0.15, 2),
 	loot_collect = cue("", 0.24, 0.4, 1, { fallback = "ui_click", pitch = 1.18 }),
-	breakthrough = cue("", 0.3, 2, 1, { fallback = "summon_reveal", pitch = 0.8, jitter = false }),
-	-- TODO(audio): no verified Roblox library id yet. An id of 0 is silent (normalizeId rejects it), so
-	-- these three cues play nothing until a real id is pasted here or a Sound named after the cue is
-	-- authored in SoundService.MurimAudio. They deliberately have no fallback.
-	gong = cue("0", 0.34, 1.5, 1, { jitter = false }),
-	thunder = cue("0", 0.3, 0.35, 2, { pitch = 0.92 }),
-	crit_impact = cue("0", 0.24, 0.12, 2),
+	breakthrough = cue("", 0.3, 2, 1, { fallback = "summon_reveal", pitch = 0.8, jitter = false, arena = true }),
+	gong = cue(asset("Gong"), 0.34, 1.5, 1, { jitter = false, arena = true }),
+	crit_impact = cue(asset("ShieldClang"), 0.2, 0.25, 1, { pitch = 0.9, arena = true }),
+	-- TODO(audio): no verified fit yet (library thunder has 0.4-1.5s of lead-in before the crack, which
+	-- lags the lightning flash). Id 0 is silent (normalizeId rejects it) and has no fallback; paste a
+	-- short "thunder crack" id here or author a Sound named "thunder" in SoundService.MurimAudio.
+	thunder = cue("0", 0.3, 0.35, 2, { pitch = 0.92, arena = true }),
 	-- TODO(audio): prologue cinematic hooks (see Shared/PrologueTimeline.Sfx). Id 0 = silent until a real
 	-- asset id is pasted here or a Sound of the same name is authored in SoundService.MurimAudio.
 	prologue_ink_drop = cue("0", 0.22, 0.2, 1, { jitter = false }), -- TODO: one water/ink drop
@@ -185,11 +254,12 @@ function AudioConfig.clampVolume(value: unknown): number
 	return math.clamp(value, 0, AudioConfig.MAX_VOLUME)
 end
 
--- Follows the fallback chain until a usable id is found. Returns the asking cue's own settings.
-function AudioConfig.resolve(name: string, override: ((string) -> string?)?): (Cue?, string?)
+-- Follows the fallback chain until a step with a usable id is found. Returns the asking cue's own
+-- settings and every id of that step (its `id`, then its `variants`); an override replaces them all.
+function AudioConfig.resolve(name: string, override: ((string) -> string?)?): (Cue?, { string })
 	local settings = AudioConfig.Cues[name]
 	if not settings then
-		return nil, nil
+		return nil, {}
 	end
 	local current: string? = name
 	local seen: { [string]: boolean } = {}
@@ -203,13 +273,23 @@ function AudioConfig.resolve(name: string, override: ((string) -> string?)?): (C
 		if not entry then
 			break
 		end
-		local id = (if override then override(step) else nil) or AudioConfig.normalizeId(entry.id)
-		if id then
-			return settings, id
+		local overridden = if override then override(step) else nil
+		if overridden then
+			return settings, { overridden }
+		end
+		local ids: { string } = {}
+		for _, value in { entry.id, table.unpack(entry.variants) } do
+			local id = AudioConfig.normalizeId(value)
+			if id then
+				table.insert(ids, id)
+			end
+		end
+		if #ids > 0 then
+			return settings, ids
 		end
 		current = entry.fallback
 	end
-	return settings, nil
+	return settings, {}
 end
 
 local cueEvent: BindableEvent? = nil

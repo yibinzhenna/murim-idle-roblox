@@ -10,6 +10,7 @@
 	                  before requiring it (PlayerScripts children are not guaranteed to exist yet).
 	3. Toolchain      rojo build, stylua --check, selene, luau-lsp analyze: zero errors.
 	4. Prologue       tools/verify/prologue.luau: the cinematic's state machine, headless.
+	   Audio          tools/verify/audio.luau: intro gate, arena cues, hit variants, asset library.
 	5. Boot smoke     tools/verify/smoke.luau against the built place (also plays the prologue cinematic,
 	                  the Skip plaque and an Act I dialogue scene), then again at 844x390 (phone) and
 	                  1024x768 (tablet) with the layout checks on.
@@ -545,6 +546,9 @@ end
 
 -- Pure-Luau state machine of the prologue cinematic (beats, cues, hold-to-skip, new-players-only rule).
 tool("prologue timeline", "lune", { "run", "tools/verify/prologue.luau" }, lastLines(2))
+
+-- Intro audio gate, arena cue flags, hit variants and the verified asset library, headless.
+tool("audio gate", "lune", { "run", "tools/verify/audio.luau" }, lastLines(2))
 
 if not STATIC_ONLY then
 	tool("rojo build", "rojo", { "build", "-o", BUILD_PATH })
