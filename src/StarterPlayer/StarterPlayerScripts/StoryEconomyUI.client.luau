@@ -8,6 +8,7 @@ local Economy = require(ReplicatedStorage.Shared.Economy)
 local Gear = require(ReplicatedStorage.Shared.Gear)
 local StoryEconomyNet = require(ReplicatedStorage.Shared.StoryEconomyNet)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
@@ -237,6 +238,8 @@ for _, entry in { { "Gear", "劍" }, { "Shop", "市" } } do
 	local tab = MurimFrame.dockButton(screenGui, playerGui, page, entry[2], page)
 	tabButtons[page] = tab
 end
+InfoTip.attachDock(tabButtons.Gear, "Gear")
+InfoTip.attachDock(tabButtons.Shop, "Shop")
 
 -- Panel ---------------------------------------------------------------------------
 

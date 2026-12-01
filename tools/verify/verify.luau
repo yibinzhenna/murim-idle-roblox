@@ -11,6 +11,7 @@
 	3. Toolchain      rojo build, stylua --check, selene, luau-lsp analyze: zero errors.
 	4. Prologue       tools/verify/prologue.luau: the cinematic's state machine, headless.
 	   Audio          tools/verify/audio.luau: intro gate, arena cues, hit variants, asset library.
+	   Info tips      tools/verify/infotip.luau: InfoContent entries, seal placements, text and tap sizes.
 	5. Boot smoke     tools/verify/smoke.luau against the built place (also plays the prologue cinematic,
 	                  the Skip plaque and an Act I dialogue scene), then again at 844x390 (phone) and
 	                  1024x768 (tablet) with the layout checks on.
@@ -361,6 +362,7 @@ local ROUTER_PATH = "src/ReplicatedStorage/Shared/PanelRouter.luau"
 local textSizeChecks, routedPanels = 0, 0
 local inkTextFiles, inkTextChecks = 0, 0
 local INK_TEXT_FILES: { [string]: boolean } = {
+	["src/ReplicatedStorage/Shared/InfoTip.luau"] = true,
 	["src/StarterPlayer/StarterPlayerScripts/HeroesLineupUI.client.luau"] = true,
 	["src/StarterPlayer/StarterPlayerScripts/OnboardingUI.client.luau"] = true,
 	["src/StarterPlayer/StarterPlayerScripts/PrologueCinematic.luau"] = true,
@@ -552,6 +554,9 @@ tool("realm ladder", "lune", { "run", "tools/verify/ladder.luau" }, lastLines(2)
 
 -- Intro audio gate, arena cue flags, hit variants and the verified asset library, headless.
 tool("audio gate", "lune", { "run", "tools/verify/audio.luau" }, lastLines(2))
+
+-- Info seals: every InfoContent entry is complete, every placed seal has content, text and tap sizes hold.
+tool("info tips", "lune", { "run", "tools/verify/infotip.luau" }, lastLines(2))
 
 if not STATIC_ONLY then
 	tool("rojo build", "rojo", { "build", "-o", BUILD_PATH })

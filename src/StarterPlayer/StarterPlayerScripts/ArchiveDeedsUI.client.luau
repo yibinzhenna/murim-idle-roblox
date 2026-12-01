@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 local ArchiveConfig = require(ReplicatedStorage.Shared.ArchiveConfig)
 local ArchiveRemotes = require(ReplicatedStorage.Shared.ArchiveRemotes)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
@@ -123,6 +124,7 @@ screenGui.DisplayOrder = 6
 -- Button ----------------------------------------------------------------------------------------------
 
 local toggle = MurimFrame.dockButton(screenGui, playerGui, "Deeds", "錄", "Deeds")
+InfoTip.attachDock(toggle, "Deeds")
 
 local readyDot = frame(toggle, UDim2.fromOffset(12, 12), UDim2.new(1, -2, 0, 2), GOLD)
 readyDot.AnchorPoint = Vector2.new(0.5, 0.5)

@@ -13,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 local CharacterArt = require(ReplicatedStorage.Shared.CharacterArt)
 local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
 local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
@@ -137,6 +138,7 @@ screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.DisplayOrder = 4
 
 local codexButton = MurimFrame.dockButton(screenGui, playerGui, "Codex", "典", "Codex")
+InfoTip.attachDock(codexButton, "Codex")
 
 local backdrop = Instance.new("TextButton")
 backdrop.Name = "Backdrop"
