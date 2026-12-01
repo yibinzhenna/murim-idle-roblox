@@ -256,8 +256,9 @@ function PanelRouter.register(name: string, options: Options)
 	local closers: { TextButton } = panel.close or {}
 	for _, closer in closers do
 		closer.Activated:Connect(function(input: InputObject?)
-			-- Only a backdrop (a root) passes the click through; an X always just closes.
-			local target = if rootOwners[closer] then openerUnder(input) else nil
+			-- Only a full-screen backdrop passes the click through; an X always just closes.
+			local fullScreen = closer.Size.X.Scale >= 1 and closer.Size.Y.Scale >= 1
+			local target = if fullScreen then openerUnder(input) else nil
 			if target and target ~= name then
 				PanelRouter.open(target)
 			else
