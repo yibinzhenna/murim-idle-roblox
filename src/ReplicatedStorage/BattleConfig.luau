@@ -5,6 +5,8 @@
 	same rules run on the server (authoritative) and can be read by the client for labels and previews.
 ]]
 
+local Techniques = require(script.Parent.Shared.Techniques)
+
 export type Side = "ally" | "enemy"
 export type Weapon = "sword" | "saber" | "spear" | "guandao" | "staff" | "bow" | "fists" | "fan"
 export type Role = "striker" | "guardian" | "ranged" | "support" | "boss"
@@ -38,6 +40,11 @@ export type Unit = {
 	isBoss: boolean,
 	skill: string?,
 	actions: number,
+	-- Signature technique state (Shared/Techniques). Lives only for the battle; never saved.
+	energy: number,
+	shield: number,
+	stun: number,
+	stunGuard: number,
 }
 
 export type DialogueLine = {
@@ -70,9 +77,13 @@ export type Hit = {
 
 export type Action = {
 	actor: string,
-	kind: "hit" | "heal" | "skill",
+	kind: "hit" | "heal" | "skill" | "technique",
 	skill: string?,
+	-- For "technique", `hits` holds only the damage dealt; `results` is everything the cast did.
 	hits: { Hit },
+	casterId: string?,
+	techniqueId: string?,
+	results: { Techniques.Result }?,
 }
 
 export type Battle = {
@@ -523,6 +534,10 @@ local function makeUnit(template: UnitTemplate, side: Side, slot: number, scale:
 		isBoss = isBoss,
 		skill = nil,
 		actions = 0,
+		energy = 0,
+		shield = 0,
+		stun = 0,
+		stunGuard = 0,
 	}
 end
 
@@ -644,11 +659,74 @@ local function pickTarget(actor: Unit, foes: { Unit }): Unit
 	return front
 end
 
+-- Inner Energy only builds on units that have a technique to spend it on.
+local function charge(unit: Unit, amount: number)
+	if unit.hp > 0 and Techniques.get(unit.id) then
+		unit.energy = Techniques.gain(unit.energy, amount)
+	end
+end
+
+-- Share of the unit's meter that is full (0..1); nil when it has no technique.
+function BattleConfig.energyRatio(unit: Unit): number?
+	local technique = Techniques.get(unit.id)
+	return if technique then Techniques.ratio(unit.energy, technique.energyCost) else nil
+end
+
+-- Takes `amount` off the target, shield first. Returns the HP actually lost.
+local function wound(target: Unit, amount: number): number
+	local absorbed = math.min(target.shield, amount)
+	target.shield -= absorbed
+	local lost = math.min(target.hp, amount - absorbed)
+	target.hp -= lost
+	charge(target, Techniques.ENERGY_PER_HIT_TAKEN)
+	return lost
+end
+
 local function strike(actor: Unit, target: Unit, random: () -> number, power: number): Hit
 	local crit = random() < BattleConfig.CRIT_CHANCE
 	local amount = math.max(1, math.floor(BattleConfig.damage(actor.atk, target.def, random(), crit) * power))
-	target.hp = math.max(0, target.hp - amount)
+	amount = wound(target, amount)
 	return { target = target.uid, amount = amount, crit = crit, hp = target.hp }
+end
+
+-- Applies a cast's results to the battle and stamps each with the target's HP afterwards.
+local function cast(
+	battle: Battle,
+	actor: Unit,
+	technique: Techniques.Technique,
+	foes: { Unit },
+	random: () -> number
+): Action
+	actor.energy = 0
+	-- The resolver reads only the `Techniques.Fighter` fields of a unit; arrays are invariant, hence the casts.
+	local allies = living(battle, actor.side) :: { any }
+	local results = Techniques.resolve(technique, actor, allies, foes :: { any }, random)
+	local hits: { Hit } = {}
+	for _, result in results do
+		local target = battle.byUid[result.targetId]
+		if result.damage then
+			result.damage = wound(target, result.damage)
+			table.insert(hits, { target = target.uid, amount = result.damage :: number, crit = false, hp = target.hp })
+		end
+		if result.heal then
+			target.hp = math.min(target.maxHp, target.hp + result.heal)
+		end
+		if result.shield then
+			target.shield = math.max(target.shield, result.shield)
+		end
+		if result.stunTurns and target.hp > 0 then
+			target.stun = result.stunTurns
+		end
+		result.hp = target.hp
+	end
+	return {
+		actor = actor.uid,
+		kind = "technique",
+		hits = hits,
+		casterId = actor.uid,
+		techniqueId = actor.id,
+		results = results,
+	}
 end
 
 -- Resolves one unit's turn and mutates HP in `battle`. `random` returns a float in [0, 1).
@@ -661,7 +739,20 @@ function BattleConfig.act(battle: Battle, actor: Unit, random: () -> number): Ac
 	if #foes == 0 then
 		return nil
 	end
+	if actor.stun > 0 then
+		-- A stunned unit loses its turn, then cannot be stunned again for STUN_GUARD_TURNS actions.
+		actor.stun -= 1
+		actor.stunGuard = Techniques.STUN_GUARD_TURNS
+		return nil
+	end
+	actor.stunGuard = math.max(0, actor.stunGuard - 1)
 	actor.actions += 1
+
+	local technique = Techniques.get(actor.id)
+	if technique and actor.energy >= technique.energyCost then
+		return cast(battle, actor, technique, foes, random)
+	end
+	charge(actor, Techniques.ENERGY_PER_ATTACK)
 
 	if actor.role == "support" then
 		local wounded: Unit? = nil

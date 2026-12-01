@@ -34,8 +34,6 @@ export type StrikeInfo = {
 	hits: { HitInfo },
 	crit: boolean,
 	ultimate: boolean,
-	-- True when the caller shows the big technique callout for this strike instead of the small tag.
-	calledOut: boolean?,
 }
 
 local P = CombatVFXConfig.Palette
@@ -523,7 +521,7 @@ function CombatVFX.strike(info: StrikeInfo)
 			flash(if hit.crit then CombatVFXConfig.Callouts.crit.color else style.flash, center, hit.crit)
 		end
 	end
-	if info.crit and not info.ultimate and not info.calledOut then
+	if info.crit and not info.ultimate then
 		techniqueTag(style, info.from)
 	end
 end

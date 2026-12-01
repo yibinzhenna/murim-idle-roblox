@@ -1022,6 +1022,7 @@ end
 
 -- Remotes whose server -> client traffic is dropped while a synthetic scenario owns them (see "combat fx").
 local mutedRemotes: { [any]: boolean } = {}
+local liveTechniqueId: string? = nil
 
 function METHODS.FireClient(inst, player, ...)
 	if cur().side ~= "server" then
@@ -1029,6 +1030,13 @@ function METHODS.FireClient(inst, player, ...)
 	end
 	if not isMock(player) or S[player].class ~= "Player" then
 		error("FireClient: player argument must be a Player object", 2)
+	end
+	-- The server's own battle sim keeps running under the mute; note the first signature technique it casts.
+	local sent = ...
+	if S[inst].name == "BattleAction" and type(sent) == "table" and type(sent.action) == "table" then
+		if sent.action.kind == "technique" and type(sent.energy) == "table" then
+			liveTechniqueId = liveTechniqueId or sent.action.techniqueId
+		end
 	end
 	if mutedRemotes[inst] then
 		return
@@ -2187,6 +2195,7 @@ else
 			hp = hp,
 			maxHp = hp,
 			isBoss = isBoss,
+			energy = if side == "ally" then 0.5 else nil,
 		}
 	end
 	local heroFx = { faction = "MountHua", heroId = "lin_mei", weapon = "sword", crit = true, ultimate = false }
@@ -2200,8 +2209,8 @@ else
 	local function settled(condition: () -> any): boolean
 		return waitUntil(2, condition) and true or false
 	end
-	-- Hero crit callouts are throttled by CombatFeel.BANNER_COOLDOWN (2.5s). Let any callout the live
-	-- battle raised just before the mute age out, or it would swallow the synthetic crit's callout.
+	-- Let any technique banner the live battle raised just before the mute fade out, so the checks below
+	-- only see banners raised by the synthetic events.
 	ltask.wait(3 / TIME_SCALE)
 	-- Combat feel stays dark until the intro gate opens, so the scenario runs with the gate open and
 	-- hands it back as it found it.
@@ -2252,9 +2261,15 @@ else
 			problem = "dead enemy e1 is still on the field after its dissolve"
 			continue
 		end
-		local hanzi = findPath(field, "CombatFeel/SkillBanner/Hanzi")
-		if not hanzi or hanzi.Text ~= "二十四梅花" or hanzi.TextSize < 26 then
-			problem = `skill banner hanzi wrong: {hanzi and hanzi.Text} at {hanzi and hanzi.TextSize}px`
+		-- A crit is not a technique: it raises no banner.
+		local plate = findPath(field, "CombatFeel/SkillBanner")
+		if not plate or plate.Visible then
+			problem = "a hero crit raised the skill banner without a technique cast"
+			continue
+		end
+		local meter = findPath(field, "a1/InnerEnergy/Fill")
+		if not meter or meter.Size.X.Scale ~= 0.5 then
+			problem = `Inner Energy meter wrong at spawn: {meter and meter.Size.X.Scale}`
 			continue
 		end
 		-- The crit's damage number: a pooled gold numeral, never under 15px.
@@ -2284,20 +2299,53 @@ else
 			round = 1,
 			action = { actor = "e2", kind = "hit", hits = { { target = "a1", amount = 30, crit = false, hp = 470 } } },
 			fx = { faction = "Bandit", heroId = "", weapon = "sword", crit = false, ultimate = false },
+			-- Out of range on purpose: the client clamps the meter to full.
+			energy = { a1 = 7, nobody = 1 },
 		})
-		ltask.wait(0.06)
-		-- Hero skill that fells the boss (callout + killing blow).
+		if not settled(function()
+			return meter.Size.X.Scale == 1
+		end) then
+			problem = `Inner Energy meter not clamped to full: {meter.Size.X.Scale}`
+			continue
+		end
+		-- Hero signature technique that fells the boss (banner with its hanzi + killing blow). The
+		-- results carry junk on purpose: the client must clamp and drop it, not crash.
 		toClient(battleAction, {
 			id = id,
 			round = 2,
 			action = {
 				actor = "a1",
-				kind = "skill",
-				skill = "Twenty-Four Plum Blossoms",
+				kind = "technique",
+				casterId = "a1",
+				techniqueId = "lin_mei",
+				results = {
+					{ targetId = "e2", damage = 900, hp = 0, stunTurns = 99 },
+					{ targetId = "ghost", heal = -5, shield = "x" },
+				},
 				hits = { { target = "e2", amount = 900, crit = true, hp = 0 } },
 			},
 			fx = { faction = "MountHua", heroId = "lin_mei", weapon = "sword", crit = true, ultimate = true },
+			energy = { a1 = 0 },
 		})
+		local hanzi = findPath(plate, "Hanzi")
+		local english = findPath(plate, "English")
+		if
+			not hanzi
+			or not english
+			or not settled(function()
+				return hanzi.Text == "二十四梅花" and english.Text == "Twenty-Four Plum Blossoms"
+			end)
+			or hanzi.TextSize < 26
+		then
+			problem = `technique banner wrong: {hanzi and hanzi.Text} at {hanzi and hanzi.TextSize}px`
+			continue
+		end
+		if not settled(function()
+			return meter.Size.X.Scale == 0
+		end) then
+			problem = `Inner Energy meter not emptied by the cast: {meter.Size.X.Scale}`
+			continue
+		end
 		local e2Gone = settled(function()
 			return METHODS.FindFirstChild(field, "e2") == nil
 		end)
@@ -2352,6 +2400,12 @@ else
 	end
 	if problem then
 		fail("combat fx", problem)
+	end
+	-- The real server sim: a live battle casts at least one signature technique from the table.
+	if not waitUntil(20, function()
+		return liveTechniqueId ~= nil
+	end) then
+		fail("combat fx", "the server battle sim cast no signature technique")
 	end
 end
 

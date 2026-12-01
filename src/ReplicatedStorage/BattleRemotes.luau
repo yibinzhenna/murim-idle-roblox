@@ -50,6 +50,8 @@ export type UnitSnapshot = {
 	hp: number,
 	maxHp: number,
 	isBoss: boolean,
+	-- Inner Energy meter, 0..1 of a cast; nil for units without a signature technique.
+	energy: number?,
 }
 
 export type StartPayload = {
@@ -85,6 +87,8 @@ export type ActionPayload = {
 	round: number,
 	action: BattleConfig.Action,
 	fx: ActionFx?,
+	-- Inner Energy meters (uid -> 0..1) after this action. Display only.
+	energy: { [string]: number }?,
 }
 
 export type EndPayload = {
