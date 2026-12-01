@@ -354,6 +354,10 @@ end
 local MIN_TEXT_SIZE = 15
 local ROUTER_PATH = "src/ReplicatedStorage/Shared/PanelRouter.luau"
 local textSizeChecks, routedPanels = 0, 0
+local inkTextFiles, inkTextChecks = 0, 0
+local INK_TEXT_FILES: { [string]: boolean } = {
+	["src/StarterPlayer/StarterPlayerScripts/HeroesLineupUI.client.luau"] = true,
+}
 
 local function isClientUi(file: string): boolean
 	return string.find(file, "src/StarterPlayer/", 1, true) ~= nil
@@ -398,6 +402,27 @@ for _, file in files do
 		end
 	end
 
+	-- Ink text is only legible on parchment: in the restyled panels every ink colour goes through
+	-- UITheme.textOn("parchment", ...), so a raw ink/black TextColor3 means dark text on a dark surface.
+	if INK_TEXT_FILES[file] then
+		for lineNumber, line in lines do
+			local value = string.match(line, "TextColor3%s*=%s*(.*)$")
+				or string.match(line, "PlaceholderColor3%s*=%s*(.*)$")
+			if value and not string.find(value, 'textOn%(%s*"parchment"') then
+				local lowered = string.lower(value)
+				if
+					string.find(lowered, "ink")
+					or string.find(value, "Color3%.new%(%s*0[%.0]*%s*,%s*0[%.0]*%s*,%s*0[%.0]*%s*%)")
+					or string.find(value, "BLACK")
+				then
+					inkTextChecks += 1
+					problem(file, lineNumber, 'ink/black TextColor3 outside UITheme.textOn("parchment")')
+				end
+			end
+		end
+		inkTextFiles += 1
+	end
+
 	if file == ROUTER_PATH then
 		continue
 	end
@@ -435,6 +460,7 @@ for _, file in files do
 end
 
 table.insert(toolRows, { "text sizes", `{textSizeChecks} literals, none under {MIN_TEXT_SIZE}px` })
+table.insert(toolRows, { "ink text", `{inkTextFiles} panel(s) checked, {inkTextChecks} ink-on-dark colours` })
 table.insert(toolRows, { "panel routing", `{routedPanels} panels registered, roots owned by PanelRouter` })
 
 -- 3. Toolchain + 4. smoke -------------------------------------------------------------------------------
