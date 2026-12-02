@@ -300,6 +300,12 @@ Techniques.ByBoss = {
 	sleepless_wu_mian = boss("一瞬", "One Blink", "stun", 1.6, 1),
 	roadclearer_qing_dao = boss("清道", "Make Way", "strike", 2.4, 1),
 	white_tiger_in_possession = boss("握者有之", "What Is Held Is Owned", "sweep", 1.3, 2),
+	-- Storyline Act XXIII. The south's purse closes over two turns.
+	bailiff_na_ren = boss("拿人", "Taken in Execution", "strike", 2.4, 1),
+	keeper_shou_cang = boss("守藏", "Under Lock", "rage", 1.7, 1),
+	broker_zhe_jia = boss("三折", "Three in Ten", "stun", 1.6, 1),
+	admiral_lian_huan = boss("連環", "Ship to Ship", "strike", 2.4, 1),
+	dan_zhu_holder_of_the_debt = boss("朱契", "Bought and Held", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.

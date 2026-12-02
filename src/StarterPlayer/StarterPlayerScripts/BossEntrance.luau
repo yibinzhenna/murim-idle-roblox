@@ -13,7 +13,8 @@
 -- drops of soup falling to a still waterline for the Mother of the Rooms, mirror shards closing into one pane
 -- for the Keeper of the Mirror, a ledger page ruling itself for the judge of the bench above,
 -- the Wheel coming round for its Keeper, court banners let down for the Grand Secretary,
--- the tide rolling in from the east for the Azure Dragon, four claw rakes across the stage for the White Tiger.
+-- the tide rolling in from the east for the Azure Dragon, four claw rakes across the stage for the White Tiger,
+-- vermilion plumes rising from the south for the Bird's purse.
 -- About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
@@ -121,6 +122,9 @@ local RAKES = 4
 local CLAWS = 4
 local CLAW_SECONDS = 1.7
 local CLAW_COLORS = { Color3.fromRGB(240, 240, 236), Color3.fromRGB(176, 186, 198) }
+local PLUMES = 18
+local PLUME_SECONDS = 2.2
+local PLUME_COLORS = { Color3.fromRGB(206, 52, 40), Color3.fromRGB(236, 120, 44), Color3.fromRGB(246, 196, 84) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -630,6 +634,20 @@ local function clawRake(ui: Refs, still: boolean)
 	end
 end
 
+-- The south arriving: vermilion plumes rise from the foot of the stage in a fan, the outer ones leaning away
+-- from the centre, gold at the tips.
+local function summerPlumes(ui: Refs, still: boolean)
+	local spacing = STAGE_SIZE.X / (PLUMES + 1)
+	for index = 1, PLUMES do
+		local spread = (index - (PLUMES + 1) / 2) / (PLUMES / 2)
+		local height = 150 - math.abs(spread) * 60
+		local rest = Vector2.new(index * spacing, STAGE_SIZE.Y * 0.55 - (1 - math.abs(spread)) * 120 + (index % 3) * 18)
+		local start = if still then rest else Vector2.new(rest.X - spread * 60, STAGE_SIZE.Y + height / 2)
+		local color = PLUME_COLORS[index % #PLUME_COLORS + 1]
+		drift(ui, "Plume", Vector2.new(20, height), color, 0.15, start, rest, spread * 28, 0, PLUME_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -654,6 +672,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	grand_secretary_cheng_gui = courtBanners,
 	azure_dragon_at_high_water = risingTide,
 	white_tiger_in_possession = clawRake,
+	dan_zhu_holder_of_the_debt = summerPlumes,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.
