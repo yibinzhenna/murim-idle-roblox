@@ -232,6 +232,12 @@ Techniques.ByBoss = {
 	executor_gu_ming = boss("遺筆猶縛", "The Hand Still Binds", "stun", 1.6, 1),
 	reader_zhao_ye = boss("錄入夜簿", "Read Into the Record", "strike", 2.4, 1),
 	lotus_auctioneer_hong_lian = boss("一槌再槌", "Going Once, Going Twice", "sweep", 1.3, 2),
+	-- Storyline Act XV. The judge of the lower bench loads his brush for two turns.
+	constable_niu_tou = boss("押解歸案", "Return of Service", "strike", 2.4, 1),
+	usher_ma_mian = boss("一人一影", "One Shadow Each", "rage", 1.7, 1),
+	proctor_xun_zheng = boss("三問", "Three Questions", "stun", 1.6, 1),
+	advocate_hong_ou = boss("好意相勸", "Kindly Meant", "strike", 2.4, 1),
+	judge_lu_of_the_lower_bench = boss("一筆勾銷", "Struck at One Stroke", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
