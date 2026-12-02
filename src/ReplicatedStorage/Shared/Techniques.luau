@@ -226,6 +226,12 @@ Techniques.ByBoss = {
 	recorder_ming_shui = boss("錄靜如水", "Let the Record Hold Still", "stun", 1.6, 1),
 	lady_teng_the_coil = boss("萬物不動", "Nothing Moves Again", "strike", 2.4, 1),
 	black_tortoise_pillar_xuan_ming = boss("卸城", "The City Is Set Down", "sweep", 1.3, 2),
+	-- Storyline Act XIV. The Blood Lotus's auctioneer calls twice before the hammer falls.
+	crier_hong_luo = boss("初喚", "First Call", "strike", 2.4, 1),
+	bondsman_jin_ya = boss("沒收押金", "Forfeit", "rage", 1.7, 1),
+	executor_gu_ming = boss("遺筆猶縛", "The Hand Still Binds", "stun", 1.6, 1),
+	reader_zhao_ye = boss("錄入夜簿", "Read Into the Record", "strike", 2.4, 1),
+	lotus_auctioneer_hong_lian = boss("一槌再槌", "Going Once, Going Twice", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
