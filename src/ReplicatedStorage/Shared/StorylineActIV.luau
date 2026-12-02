@@ -62,11 +62,6 @@ export type StageSpec = {
 	spiritIron: boolean?,
 }
 
-export type Portrait = {
-	glyph: string,
-	tint: Color3,
-}
-
 export type Episode = {
 	id: string,
 	actNumber: number,
@@ -89,15 +84,6 @@ StorylineActIV.act = {
 	firstStage = 21,
 	lastStage = 25,
 }
-
--- Sprite gaps: these bosses have no pixel sprite in Shared/BossSprites yet, so they speak under the ink
--- silhouette. Bai Wuchen keeps his Act I sprite.
-StorylineActIV.portraits = {
-	ferryman_hei = { glyph = "渡", tint = Color3.fromRGB(70, 92, 104) },
-	ledger_keeper_qiu = { glyph = "帳", tint = Color3.fromRGB(96, 84, 110) },
-	jailer_sha = { glyph = "牢", tint = Color3.fromRGB(104, 72, 62) },
-	matriarch_yin_furong = { glyph = "蓮", tint = Color3.fromRGB(150, 40, 52) },
-} :: { [string]: Portrait }
 
 local function yu(text: string): Line
 	return { speaker = "Long Tianyu", portrait = "ah_yu", side = "ally", text = text }
