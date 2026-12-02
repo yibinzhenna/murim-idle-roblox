@@ -167,6 +167,12 @@ Techniques.ByBoss = {
 	censor_yin_suhe = boss("龍印血蓮", "Lotus Under Dragon Seal", "rage", 1.7, 2),
 	chamberlain_gao = boss("睡蓮敬酒", "Sleeping Lotus Toast", "stun", 1.6, 1),
 	sworn_blade_gu_canghai = boss("封天誓斬", "Oath That Seals Heaven", "sweep", 1.3, 2),
+	-- Storyline Act VI. The Regent gathers for two turns, like every act boss since the Matriarch.
+	commander_tie_heng = boss("斷階斬", "Oath-Line Cleaver", "strike", 2.4, 1),
+	watchmaster_qin_wuyan = boss("檐雨", "Rain From the Eaves", "sweep", 0.95, 1),
+	grand_tutor_pei = boss("焚詔成灰", "Ashes of the Edict", "rage", 1.7, 1),
+	bellmaster_lu_chen = boss("鎮魂鐘", "Soul-Stilling Peal", "stun", 1.6, 1),
+	regent_long_zhenhai = boss("九龍朝闕", "Nine Dragons Bow", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
