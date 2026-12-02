@@ -11,7 +11,8 @@
 -- shell plates settling for the Black Tortoise's pillar, bidding paddles going up for the Blood Lotus's
 -- auctioneer, verdict slips coming down for the judge of the lower bench,
 -- drops of soup falling to a still waterline for the Mother of the Rooms, mirror shards closing into one pane
--- for the Keeper of the Mirror, a ledger page ruling itself for the judge of the bench above. About two seconds; a tap anywhere skips it.
+-- for the Keeper of the Mirror, a ledger page ruling itself for the judge of the bench above,
+-- the Wheel coming round for its Keeper. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -102,6 +103,11 @@ local RULES = 18
 local RULE_SECONDS = 1.8
 local RULE_COLOR = Color3.fromRGB(236, 224, 196)
 local MARGIN_COLOR = Color3.fromRGB(176, 36, 40)
+local SPOKES = 12
+local FELLOES = 8
+local WHEEL_SECONDS = 2
+local SPOKE_COLOR = Color3.fromRGB(58, 44, 40)
+local FELLOE_COLOR = Color3.fromRGB(214, 176, 84)
 
 type Refs = {
 	gui: ScreenGui,
@@ -547,6 +553,28 @@ local function ruledPage(ui: Refs, still: boolean)
 	end
 end
 
+-- The Wheel coming round: twelve dark spokes and eight gold rim pieces turn a third of the way into place.
+local function turningWheel(ui: Refs, still: boolean)
+	local heart = Vector2.new(STAGE_SIZE.X / 2, STAGE_SIZE.Y / 2 - 20)
+	local sweep = if still then 0 else 120
+	local function place(count: number, index: number, radius: number): (Vector2, Vector2, number)
+		local degrees = (index - 1) * 360 / count
+		local function at(angle: number): Vector2
+			local radians = math.rad(angle)
+			return heart + Vector2.new(math.cos(radians), math.sin(radians)) * radius
+		end
+		return at(degrees - sweep), at(degrees), degrees
+	end
+	for index = 1, SPOKES do
+		local start, rest, degrees = place(SPOKES, index, 95)
+		drift(ui, "Spoke", Vector2.new(150, 8), SPOKE_COLOR, 0.1, start, rest, degrees - sweep, sweep, WHEEL_SECONDS)
+	end
+	for index = 1, FELLOES do
+		local start, rest, degrees = place(FELLOES, index, 185)
+		drift(ui, "Spoke", Vector2.new(14, 120), FELLOE_COLOR, 0.15, start, rest, degrees - sweep, sweep, WHEEL_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -567,6 +595,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	mother_wu_you = fallingDrops,
 	lord_qin_guang = mirrorPane,
 	judge_yin_furong = ruledPage,
+	keeper_zhuan_lun = turningWheel,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.

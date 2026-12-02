@@ -6332,16 +6332,16 @@ do
 			end
 		end
 
-		-- Act XVIII "A Ledger of People": the last act, gated behind Act XVII. The roll, General Wei's regiment,
+		-- Act XVIII "A Ledger of People": gated behind Act XVII. The roll, General Wei's regiment,
 		-- Mei Lan's entry and her log, "spoken for", Bai Wuchen as counsel and not as a grandson, Ah Yu never
 		-- accusing, no line for the Regent, and a two-form finale that ends on the Tenth Room.
 		where = "story act xviii"
 		local actEighteen = config.getAct(18)
-		if not actSeventeen or not actEighteen or config.Acts[#config.Acts] ~= actEighteen then
-			fail(where, "Act XVIII is not the last registered act")
+		if not actSeventeen or not actEighteen or config.Acts[18] ~= actEighteen then
+			fail(where, "Act XVIII is not the eighteenth registered act")
 		else
 			local first, last = actEighteen.firstStage, actEighteen.lastStage
-			if first ~= actSeventeen.lastStage + 1 or first ~= 91 or last ~= 95 or last ~= config.STAGE_COUNT then
+			if first ~= actSeventeen.lastStage + 1 or first ~= 91 or last ~= 95 then
 				fail(where, `Act XVIII covers stages {first}-{last} of {config.STAGE_COUNT}`)
 			end
 			local function progress(highest: number)
@@ -6556,6 +6556,231 @@ do
 			end
 		end
 
+		-- Act XIX "The Tenth Room": the last act, gated behind Act XVIII. How the turn came loose, the standing
+		-- order, Mei Lan's log, Lin Mei's refusal, Bai Wuchen as counsel, Ah Yu never accusing or choosing for
+		-- her, no line for the Regent, and a two-form finale at stage 100 that ends on the unordered births.
+		where = "story act xix"
+		local actNineteen = config.getAct(19)
+		if not actEighteen or not actNineteen or config.Acts[#config.Acts] ~= actNineteen then
+			fail(where, "Act XIX is not the last registered act")
+		else
+			local first, last = actNineteen.firstStage, actNineteen.lastStage
+			if first ~= actEighteen.lastStage + 1 or first ~= 96 or last ~= 100 or last ~= config.STAGE_COUNT then
+				fail(where, `Act XIX covers stages {first}-{last} of {config.STAGE_COUNT}`)
+			end
+			local function progress(highest: number)
+				return { highestStage = highest, seenEpisodes = {} }
+			end
+			if config.isActUnlocked(progress(first - 2), 19) or config.isStageUnlocked(progress(first - 2), first) then
+				fail(where, "Act XIX opens before Act XVIII's finale is cleared")
+			elseif not config.isStageUnlocked(progress(first - 1), first) then
+				fail(where, "clearing Act XVIII does not open Act XIX's first stage")
+			elseif
+				config.isStageUnlocked(progress(first - 1), first + 1) or config.isStageUnlocked(progress(0), last)
+			then
+				fail(where, "an Act XIX stage opens before the one before it is cleared")
+			elseif
+				config.sanitize({ highestStage = last, seenEpisodes = { tr_ep4 = true } }).seenEpisodes.tr_ep4 ~= true
+			then
+				fail(where, "an Act XIX episode cannot be marked seen")
+			end
+			local nextStage = first
+			for _, episode in config.Episodes do
+				if episode.actNumber == 19 then
+					for _, line in episode.opening do
+						checkLine(episode.id, line)
+					end
+					if episode.firstStage ~= nextStage or episode.lastStage < episode.firstStage then
+						fail(where, `episode {episode.id} does not continue from stage {nextStage}`)
+					end
+					nextStage = episode.lastStage + 1
+				end
+			end
+			if nextStage ~= last + 1 then
+				fail(where, `Act XIX episodes cover stages up to {nextStage - 1}, expected {last}`)
+			end
+			local function eachLine(visit: (line: any) -> ())
+				for _, episode in config.Episodes do
+					if episode.actNumber == 19 then
+						for _, line in episode.opening do
+							visit(line)
+						end
+					end
+				end
+				for index = first, last do
+					local stage = config.getStage(index)
+					for _, line in stage.intro do
+						visit(line)
+					end
+					for _, line in stage.outro do
+						visit(line)
+					end
+					visit(stage.victory)
+				end
+			end
+			-- Mei Lan is present in person: never a memory again, and she has a line in every stage.
+			eachLine(function(line)
+				if type(line) == "table" and line.portrait == "mei_lan" and line.speaker ~= "Mei Lan" then
+					fail(where, `Mei Lan speaks as "{line.speaker}"`)
+				end
+			end)
+			local function said(index: number, portrait: string?, needle: string): boolean
+				local stage = config.getStage(index)
+				local lines = table.clone(stage.intro)
+				table.move(stage.outro, 1, #stage.outro, #lines + 1, lines)
+				table.insert(lines, stage.victory)
+				for _, line in lines do
+					if
+						type(line) == "table"
+						and (portrait == nil or line.portrait == portrait or line.sprite == portrait)
+						and string.find(line.text, needle, 1, true)
+					then
+						return true
+					end
+				end
+				return false
+			end
+			for index = first, last do
+				if not said(index, "mei_lan", "") then
+					fail(where, `Mei Lan has no line in stage {index}`)
+				end
+			end
+			local function opens(index: number, portrait: string, needle: string): number
+				local count = 0
+				for _, line in config.getEpisodeForStage(index).opening do
+					if
+						(line.portrait == portrait or line.sprite == portrait)
+						and string.find(line.text, needle, 1, true)
+					then
+						count += 1
+					end
+				end
+				return count
+			end
+			local judge = "keeper_zhuan_lun"
+			-- Ah Yu is a witness of record: he says what he saw, and never that his uncle is guilty.
+			eachLine(function(line)
+				if type(line) == "table" and line.portrait == "ah_yu" then
+					for _, word in { "guilty", "murder", "killed me", "poisoned me" } do
+						if string.find(string.lower(line.text), word, 1, true) then
+							fail(where, `Ah Yu accuses: "{line.text}"`)
+						end
+					end
+				end
+			end)
+			if opens(first, "registrar_sheng_ji", "It was a deposit, below") < 1 then
+				fail(where, `how the turn came loose is not told in stage {first}'s opening`)
+			elseif not said(first, "registrar_sheng_ji", "The name beside it is the one none of you can say") then
+				fail(where, `whose name is beside the turn is not told in stage {first}`)
+			elseif not said(first, "ah_yu", "I freed her turn and did not know it") then
+				fail(where, `Ah Yu does not own the release in stage {first}`)
+			elseif not said(first + 1, "nurse_ru_niang", "Standing. Renew on death") then
+				fail(where, `the standing order is not told in stage {first + 1}`)
+			elseif not said(first + 2, "mei_lan", "It stays with me") then
+				fail(where, `Mei Lan does not keep her log in stage {first + 2}`)
+			elseif not said(first + 3, "lin_mei", "I will not sign") then
+				fail(where, `Lin Mei does not refuse to countersign in stage {first + 3}`)
+			elseif not said(first + 3, "bai_wuchen", "a gift is not an order") then
+				fail(where, `Bai Wuchen is not counsel in stage {first + 3}`)
+			elseif opens(last, judge, "I keep the Wheel") < 1 then
+				fail(where, `the Keeper of the Wheel is not at the hub in stage {last}`)
+			elseif not said(last, "mei_lan", "My way out") then
+				fail(where, `Mei Lan's choice costs her nothing in stage {last}`)
+			elseif not said(last, "ah_yu", "I will not say it is good") then
+				fail(where, `Ah Yu settles Mei Lan's choice for her in stage {last}`)
+			elseif last ~= 100 then
+				fail(where, `the Keeper of the Wheel is at stage {last}, not stage 100`)
+			end
+			-- The Regent is already sentenced: he is only reported, and has no line anywhere in the act.
+			local regentLines = 0
+			for index = first, last do
+				if said(index, "regent_long_zhenhai", "") then
+					fail(where, `the Regent has a line in stage {index}`)
+				end
+				local count = opens(index, "regent_long_zhenhai", "")
+				if count > 0 then
+					fail(where, `the Regent has a line in the opening of stage {index}'s episode`)
+				end
+				regentLines += count
+			end
+			if regentLines ~= 0 then
+				fail(where, `the Regent has {regentLines} lines, expected none`)
+			end
+			local previousPower = config.recommendedPower(first - 1)
+			local freeUnits = 0
+			local heroRoster: any = nil
+			asClient(function()
+				heroRoster = requireModule(findPath(game, "ReplicatedStorage/HeroRoster"))
+			end)
+			for index = first, last do
+				local stage = config.getStage(index)
+				local source = `stage {index}`
+				for _, line in stage.intro do
+					checkLine(source, line)
+				end
+				checkLine(source, stage.victory)
+				checkLine(source, stage.defeat)
+				for _, line in stage.outro do
+					checkLine(source, line)
+				end
+				if config.getVersusLine(stage).side ~= "ally" then
+					fail(where, `{source}: no ally line for the VS card`)
+				end
+				local technique = techniquesModule.ByBoss[stage.boss.id]
+				if not technique or technique.english ~= stage.boss.skill then
+					fail(where, `{source}: {stage.boss.id} has no ByBoss technique named "{stage.boss.skill}"`)
+				end
+				if #stage.minions ~= #config.getStage(index - 5).minions then
+					fail(where, `{source}: squad size differs from Act XVIII's stage {index - 5}`)
+				end
+				local rewards, before = stage.rewards, config.getStage(index - 5).rewards
+				if rewards.edicts < before.edicts or rewards.coins <= before.coins or rewards.gems <= before.gems then
+					fail(where, `{source}: first-clear rewards do not step up from Act XVIII`)
+				elseif rewards.edicts > 8 or rewards.coins > 3 * before.coins or rewards.gems > 3 * before.gems then
+					fail(where, `{source}: first-clear rewards jump too far past Act XVIII`)
+				end
+				local shards = rewards.shards
+				if shards then
+					freeUnits += 1
+					local hero = heroRoster.getHero(shards.heroId)
+					if not hero or hero.rarity == "Mythic" or shards.amount ~= 15 then
+						fail(
+							where,
+							`{source} grants {shards.amount} {shards.heroId} shards: unknown, top rarity or not 15`
+						)
+					end
+				end
+				-- Each stage asks for more power than the last, by no more than Act IV's cap; the finale by no more than x1.30.
+				local power = config.recommendedPower(index)
+				local step = power / previousPower
+				if step <= 1 or step > (if index == last then 1.30 else 1.35) then
+					fail(where, string.format("%s: recommended power steps x%.2f from the stage before", source, step))
+				end
+				previousPower = power
+				table.insert(
+					measurements,
+					string.format("%-34s rec. power %d (x%.2f)", `{where}: stage {index}`, power, step)
+				)
+			end
+			if freeUnits > 1 then
+				fail(where, `Act XIX grants {freeUnits} free units, at most one is allowed`)
+			end
+			local finalBoss = config.getStage(last).boss
+			local ultimate = techniquesModule.ByBoss[finalBoss.id]
+			if finalBoss.id ~= judge then
+				fail(where, `the Act XIX finale boss is {finalBoss.id}`)
+			elseif not ultimate or ultimate.chargeTurns ~= 2 then
+				fail(where, "the Keeper's technique is not a two-turn telegraph")
+			elseif techniquesModule.PHASE_TWO_HP ~= 0.5 then
+				fail(where, "bosses no longer enter their second form at half health")
+			end
+			if
+				not said(last, judge, "So they will come for all") or not said(last, "general_wei", "Every temple bell")
+			then
+				fail(where, "Act XIX must end on the unordered births and the buyers")
+			end
+		end
+
 		where = "story dialogue"
 		local dialogueModule = METHODS.FindFirstChild(playerScripts, "StorylineDialogue")
 		local bully = config.getStage(4)
@@ -6748,6 +6973,7 @@ do
 				"Drop",
 				"Shard",
 				"Rule",
+				"Spoke",
 			}
 		do
 			local finalBoss = config.getStage(config.getAct(actNumber).lastStage).boss
@@ -7022,7 +7248,7 @@ do
 		for _, remote in S[S[storySync].parent].children do
 			mutedRemotes[remote] = true
 		end
-		-- The newest act's finale (Act XVIII).
+		-- The newest act's finale (Act XIX).
 		local act = config.Acts[#config.Acts]
 		local finale = act.lastStage
 		local stage = config.getStage(finale)
