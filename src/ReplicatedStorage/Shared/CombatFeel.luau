@@ -114,7 +114,10 @@ CombatFeel.METER_MIN_SCREEN_PIXELS = 4
 CombatFeel.STAMPS = {
 	wave = { hanzi = "波", text = "Wave Cleared" },
 	stage = { hanzi = "勝", text = "Victory" },
-	broken = { hanzi = "破", text = "Broken!" },
+	-- A stun staggered a boss that was gathering force: its technique will land weakened.
+	broken = { hanzi = "破", text = "Staggered!" },
+	-- A stun met a steadfast unit and did not take.
+	resisted = { hanzi = "抗", text = "Resisted" },
 }
 
 -- Boss telegraph: the warning plaque while a boss gathers force, and the one-time second-form banner.

@@ -2371,7 +2371,7 @@ else
 			problem = `second-form banner wrong: {formHanzi and formHanzi.Text}`
 			continue
 		end
-		-- A hero's stun breaks the cast: the plaque and vignette go, the "Broken!" stamp lands.
+		-- A hero's stun staggers the boss: the plaque and vignette go, the "Staggered!" stamp lands.
 		toClient(battleAction, {
 			id = id,
 			round = 2,
@@ -2380,7 +2380,7 @@ else
 				kind = "interrupt",
 				casterId = "a1",
 				techniqueId = "song_yuan",
-				results = { { targetId = "e2", damage = 10, hp = 890, stunTurns = 1, interrupt = true } },
+				results = { { targetId = "e2", damage = 10, hp = 890, interrupt = true } },
 				hits = { { target = "e2", amount = 10, crit = false, hp = 890 } },
 			},
 			fx = { faction = "MountHua", heroId = "lin_mei", weapon = "sword", crit = false, ultimate = true },
@@ -2392,7 +2392,7 @@ else
 		if
 			not brokenText
 			or not settled(function()
-				return not plaque.Visible and not vignette.Visible and brokenText.Text == "Broken!"
+				return not plaque.Visible and not vignette.Visible and brokenText.Text == "Staggered!"
 			end)
 			or brokenHanzi.Text ~= "破"
 			or brokenHanzi.TextSize < 26
@@ -2400,6 +2400,34 @@ else
 		then
 			problem =
 				`interrupt wrong: plaque {plaque.Visible}, stamp {brokenText and brokenText.Text}, banner {formHanzi.Text}`
+			continue
+		end
+		-- A stun on a steadfast unit is resisted: the 抗 stamp, cream on its plate, hanzi at 26px or more.
+		toClient(battleAction, {
+			id = id,
+			round = 2,
+			action = {
+				actor = "a1",
+				kind = "technique",
+				casterId = "a1",
+				techniqueId = "song_yuan",
+				results = { { targetId = "e2", damage = 10, hp = 880, resisted = true } },
+				hits = { { target = "e2", amount = 10, crit = false, hp = 880 } },
+			},
+			fx = { faction = "MountHua", heroId = "lin_mei", weapon = "sword", crit = false, ultimate = true },
+			energy = { a1 = 0, e2 = 0 },
+			charging = {},
+		})
+		if
+			not settled(function()
+				return brokenText.Text == "Resisted" and brokenHanzi.Text == "抗"
+			end)
+			or brokenHanzi.TextSize < 26
+			or renderedText(brokenText) < 15
+			or not childOfClass(brokenText, "UIStroke")
+			or brokenText.TextColor3.R < 0.6
+		then
+			problem = `resist cue wrong: stamp {brokenHanzi.Text} "{brokenText.Text}" at {brokenHanzi.TextSize}px`
 			continue
 		end
 		-- Hero signature technique that fells the boss (banner with its hanzi + killing blow). The

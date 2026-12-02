@@ -6,7 +6,13 @@
 	meter, casts at full meter and applies what `resolve` returns. Meters live in battle state only.
 
 	Story bosses have one each in `ByBoss`, same shape plus `chargeTurns`: a boss gathers force for that
-	many turns before it unleashes, and a hero's stun landing meanwhile breaks the cast.
+	many turns before it unleashes, and a hero's stun landing meanwhile staggers it.
+
+	Steadfast (抗), the one stun-resistance rule: a unit's `stunGuard` counts the actions it stays steadfast,
+	and a stun aimed at a steadfast unit is resisted (the damage lands, nothing else). A unit becomes
+	steadfast for STEADFAST_TURNS actions when it wakes from a stun, and when it is staggered: a stun on a
+	boss that is gathering force no longer stops it cold. The boss keeps its turn and its force, gathers
+	again, and that technique lands at STAGGER_POWER.
 
 	To remove: delete this module and tools/verify/techniques.luau, then the `Techniques` uses in
 	BattleConfig, AutoBattleService, MurimArenaUI and CombatFeelFX.
@@ -48,8 +54,10 @@ export type Result = {
 	stunTurns: number?,
 	-- ATK multiplier the caster gains (rage).
 	rage: number?,
-	-- Set by the server when the stun broke the target's charge.
+	-- Set by the server when the stun staggered a target that was gathering force.
 	interrupt: boolean?,
+	-- The target was steadfast (抗), so the stun did not take. Display only.
+	resisted: boolean?,
 	hp: number?,
 }
 
@@ -61,8 +69,11 @@ Techniques.ENERGY_PER_HIT_TAKEN = 10
 -- Must match BattleConfig.DAMAGE_SCALE (checked by the verifier).
 Techniques.DAMAGE_SCALE = 1.8
 Techniques.STUN_TURNS = 1
--- Actions a unit takes after waking before it can be stunned again, so stuns never chain.
-Techniques.STUN_GUARD_TURNS = 2
+-- Actions a unit stays steadfast (抗) after waking from a stun or being staggered: stuns on it are
+-- resisted, so they never chain. Long enough to cover a boss gathering force again (MAX_CHARGE_TURNS + 1).
+Techniques.STEADFAST_TURNS = 3
+-- Damage share of a technique unleashed by a boss that was staggered while gathering it.
+Techniques.STAGGER_POWER = 0.55
 Techniques.RAGE_MULTIPLIER = 1.3
 -- A boss below this share of its HP enters its second form and starts gathering force at once (one time).
 Techniques.PHASE_TWO_HP = 0.5
@@ -260,8 +271,8 @@ function Techniques.resolve(
 			end
 		end
 	else
-		-- Stun: an enemy that can still be stunned, one gathering force first (the stun breaks its cast),
-		-- then the most dangerous; with nobody open, the most dangerous one takes the damage alone.
+		-- Stun: an enemy that can still be stunned, one gathering force first (the stun staggers it), then
+		-- the most dangerous; with nobody open, the most dangerous one takes the damage and resists the stun.
 		local target: Fighter? = nil
 		local best = -1
 		for _, enemy in enemies do
@@ -280,6 +291,7 @@ function Techniques.resolve(
 				targetId = target.uid,
 				damage = damage(caster, target, technique.power, rng()),
 				stunTurns = if open then Techniques.STUN_TURNS else nil,
+				resisted = if not open then true else nil,
 			})
 		end
 	end
@@ -315,6 +327,7 @@ function Techniques.sanitizeResults(raw: any): { Result }
 				stunTurns = if stun then math.min(stun, Techniques.STUN_TURNS) else nil,
 				rage = if finite(entry.rage) and entry.rage > 1 then Techniques.RAGE_MULTIPLIER else nil,
 				interrupt = if entry.interrupt == true then true else nil,
+				resisted = if entry.resisted == true then true else nil,
 				hp = if finite(entry.hp) then math.clamp(entry.hp, 0, Techniques.MAX_AMOUNT) else nil,
 			})
 		end

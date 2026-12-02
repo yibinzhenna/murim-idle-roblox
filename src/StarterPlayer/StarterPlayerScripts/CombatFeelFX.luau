@@ -1077,7 +1077,7 @@ function CombatFeelFX.dissolve(figure: CanvasGroup, scale: UIScale?, at: UDim2, 
 end
 
 -- Gold stamp for a cleared idle wave ("wave", with the gong) or a won story stage ("stage").
-function CombatFeelFX.stamp(kind: "wave" | "stage" | "broken")
+function CombatFeelFX.stamp(kind: "wave" | "stage" | "broken" | "resisted")
 	local parts = stamp
 	if not parts or not parts.plate.Parent or not gateOpen() then
 		return
