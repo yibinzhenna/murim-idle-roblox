@@ -4600,16 +4600,16 @@ do
 			end
 		end
 
-		-- Act X "The Tongue of the Bell": the last act, gated behind Act IX. The hunt for the woman in guard's
+		-- Act X "The Tongue of the Bell": gated behind Act IX. The hunt for the woman in guard's
 		-- boots, the Blood Lotus and the Regent reframed, a seventh Mei Lan memory and then Mei Lan herself,
 		-- Bai Wuchen's testimony as witness, and the Azure Dragon's two-form finale that opens onto four realms.
 		where = "story act x"
 		local actTen = config.getAct(10)
-		if not actNine or not actTen or config.Acts[#config.Acts] ~= actTen then
-			fail(where, "Act X is not the last registered act")
+		if not actNine or not actTen or config.Acts[10] ~= actTen then
+			fail(where, "Act X is not the tenth registered act")
 		else
 			local first, last = actTen.firstStage, actTen.lastStage
-			if first ~= actNine.lastStage + 1 or first ~= 51 or last ~= 55 or last ~= config.STAGE_COUNT then
+			if first ~= actNine.lastStage + 1 or first ~= 51 or last ~= 55 then
 				fail(where, `Act X covers stages {first}-{last} of {config.STAGE_COUNT}`)
 			end
 			local function progress(highest: number)
@@ -4838,6 +4838,211 @@ do
 			end
 		end
 
+		-- Act XI "A Bid in Vermilion": the last act, gated behind Act X. The Vermilion envoy's offer, Mei Lan
+		-- present in person and without a shadow, what "no debt" costs, Bai Wuchen's fear and his standing as
+		-- witness, the Regent's one short scene, and a two-form finale that ends pointing west.
+		where = "story act xi"
+		local actEleven = config.getAct(11)
+		if not actTen or not actEleven or config.Acts[#config.Acts] ~= actEleven then
+			fail(where, "Act XII is not the last registered act")
+		else
+			local first, last = actEleven.firstStage, actEleven.lastStage
+			if first ~= actTen.lastStage + 1 or first ~= 56 or last ~= 60 or last ~= config.STAGE_COUNT then
+				fail(where, `Act XI covers stages {first}-{last} of {config.STAGE_COUNT}`)
+			end
+			local function progress(highest: number)
+				return { highestStage = highest, seenEpisodes = {} }
+			end
+			if config.isActUnlocked(progress(first - 2), 11) or config.isStageUnlocked(progress(first - 2), first) then
+				fail(where, "Act XI opens before Act X's finale is cleared")
+			elseif not config.isStageUnlocked(progress(first - 1), first) then
+				fail(where, "clearing Act X does not open Act XI's first stage")
+			elseif
+				config.isStageUnlocked(progress(first - 1), first + 1) or config.isStageUnlocked(progress(0), last)
+			then
+				fail(where, "an Act XI stage opens before the one before it is cleared")
+			elseif
+				config.sanitize({ highestStage = last, seenEpisodes = { vb_ep4 = true } }).seenEpisodes.vb_ep4 ~= true
+			then
+				fail(where, "an Act XI episode cannot be marked seen")
+			end
+			local nextStage = first
+			for _, episode in config.Episodes do
+				if episode.actNumber == 11 then
+					for _, line in episode.opening do
+						checkLine(episode.id, line)
+					end
+					if episode.firstStage ~= nextStage or episode.lastStage < episode.firstStage then
+						fail(where, `episode {episode.id} does not continue from stage {nextStage}`)
+					end
+					nextStage = episode.lastStage + 1
+				end
+			end
+			if nextStage ~= last + 1 then
+				fail(where, `Act XI episodes cover stages up to {nextStage - 1}, expected {last}`)
+			end
+			local function eachLine(visit: (line: any) -> ())
+				for _, episode in config.Episodes do
+					if episode.actNumber == 11 then
+						for _, line in episode.opening do
+							visit(line)
+						end
+					end
+				end
+				for index = first, last do
+					local stage = config.getStage(index)
+					for _, line in stage.intro do
+						visit(line)
+					end
+					for _, line in stage.outro do
+						visit(line)
+					end
+					visit(stage.victory)
+				end
+			end
+			-- Mei Lan is present in person: never a memory again, and she has a line in every stage.
+			eachLine(function(line)
+				if type(line) == "table" and line.portrait == "mei_lan" and line.speaker ~= "Mei Lan" then
+					fail(where, `Mei Lan speaks as "{line.speaker}"`)
+				end
+			end)
+			local function said(index: number, portrait: string?, needle: string): boolean
+				local stage = config.getStage(index)
+				local lines = table.clone(stage.intro)
+				table.move(stage.outro, 1, #stage.outro, #lines + 1, lines)
+				table.insert(lines, stage.victory)
+				for _, line in lines do
+					if
+						type(line) == "table"
+						and (portrait == nil or line.portrait == portrait or line.sprite == portrait)
+						and string.find(line.text, needle, 1, true)
+					then
+						return true
+					end
+				end
+				return false
+			end
+			for index = first, last do
+				if not said(index, "mei_lan", "") then
+					fail(where, `Mei Lan has no line in stage {index}`)
+				end
+			end
+			local function opens(index: number, portrait: string, needle: string): number
+				local count = 0
+				for _, line in config.getEpisodeForStage(index).opening do
+					if
+						(line.portrait == portrait or line.sprite == portrait)
+						and string.find(line.text, needle, 1, true)
+					then
+						count += 1
+					end
+				end
+				return count
+			end
+			local envoy = "vermilion_envoy_dan_zhu"
+			if opens(first, envoy, "about the vacancy") < 1 or not said(first, envoy, "no debt") then
+				fail(where, `the Vermilion envoy does not make her offer in stage {first}`)
+			elseif not said(first, envoy, "the ground has not noticed") then
+				fail(where, `the envoy does not see that Mei Lan casts no shadow in stage {first}`)
+			elseif opens(first + 1, "tang_gang", "paid in advance") < 1 then
+				fail(where, `Tang Gang does not say what "no debt" costs in stage {first + 1}`)
+			elseif not said(first + 2, "bai_wuchen", "I cannot be clever") then
+				fail(where, `Bai Wuchen has no moment of real fear in stage {first + 2}`)
+			elseif not said(first + 2, "bai_wuchen", "attested") then
+				fail(where, `Bai Wuchen does not use his standing as witness in stage {first + 2}`)
+			elseif opens(first + 3, envoy, "a shadow") < 1 then
+				fail(where, `the envoy does not offer to write Mei Lan back into the books in stage {first + 3}`)
+			elseif not said(first + 3, "mei_lan", "I spent what was mine") then
+				fail(where, `Mei Lan does not refuse the Red Register herself in stage {first + 3}`)
+			end
+			-- The Regent has one short scene: the opening of stage 59's episode, and no line in any stage.
+			local regentLines = 0
+			for index = first, last do
+				if said(index, "regent_long_zhenhai", "") then
+					fail(where, `the Regent has a line in stage {index}`)
+				end
+				local count = opens(index, "regent_long_zhenhai", "")
+				if index ~= first + 3 and count > 0 then
+					fail(where, `the Regent has a line in the opening of stage {index}'s episode`)
+				end
+				regentLines += count
+			end
+			if regentLines < 1 or regentLines > 3 then
+				fail(where, `the Regent has {regentLines} lines, expected one short scene`)
+			end
+			local previousPower = config.recommendedPower(first - 1)
+			local freeUnits = 0
+			local heroRoster: any = nil
+			asClient(function()
+				heroRoster = requireModule(findPath(game, "ReplicatedStorage/HeroRoster"))
+			end)
+			for index = first, last do
+				local stage = config.getStage(index)
+				local source = `stage {index}`
+				for _, line in stage.intro do
+					checkLine(source, line)
+				end
+				checkLine(source, stage.victory)
+				checkLine(source, stage.defeat)
+				for _, line in stage.outro do
+					checkLine(source, line)
+				end
+				if config.getVersusLine(stage).side ~= "ally" then
+					fail(where, `{source}: no ally line for the VS card`)
+				end
+				local technique = techniquesModule.ByBoss[stage.boss.id]
+				if not technique or technique.english ~= stage.boss.skill then
+					fail(where, `{source}: {stage.boss.id} has no ByBoss technique named "{stage.boss.skill}"`)
+				end
+				if #stage.minions ~= #config.getStage(index - 5).minions then
+					fail(where, `{source}: squad size differs from Act X's stage {index - 5}`)
+				end
+				local rewards, before = stage.rewards, config.getStage(index - 5).rewards
+				if rewards.edicts < before.edicts or rewards.coins <= before.coins or rewards.gems <= before.gems then
+					fail(where, `{source}: first-clear rewards do not step up from Act X`)
+				elseif rewards.edicts > 8 or rewards.coins > 3 * before.coins or rewards.gems > 3 * before.gems then
+					fail(where, `{source}: first-clear rewards jump too far past Act X`)
+				end
+				local shards = rewards.shards
+				if shards then
+					freeUnits += 1
+					local hero = heroRoster.getHero(shards.heroId)
+					if not hero or hero.rarity == "Mythic" or shards.amount ~= 15 then
+						fail(
+							where,
+							`{source} grants {shards.amount} {shards.heroId} shards: unknown, top rarity or not 15`
+						)
+					end
+				end
+				-- Each stage asks for more power than the last, by no more than Act IV's cap; the finale by no more than x1.30.
+				local power = config.recommendedPower(index)
+				local step = power / previousPower
+				if step <= 1 or step > (if index == last then 1.30 else 1.35) then
+					fail(where, string.format("%s: recommended power steps x%.2f from the stage before", source, step))
+				end
+				previousPower = power
+				table.insert(
+					measurements,
+					string.format("%-34s rec. power %d (x%.2f)", `{where}: stage {index}`, power, step)
+				)
+			end
+			if freeUnits > 1 then
+				fail(where, `Act XI grants {freeUnits} free units, at most one is allowed`)
+			end
+			local finalBoss = config.getStage(last).boss
+			local ultimate = techniquesModule.ByBoss[finalBoss.id]
+			if finalBoss.id ~= "vermilion_envoy_dan_zhu" then
+				fail(where, `the Act XI finale boss is {finalBoss.id}`)
+			elseif not ultimate or ultimate.chargeTurns ~= 2 then
+				fail(where, "the Vermilion envoy's technique is not a two-turn telegraph")
+			elseif techniquesModule.PHASE_TWO_HP ~= 0.5 then
+				fail(where, "bosses no longer enter their second form at half health")
+			end
+			if not said(last, envoy, "White Tiger") or not said(last, nil, "points west") then
+				fail(where, "Act XI must end on the White Tiger and the shadow that points west")
+			end
+		end
+
 		where = "story dialogue"
 		local dialogueModule = METHODS.FindFirstChild(playerScripts, "StorylineDialogue")
 		local bully = config.getStage(4)
@@ -5011,7 +5216,7 @@ do
 		end
 		-- Each act's final boss lands with a flourish of their own.
 		for actNumber, piece in
-			{ "Petal", "Leaf", "Mist", "Lotus", "Talisman", "Bell", "Feather", "Root", "Slip", "Scale" }
+			{ "Petal", "Leaf", "Mist", "Lotus", "Talisman", "Bell", "Feather", "Root", "Slip", "Scale", "Ember" }
 		do
 			local finalBoss = config.getStage(config.getAct(actNumber).lastStage).boss
 			local finished: boolean? = nil
@@ -5285,7 +5490,7 @@ do
 		for _, remote in S[S[storySync].parent].children do
 			mutedRemotes[remote] = true
 		end
-		-- The newest act's finale (Act X).
+		-- The newest act's finale (Act XI).
 		local act = config.Acts[#config.Acts]
 		local finale = act.lastStage
 		local stage = config.getStage(finale)
