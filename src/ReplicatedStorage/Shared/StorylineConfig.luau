@@ -12,6 +12,7 @@
 -- stages 46-50 (data in StorylineActIX), unlocked once Act VIII is cleared. Act X "The Tongue of the Bell":
 -- stages 51-55 (data in StorylineActX), unlocked once Act IX is cleared. Act XI "A Bid in Vermilion": stages 56-60
 -- (data in StorylineActXI), unlocked once Act X is cleared. Act XII "What Steel Remembers": stages 61-65
+-- (data in StorylineActXII), unlocked once Act XI is cleared. Act XIII "The Ground That Walks": stages 66-70
 -- (data in StorylineActXII), unlocked once Act XI is cleared. Stage indexes are global so
 -- progress stays a single `highestStage`. Pure data + helpers shared by StorylineService (authoritative) and StorylineUI (display only).
 -- Saved as the optional profile key `storyline` (see `sanitize`).
@@ -29,6 +30,7 @@ local StorylineActIX = require(script.Parent.StorylineActIX)
 local StorylineActX = require(script.Parent.StorylineActX)
 local StorylineActXI = require(script.Parent.StorylineActXI)
 local StorylineActXII = require(script.Parent.StorylineActXII)
+local StorylineActXIII = require(script.Parent.StorylineActXIII)
 
 export type Side = "ally" | "enemy" | "narrator"
 
@@ -130,6 +132,7 @@ StorylineConfig.Acts = {
 	StorylineActX.act,
 	StorylineActXI.act,
 	StorylineActXII.act,
+	StorylineActXIII.act,
 } :: { Act }
 
 -- Ally speakers reuse the uploaded starter sprites.
@@ -208,6 +211,9 @@ for _, episode in StorylineActXI.episodes do
 	table.insert(StorylineConfig.Episodes, episode)
 end
 for _, episode in StorylineActXII.episodes do
+	table.insert(StorylineConfig.Episodes, episode)
+end
+for _, episode in StorylineActXIII.episodes do
 	table.insert(StorylineConfig.Episodes, episode)
 end
 
@@ -423,6 +429,9 @@ for _, spec in StorylineActXI.specs do
 	table.insert(SPECS, spec)
 end
 for _, spec in StorylineActXII.specs do
+	table.insert(SPECS, spec)
+end
+for _, spec in StorylineActXIII.specs do
 	table.insert(SPECS, spec)
 end
 
