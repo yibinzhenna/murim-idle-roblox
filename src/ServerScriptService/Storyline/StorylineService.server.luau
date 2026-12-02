@@ -1,12 +1,12 @@
 --!strict
 
 -- Server-authoritative Storyline (Act I: Hidden Dragon, Act II: Shadow Bamboo Valley, Act III: Tang Clan Citadel,
--- Act IV: Blood Lotus Rising).
+-- Act IV: Blood Lotus Rising, Act V: The Regent's Seal).
 -- Stage battles are fought in the arena: this service builds the stage's enemy squad and hands it to
 -- ServerStorage.ArenaBattleBridge.RunStoryline (AutoBattleService), which streams the fight to the client with
 -- the BattleConfig combat rules and the arena squad, and returns the outcome. Progress and rewards are decided here. First clears grant Recruitment Edicts through
 -- ServerStorage.SummoningBridge.GrantEdicts and hero shards through HeroLineupBridge.GrantSummons;
--- Act II-IV first clears pay Coins/Gems through StoryEconomyBridge and Spirit Iron through GearService.
+-- Act II-V first clears pay Coins/Gems through StoryEconomyBridge and Spirit Iron through GearService.
 -- Each act's stages are rejected until every stage of the previous act is cleared (StorylineConfig.isActUnlocked).
 -- Progress saves as the optional profile key `storyline` (highest stage cleared + episodes seen).
 

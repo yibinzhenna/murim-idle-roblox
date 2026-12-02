@@ -3,7 +3,8 @@
 -- Boss entrance for Storyline boss stages: the screen dims, a crimson-lacquer nameplate slams down with the
 -- boss's hanzi epithet, name and title under their pixel sprite, and the arena gives one small shake.
 -- Each act's final boss adds a flourish of their own: blood-lotus petals for Bai Wuchen, drifting bamboo
--- leaves for Yan Wuying, violet poison mist for Tang Ruo, an opening blood lotus for Yin Furong. About two seconds; a tap anywhere skips it.
+-- leaves for Yan Wuying, violet poison mist for Tang Ruo, an opening blood lotus for Yin Furong,
+-- falling seal talismans for Gu Canghai. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -51,6 +52,9 @@ local MIST_COLORS = { Color3.fromRGB(124, 74, 156), Color3.fromRGB(190, 150, 214
 local LOTUS_PETALS = 9
 local LOTUS_SECONDS = 1.5
 local LOTUS_COLORS = { Color3.fromRGB(132, 26, 38), Color3.fromRGB(196, 70, 78) }
+local TALISMANS = 10
+local TALISMAN_SECONDS = 1.2
+local TALISMAN_COLORS = { Color3.fromRGB(214, 170, 82), Color3.fromRGB(150, 34, 40) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -299,12 +303,25 @@ local function lotusBloom(ui: Refs, still: boolean)
 	end
 end
 
+-- Paper seals drop in two ranks either side of the boss and hang there, gold and cinnabar.
+local function sealTalismans(ui: Refs, still: boolean)
+	for index = 1, TALISMANS do
+		local side = if index % 2 == 0 then 1 else -1
+		local rank = math.ceil(index / 2)
+		local rest = Vector2.new(STAGE_SIZE.X / 2 + side * (120 + rank * 58), 150 + (rank % 2) * 46)
+		local start = if still then rest else rest - Vector2.new(0, 190)
+		local color = TALISMAN_COLORS[rank % #TALISMAN_COLORS + 1]
+		drift(ui, "Talisman", Vector2.new(22, 70), color, 0.15, start, rest, side * 4, 0, TALISMAN_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
 	yan_wuying = leafDrift,
 	matriarch_tang_ruo = poisonMist,
 	matriarch_yin_furong = lotusBloom,
+	sworn_blade_gu_canghai = sealTalismans,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.
