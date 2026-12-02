@@ -8,7 +8,8 @@
 -- two wings of crane feathers for Ximen Guhe, black roots cracking up from the floor for Gui Yuan,
 -- spirit money falling for Long Taizu, a coil of scales rising for the Azure Dragon,
 -- embers falling for the Vermilion envoy, a rank of blades standing up for the White Tiger's marshal,
--- shell plates settling for the Black Tortoise's pillar. About two seconds; a tap anywhere skips it.
+-- shell plates settling for the Black Tortoise's pillar, bidding paddles going up for the Blood Lotus's
+-- auctioneer. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -83,6 +84,9 @@ local BLADE_COLORS = { Color3.fromRGB(226, 230, 236), Color3.fromRGB(150, 158, 1
 local SLABS = 15
 local SLAB_SECONDS = 2
 local SLAB_COLORS = { Color3.fromRGB(44, 52, 60), Color3.fromRGB(70, 84, 88), Color3.fromRGB(28, 32, 40) }
+local PADDLES = 14
+local PADDLE_SECONDS = 1.8
+local PADDLE_COLORS = { Color3.fromRGB(176, 36, 40), Color3.fromRGB(236, 220, 184) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -452,6 +456,28 @@ local function settlingShell(ui: Refs, still: boolean)
 	end
 end
 
+-- The room bidding: a row of red and cream paddles going up from the floor to uneven heights.
+local function raisedPaddles(ui: Refs, still: boolean)
+	local spacing = STAGE_SIZE.X / (PADDLES + 1)
+	for index = 1, PADDLES do
+		local rest = Vector2.new(index * spacing, STAGE_SIZE.Y - 150 - (index % 4) * 46 - (index % 3) * 18)
+		local start = if still then rest else rest + Vector2.new(0, 130)
+		local tilt = (index % 5 - 2) * 4
+		drift(
+			ui,
+			"Paddle",
+			Vector2.new(34, 44),
+			PADDLE_COLORS[index % 2 + 1],
+			0.1,
+			start,
+			rest,
+			tilt,
+			0,
+			PADDLE_SECONDS
+		)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -467,6 +493,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	vermilion_envoy_dan_zhu = emberFall,
 	white_tiger_marshal_geng = standingBlades,
 	black_tortoise_pillar_xuan_ming = settlingShell,
+	lotus_auctioneer_hong_lian = raisedPaddles,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.
