@@ -263,6 +263,12 @@ Techniques.ByBoss = {
 	modeller_ni_ren = boss("形似即欠", "Near Enough to Owe", "stun", 1.6, 1),
 	hour_keeper_shi_chen = boss("時辰已書", "The Hour Is Written", "strike", 2.4, 1),
 	keeper_zhuan_lun = boss("落處由我", "Where the Next One Lands", "sweep", 1.3, 2),
+	-- Storyline Act XX. The Grand Secretary inks the heir's seal for two turns.
+	factor_shou_ju = boss("預付", "Paid in Advance", "strike", 2.4, 1),
+	seizer_bo_duo = boss("一夜據有", "Possession by Morning", "rage", 1.7, 1),
+	assignee_zhai_zhu = boss("交貨或退款", "Deliver or Refund", "stun", 1.6, 1),
+	herald_xuan_gao = boss("午時宣告", "Proclaimed at Noon", "strike", 2.4, 1),
+	grand_secretary_cheng_gui = boss("儲君之印", "By the Heir's Own Seal", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
