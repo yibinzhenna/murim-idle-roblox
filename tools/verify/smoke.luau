@@ -2793,6 +2793,213 @@ else
 	end
 end
 
+-- 4z. Sect Rebirth: the `rebirth` profile key through the real ProfileSchema.migrate (legacy saves keep
+-- their Dao Seals and gain a 破境 record, hostile values are clamped), the real server answering Sync with
+-- the new fields and refusing a rebirth on a new save, and the panel showing the record share of a rebirth.
+phase("sect rebirth")
+do
+	local where = "sect rebirth"
+	local sync, action = remoteNamed("RebirthSync"), remoteNamed("RebirthAction")
+	local schemaModule = findPath(game, "ServerScriptService/Persistence/ProfileSchema")
+	local configModule = findPath(game, "ReplicatedStorage/RebirthConfig")
+	local gui = findGui("RebirthUI")
+	if not (sync and action and schemaModule and configModule and gui) then
+		fail(where, "RebirthUI, the Rebirth remotes, RebirthConfig or ProfileSchema are missing")
+	else
+		local schema, config: any, any
+		spawnIn(fallbackCtx, function()
+			schema, config = requireModule(schemaModule), requireModule(configModule)
+		end)
+		waitUntil(4, function()
+			return schema and config
+		end)
+		local function migrated(rebirth: any): any
+			local profile = schema.createDefault()
+			profile.rebirth = rebirth
+			return schema.migrate(profile).rebirth
+		end
+		local function expect(what: string, got: any, count: number, seals: number, best: number)
+			if
+				got.count ~= count
+				or got.daoSeals ~= seals
+				or got.bestStage ~= best
+				or got.curve ~= config.CURVE_VERSION
+			then
+				fail(
+					where,
+					`{what}: migrated to count {got.count}, daoSeals {got.daoSeals}, bestStage {got.bestStage}, curve {tostring(
+						got.curve
+					)}; expected {count}, {seals}, {best}, {config.CURVE_VERSION}`
+				)
+			end
+		end
+		if not (schema and config) then
+			fail(where, "ProfileSchema / RebirthConfig could not be required")
+		else
+			local curve = config.CURVE_VERSION
+			expect("missing key", migrated(nil), 0, 0, 0)
+			-- Legacy saves (no `curve`): seals converted to the same power, once.
+			expect("legacy save, no seals", migrated({ count = 0, daoSeals = 0 }), 0, 0, 0)
+			expect("legacy save, 1 seal", migrated({ count = 1, daoSeals = 1 }), 1, 1, 10)
+			expect("legacy save, 20 seals", migrated({ count = 4, daoSeals = 20 }), 4, 15, 30)
+			expect("legacy save at the old cap", migrated({ count = 10, daoSeals = 200 }), 10, 50, 105)
+			local once = migrated({ count = 10, daoSeals = 200 })
+			expect("second load of a converted save", migrated(once), 10, 50, 105)
+			expect("third load of a converted save", migrated(migrated(once)), 10, 50, 105)
+			if config.getMultiplier(50) < 1 + 200 * 0.05 or config.getMultiplier(49) >= 1 + 200 * 0.05 then
+				fail(where, "200 legacy seals do not convert to the fewest seals that keep x11")
+			end
+			expect("current save", migrated({ count = 3, daoSeals = 90, bestStage = 61, curve = curve }), 3, 90, 61)
+			expect(
+				"record without a rebirth",
+				migrated({ count = 0, daoSeals = 0, bestStage = 80, curve = curve }),
+				0,
+				0,
+				0
+			)
+			expect(
+				"hostile values",
+				migrated({ count = -5, daoSeals = math.huge, bestStage = "90", curve = "2" }),
+				0,
+				0,
+				0
+			)
+			expect(
+				"oversized values",
+				migrated({ count = 2, daoSeals = 1e12, bestStage = 1e12, curve = curve }),
+				2,
+				config.MAX_DAO_SEALS,
+				config.MAX_STAGE
+			)
+			expect(
+				"fractional values",
+				migrated({ count = 2.9, daoSeals = 7.9, bestStage = 33.9, curve = curve }),
+				2,
+				7,
+				33
+			)
+		end
+
+		-- The real server: a new save gets a snapshot with the record fields, and may not rebirth.
+		local replies: { { any } } = {}
+		local connection = signalOf(sync, "OnClientEvent"):Connect(function(snapshot, notice, summary)
+			table.insert(replies, { snapshot, notice, summary })
+		end)
+		asClient(function()
+			action:FireServer("Sync")
+		end)
+		waitUntil(4, function()
+			return #replies >= 1
+		end)
+		local first = replies[1] and replies[1][1]
+		if type(first) ~= "table" then
+			fail(where, "the server did not answer RebirthAction Sync")
+		else
+			for _, key in { "count", "daoSeals", "bestStage", "sealsOnRebirth", "recordSeals", "multiplier" } do
+				if type(first[key]) ~= "number" then
+					fail(where, `Sync snapshot has no numeric {key}`)
+				end
+			end
+			if first.highestCleared < first.requiredStage then
+				local before = #replies
+				ltask.wait(2 / TIME_SCALE) -- RebirthService drops actions sent within 0.5s of the last one
+				asClient(function()
+					action:FireServer("Rebirth")
+					action:FireServer("Rebirth", { bestStage = 0, daoSeals = 999 })
+					action:FireServer({ "Rebirth" })
+				end)
+				waitUntil(4, function()
+					return #replies > before
+				end)
+				ltask.wait(0.2)
+				for index = before + 1, #replies do
+					local snapshot, notice, summary = replies[index][1], replies[index][2], replies[index][3]
+					if summary ~= nil or (notice and notice.ok) then
+						fail(where, "the server granted a rebirth below the required stage")
+					end
+					if snapshot.count ~= first.count or snapshot.daoSeals ~= first.daoSeals then
+						fail(where, "a refused rebirth changed count / daoSeals")
+					end
+					if snapshot.bestStage ~= first.bestStage then
+						fail(where, "a refused rebirth changed bestStage")
+					end
+				end
+				if #replies == before then
+					fail(where, "the server did not answer a refused Rebirth")
+				end
+			end
+		end
+		connection:Disconnect()
+
+		-- The panel: a rebirth past the record names its 破境 share and the compounded bonus.
+		if schema and config and type(first) == "table" then
+			mutedRemotes[sync] = true
+			local snapshot = copyAcrossBoundary(first)
+			snapshot.count, snapshot.daoSeals, snapshot.bestStage = 2, 30, 40
+			snapshot.highestCleared = 60
+			local yield = config.sealsForRebirth(60, 40)
+			snapshot.sealsOnRebirth, snapshot.recordSeals = yield.total, yield.record
+			snapshot.multiplier = config.getMultiplier(30)
+			-- The panel previews from the live stage attribute, which the server keeps current.
+			local stageBefore = S[player].attrs.BattleHighestStage
+			METHODS.SetAttribute(player, "BattleHighestStage", 60)
+			local grant, bonus = false, false
+			local function read()
+				for _, inst in METHODS.GetDescendants(gui) do
+					if classIsA(S[inst].class, "TextLabel") then
+						local text = inst.Text
+						if
+							string.find(text, `+{yield.total} Seals`, 1, true)
+							and string.find(text, `({yield.record} record)`, 1, true)
+						then
+							grant = true
+							-- One line of the 460px scroll: longer text is cut off with an ellipsis.
+							if #text > 52 then
+								fail(where, `the rebirth yield line is {#text} characters, over the 52 that fit`)
+							end
+						end
+						if string.find(text, config.formatBonus(30) .. " Team Power", 1, true) then
+							bonus = true
+						end
+					end
+				end
+			end
+			-- The live auto-battle rewrites the attribute after every fight, so read right after each write.
+			for _ = 1, 20 do
+				METHODS.SetAttribute(player, "BattleHighestStage", 60)
+				toClient(sync, snapshot)
+				read()
+				if grant and bonus then
+					break
+				end
+				ltask.wait(0.02)
+			end
+			if yield.record ~= 20 or yield.total ~= yield.stage + yield.record then
+				fail(where, `record seals for stage 60 over a record of 40: {yield.record} of {yield.total}`)
+			end
+			if not grant then
+				local shown = "nothing"
+				for _, inst in METHODS.GetDescendants(gui) do
+					if classIsA(S[inst].class, "TextLabel") and string.find(inst.Text, "Rebirth", 1, true) then
+						shown = inst.Text
+					end
+				end
+				fail(
+					where,
+					`the panel does not show the rebirth yield with its 破境 record share (it shows "{shown}")`
+				)
+			end
+			if not bonus then
+				fail(where, `the panel does not show the compounded bonus {config.formatBonus(30)}`)
+			end
+			METHODS.SetAttribute(player, "BattleHighestStage", stageBefore)
+			toClient(sync, first)
+			ltask.wait(0.05)
+			mutedRemotes[sync] = nil
+		end
+	end
+end
+
 -- 5a. Heavenly Tribulation Ladder: one rung per realm in Shared/Realms, the current one marked, a sane ETA
 -- with no Qi income, legible hanzi, and the climber going up a rung when a breakthrough lands.
 phase("realm ladder")

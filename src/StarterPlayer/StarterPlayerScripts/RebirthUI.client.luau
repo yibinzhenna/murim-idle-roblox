@@ -349,7 +349,9 @@ local function render()
 	local required = if s then s.requiredStage else RebirthConfig.REQUIRED_STAGE
 	local cleared = currentCleared()
 	local seals = if s then s.daoSeals else 0
-	local gain = RebirthConfig.sealsForClear(cleared)
+	local yield = RebirthConfig.sealsForRebirth(cleared, if s then s.bestStage else 0)
+	local complete = seals >= RebirthConfig.MAX_DAO_SEALS
+	local gain = RebirthConfig.sealsGranted(seals, yield.total)
 	local eligible = s ~= nil and gain > 0
 
 	readyDot.Visible = eligible
@@ -359,16 +361,17 @@ local function render()
 	stageLabel.Text = `Highest stage cleared   {math.min(cleared, 1e6)} / {required}`
 	trackFill.Size = UDim2.fromScale(math.clamp(cleared / required, 0, 1), 1)
 	grantLabel.Text = if eligible
-		then `Rebirth now: +{gain} Dao Seal{if gain == 1 then "" else "s"}  ->  {RebirthConfig.formatBonus(
-			math.min(seals + gain, RebirthConfig.MAX_DAO_SEALS)
-		)} bonus`
+		then `Rebirth: +{gain} Seal{if gain == 1 then "" else "s"}{if yield.record > 0
+			then ` ({yield.record} record)`
+			else ""}  ->  {RebirthConfig.formatBonus(math.min(seals + gain, RebirthConfig.MAX_DAO_SEALS))} bonus`
+		elseif complete then "Your Dao Seals are complete."
 		else `Clear Stage {required} to earn a Rebirth.`
 
 	if not eligible then
 		confirming = false
 		rebirthButton.BackgroundColor3 = TRACK_COLOR
 		rebirthButton.TextColor3 = INK_SOFT
-		rebirthButton.Text = `Requires Stage {required}`
+		rebirthButton.Text = if complete then "Seals complete" else `Requires Stage {required}`
 		rebirthStroke.Transparency = 0.6
 	elseif confirming then
 		rebirthButton.BackgroundColor3 = CINNABAR
@@ -400,7 +403,14 @@ end
 
 rebirthButton.Activated:Connect(function()
 	local s = snapshot
-	if not s or RebirthConfig.sealsForClear(currentCleared()) <= 0 then
+	if
+		not s
+		or RebirthConfig.sealsGranted(
+				s.daoSeals,
+				RebirthConfig.sealsForRebirth(currentCleared(), s.bestStage).total
+			)
+			<= 0
+	then
 		return
 	end
 	if not confirming then

@@ -559,6 +559,9 @@ tool("prologue timeline", "lune", { "run", "tools/verify/prologue.luau" }, lastL
 -- Heavenly Tribulation Ladder rules (rung states, Qi/sec, ETA text) against Shared/Realms, headless.
 tool("realm ladder", "lune", { "run", "tools/verify/ladder.luau" }, lastLines(2))
 
+-- Sect Rebirth: seal yield, 破境 record, compounding bonus, save defaults / clamping / legacy migration.
+tool("sect rebirth", "lune", { "run", "tools/verify/rebirth.luau" }, lastLines(2))
+
 -- Intro audio gate, arena cue flags, hit variants and the verified asset library, headless.
 tool("audio gate", "lune", { "run", "tools/verify/audio.luau" }, lastLines(2))
 

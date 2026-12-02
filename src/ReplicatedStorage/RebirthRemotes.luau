@@ -8,10 +8,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 export type Snapshot = {
 	count: number,
 	daoSeals: number,
+	bestStage: number, -- 破境 record: the highest stage a rebirth was made from
 	multiplier: number,
 	highestCleared: number,
 	requiredStage: number,
-	sealsOnRebirth: number, -- what a rebirth right now would grant; 0 = not eligible
+	sealsOnRebirth: number, -- what a rebirth right now would grant (record seals included); 0 = not eligible
+	recordSeals: number, -- the 破境 share of sealsOnRebirth
 	cooldownSeconds: number, -- seconds until the next rebirth is allowed
 }
 
@@ -22,8 +24,12 @@ export type Notice = {
 
 export type Summary = {
 	sealsGained: number,
+	recordSeals: number, -- the 破境 share of sealsGained
+	fromStage: number, -- the stage this rebirth was made from
+	newRecord: boolean,
 	count: number,
 	daoSeals: number,
+	bestStage: number,
 }
 
 local RebirthRemotes = {

@@ -122,6 +122,9 @@ BattleConfig.OUTRO_TIMEOUT_SECONDS = 8
 BattleConfig.SPEEDS = { 1, 2 }
 
 BattleConfig.DAMAGE_SCALE = 1.8
+-- Unit template stats (hero stats after gear, bonds and Dao Seals) must stay below this to be fought with;
+-- whole numbers stay exact in a double well past it.
+BattleConfig.MAX_TEMPLATE_STAT = 1e15
 BattleConfig.CRIT_CHANCE = 0.12
 BattleConfig.CRIT_MULTIPLIER = 1.5
 BattleConfig.SUPPORT_HEAL_THRESHOLD = 0.6

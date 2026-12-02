@@ -93,7 +93,7 @@ local VALID_ROLES: { [string]: BattleConfig.Role } = {
 }
 
 local function positiveNumber(value: unknown): number?
-	if type(value) == "number" and value == value and value > 0 and value < 1e9 then
+	if type(value) == "number" and value == value and value > 0 and value < BattleConfig.MAX_TEMPLATE_STAT then
 		return value
 	end
 	return nil

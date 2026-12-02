@@ -7,7 +7,8 @@
 -- A rebirth resets stage progress, squad level/XP and the idle bank through `StageService.resetForRebirth`, trims
 -- Coins through ServerStorage.StoryEconomyBridge.ResetCoins, and adds Dao Seals. Heroes, gear and Gems are kept.
 -- The Dao Seal multiplier is published to RebirthBonus for Team Power and idle spoils.
--- Saved as the profile key `rebirth` = { count, daoSeals }.
+-- A rebirth pays stage seals plus 破境 record seals for stages passed beyond the saved `bestStage`.
+-- Saved as the profile key `rebirth` = { count, daoSeals, bestStage }.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -50,13 +51,16 @@ end
 
 local function buildSnapshot(player: Player, save: SaveData): RebirthRemotes.Snapshot
 	local cleared = highestCleared(player)
+	local yield = RebirthConfig.sealsForRebirth(cleared, save.bestStage)
 	return {
 		count = save.count,
 		daoSeals = save.daoSeals,
+		bestStage = save.bestStage,
 		multiplier = RebirthConfig.getMultiplier(save.daoSeals),
 		highestCleared = cleared,
 		requiredStage = RebirthConfig.REQUIRED_STAGE,
-		sealsOnRebirth = RebirthConfig.sealsForClear(cleared),
+		sealsOnRebirth = RebirthConfig.sealsGranted(save.daoSeals, yield.total),
+		recordSeals = yield.record,
 		cooldownSeconds = math.ceil(cooldownLeft(player)),
 	}
 end
@@ -94,9 +98,17 @@ local function rebirth(player: Player, save: SaveData)
 		reply(player, false, "Your stage record is still loading.")
 		return
 	end
-	local seals = RebirthConfig.sealsForClear(progress.highestCleared)
+	local fromStage = progress.highestCleared
+	local yield = RebirthConfig.sealsForRebirth(fromStage, save.bestStage)
+	local seals = yield.total
 	if seals <= 0 then
 		reply(player, false, `Clear Stage {RebirthConfig.REQUIRED_STAGE} to earn a Rebirth.`)
+		return
+	end
+	-- A rebirth that can add no seals would only throw the run away.
+	seals = RebirthConfig.sealsGranted(save.daoSeals, seals)
+	if seals <= 0 then
+		reply(player, false, "Your Dao Seals are complete. There is nothing more a rebirth can give.")
 		return
 	end
 	if save.count >= RebirthConfig.MAX_COUNT then
@@ -126,15 +138,26 @@ local function rebirth(player: Player, save: SaveData)
 
 	save.count = math.min(save.count + 1, RebirthConfig.MAX_COUNT)
 	save.daoSeals = math.min(save.daoSeals + seals, RebirthConfig.MAX_DAO_SEALS)
+	local newRecord = fromStage > save.bestStage
+	save.bestStage = math.min(math.max(save.bestStage, fromStage), RebirthConfig.MAX_STAGE)
 	lastRebirth[player] = os.clock()
 	busy[player] = nil
 	RebirthBonus.set(player, RebirthConfig.getMultiplier(save.daoSeals))
 
-	sync(
-		player,
-		{ ok = true, text = `Reborn. +{seals} Dao Seal{if seals == 1 then "" else "s"}.` },
-		{ sealsGained = seals, count = save.count, daoSeals = save.daoSeals }
-	)
+	sync(player, {
+		ok = true,
+		text = `Reborn. +{seals} Dao Seal{if seals == 1 then "" else "s"}{if yield.record > 0
+			then ` ({yield.record} for the new record)`
+			else ""}.`,
+	}, {
+		sealsGained = seals,
+		recordSeals = yield.record,
+		fromStage = fromStage,
+		newRecord = newRecord,
+		count = save.count,
+		daoSeals = save.daoSeals,
+		bestStage = save.bestStage,
+	})
 end
 
 local handlers: { [string]: (Player, SaveData) -> () } = {

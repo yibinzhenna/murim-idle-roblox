@@ -51,7 +51,7 @@ function RebirthBonus.applyToTeam(player: Player, result: BondConfig.TeamResult)
 		local heroStats = stats :: any
 		for _, stat in RebirthConfig.SCALED_STATS do
 			local before: number = heroStats[stat]
-			local after = math.floor(before * multiplier + 0.5)
+			local after = math.min(math.floor(before * multiplier + 0.5), RebirthConfig.MAX_SCALED_STAT)
 			heroStats[stat] = after
 			teamStats[stat] += after - before
 		end
