@@ -180,6 +180,23 @@ for _, phone in { false, true } do
 			for _, line in spec.lines do
 				check(#line >= 6 and #line <= 40, `{what}: line "{line}" does not fit`)
 			end
+			-- The text sits under the wheel and above the "Tap to continue" band, down to a 360px-tall phone.
+			check(#spec.lines <= Cinematic.MAX_LINES, `{what}: more lines than labels`)
+			for _, height in if phone then { 360, 390, 430 } else { 600, 768, 1080 } do
+				local at = Cinematic.textLayout(phone, height, #spec.lines)
+				local box = Cinematic.LAYOUT[if phone then "phone" else "desktop"]
+				check(height * box.centerY - box.wheel / 2 >= 0, `{what}: the wheel leaves a {height}px screen`)
+				check(
+					at.caption >= height * box.centerY + box.wheel / 2,
+					`{what}: caption over the wheel at {height}px`
+				)
+				check(at.count >= at.caption + at.lineHeight, `{what}: count over its caption at {height}px`)
+				check(at.lines >= at.count + spec.text.count, `{what}: lines over the count at {height}px`)
+				check(
+					at.bottom <= height - Cinematic.HINT_BAND,
+					`{what}: text ends at {at.bottom} on a {height}px screen, behind the skip hint`
+				)
+			end
 			equal(spec.lines[1], "The 3rd life begins", `{what}: first line`)
 			equal(spec.lines[2], `+{case.gained} Dao Seal{if case.gained == 1 then "" else "s"}`, `{what}: gain line`)
 			equal(spec.lines[#spec.lines], "You wake at Stage 7", `{what}: restart line`)
@@ -322,7 +339,12 @@ do
 			)
 		else
 			local factor = Rebirth.getMultiplier(setup.seals + now) / Rebirth.getMultiplier(setup.seals)
-			equal(view.cue, if factor >= Preview.GOOD_BONUS_FACTOR then "good" else "wait", `{what}: cue`)
+			-- Good when the bonus jumps, or when no later stage can pay more (the last seals).
+			local good = factor >= Preview.GOOD_BONUS_FACTOR or view.nextStage == nil
+			equal(view.cue, if good then "good" else "wait", `{what}: cue`)
+			if view.cue == "wait" then
+				check(string.find(view.cueText, `Stage {view.nextStage}`, 1, true), `{what}: wait cue "{view.cueText}"`)
+			end
 			check(math.abs(view.bonusFactor - factor) < 1e-9, `{what}: bonus factor`)
 		end
 		check(#view.cueText >= 10 and #view.cueText <= 52, `{what}: cue "{view.cueText}" does not fit one line`)
@@ -347,6 +369,11 @@ do
 	equal(view.cue, "good", "stage 60 over a record of 40: cue")
 	equal(view.nextStage, 61, "stage 60 over a record of 40: next milestone")
 	equal(view.rows[2].value, "+20 (new best: Stage 60)", "record row")
+	-- A rebirth that fills the last seals is never told to climb on: nothing later pays more.
+	local last = Preview.build({ daoSeals = 326, bestStage = 100, runStart = 0, ranks = {}, cleared = 40 })
+	equal(last.sealsNow, 4, "326 seals at stage 40: seals now")
+	equal(last.nextStage, nil, "326 seals at stage 40: next milestone")
+	equal(last.cue, "good", "326 seals at stage 40: cue")
 	local low = Preview.build({ daoSeals = 200, bestStage = 90, runStart = 0, ranks = {}, cleared = 12 })
 	equal(low.cue, "wait", "stage 12 with 200 seals: cue")
 	equal(low.rows[2].value, "None (best: Stage 90)", "record row below the record")

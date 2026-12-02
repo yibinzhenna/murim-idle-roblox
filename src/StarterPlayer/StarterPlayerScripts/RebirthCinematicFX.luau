@@ -47,9 +47,7 @@ local SKIP_FADE_SECONDS = 0.2
 local BLOOMS = 6
 local SPOKES = 6
 local BEADS = 12
-local MAX_LINES = 4
 local COUNT_STEP_SECONDS = 1 / 30
-local WHEEL_SIZE = { desktop = 300, phone = 170 }
 
 type Scene = {
 	gui: ScreenGui,
@@ -246,7 +244,7 @@ local function build(playerGui: Instance): Scene
 	count.AnchorPoint = Vector2.new(0.5, 0)
 
 	local lines: { TextLabel } = {}
-	for index = 1, MAX_LINES do
+	for index = 1, Cinematic.MAX_LINES do
 		local line = text(content, "Line", if index == 1 then Faces.Title else Faces.Serif, PAPER, 6)
 		line.AnchorPoint = Vector2.new(0.5, 0)
 		lines[index] = line
@@ -254,8 +252,8 @@ local function build(playerGui: Instance): Scene
 
 	local hint = text(content, "SkipHint", Faces.Serif, PAPER, 6)
 	hint.AnchorPoint = Vector2.new(0.5, 1)
-	hint.Position = UDim2.new(0.5, 0, 1, -14)
-	hint.Size = UDim2.new(1, 0, 0, 20)
+	hint.Position = UDim2.new(0.5, 0, 1, -8)
+	hint.Size = UDim2.new(1, 0, 0, Cinematic.HINT_BAND - 12)
 	hint.Text = "Tap to continue"
 
 	local flash = frame(content, "Flash", PAPER, 9)
@@ -302,18 +300,21 @@ end
 
 -- Everything back to its start, sized for this screen.
 local function layout(view: Scene, spec: Cinematic.Spec, phone: boolean)
-	local wheelSize = if phone then WHEEL_SIZE.phone else WHEEL_SIZE.desktop
+	local box = if phone then Cinematic.LAYOUT.phone else Cinematic.LAYOUT.desktop
+	local wheelSize = box.wheel
 	view.content.GroupTransparency = 0
 	view.sky.BackgroundTransparency = 1
 	view.flash.BackgroundTransparency = 1
 
 	view.wheel.Size = UDim2.fromOffset(wheelSize, wheelSize)
+	view.wheel.Position = UDim2.fromScale(0.5, box.centerY)
+	view.seal.Position = UDim2.fromScale(0.5, box.centerY)
 	view.wheel.Rotation = 0
 	setWheelShown(view, 0, false)
 
 	for index, bloom in view.blooms do
 		local angle = (index - 1) / BLOOMS * math.pi * 2
-		bloom.Position = UDim2.fromScale(0.5 + math.cos(angle) * 0.3, 0.42 + math.sin(angle) * 0.28)
+		bloom.Position = UDim2.fromScale(0.5 + math.cos(angle) * 0.3, box.centerY + math.sin(angle) * 0.28)
 		bloom.Size = UDim2.fromOffset(wheelSize * 0.3, wheelSize * 0.3)
 		bloom.BackgroundTransparency = 1
 	end
@@ -324,29 +325,26 @@ local function layout(view: Scene, spec: Cinematic.Spec, phone: boolean)
 	view.sealScale.Scale = 1
 	hideText(view.seal)
 
-	local top = 0.42
-	local below = wheelSize / 2 + 8
+	local screenHeight = view.gui.AbsoluteSize.Y
+	local at = Cinematic.textLayout(phone, screenHeight, #spec.lines)
 	view.countCaption.TextSize = math.max(spec.text.line, Cinematic.MIN_TEXT_PIXELS)
-	view.countCaption.Position = UDim2.new(0.5, 0, top, below)
-	view.countCaption.Size = UDim2.new(1, 0, 0, spec.text.line + 4)
+	view.countCaption.Position = UDim2.new(0.5, 0, 0, at.caption)
+	view.countCaption.Size = UDim2.new(1, 0, 0, at.lineHeight)
 	hideText(view.countCaption)
 	view.count.TextSize = math.max(spec.text.count, Cinematic.MIN_TEXT_PIXELS)
-	view.count.Position = UDim2.new(0.5, 0, top, below + spec.text.line + 4)
+	view.count.Position = UDim2.new(0.5, 0, 0, at.count)
 	view.count.Size = UDim2.new(1, 0, 0, spec.text.count + 6)
 	view.count.Text = tostring(Cinematic.countAt(spec, 0))
 	hideText(view.count)
 
-	-- The lines take the place of the caption and count's neighbours: stacked under the count.
-	local y = below + spec.text.line + spec.text.count + 14
 	for index, line in view.lines do
 		local content = spec.lines[index]
 		line.Visible = content ~= nil
 		line.Text = content or ""
 		line.TextSize = math.max(spec.text.line, Cinematic.MIN_TEXT_PIXELS)
-		line.Position = UDim2.new(0.5, 0, top, y)
-		line.Size = UDim2.new(1, -24, 0, spec.text.line + 4)
+		line.Position = UDim2.new(0.5, 0, 0, at.lines + (index - 1) * at.lineHeight)
+		line.Size = UDim2.new(1, -24, 0, at.lineHeight)
 		hideText(line)
-		y += spec.text.line + 4
 	end
 	hideText(view.hint)
 end
