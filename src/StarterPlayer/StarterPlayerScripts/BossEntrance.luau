@@ -7,7 +7,8 @@
 -- falling seal talismans for Gu Canghai, nine bronze bells for Regent Long Zhenhai,
 -- two wings of crane feathers for Ximen Guhe, black roots cracking up from the floor for Gui Yuan,
 -- spirit money falling for Long Taizu, a coil of scales rising for the Azure Dragon,
--- embers falling for the Vermilion envoy, a rank of blades standing up for the White Tiger's marshal. About two seconds; a tap anywhere skips it.
+-- embers falling for the Vermilion envoy, a rank of blades standing up for the White Tiger's marshal,
+-- shell plates settling for the Black Tortoise's pillar. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -79,6 +80,9 @@ local EMBER_COLORS = { Color3.fromRGB(250, 140, 40), Color3.fromRGB(214, 56, 36)
 local BLADES = 18
 local BLADE_SECONDS = 1.8
 local BLADE_COLORS = { Color3.fromRGB(226, 230, 236), Color3.fromRGB(150, 158, 172) }
+local SLABS = 15
+local SLAB_SECONDS = 2
+local SLAB_COLORS = { Color3.fromRGB(44, 52, 60), Color3.fromRGB(70, 84, 88), Color3.fromRGB(28, 32, 40) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -435,6 +439,19 @@ local function standingBlades(ui: Refs, still: boolean)
 	end
 end
 
+-- The Tortoise's shell being set down: three staggered rows of dark plates dropping a little and settling.
+local function settlingShell(ui: Refs, still: boolean)
+	local perRow = SLABS / 3
+	local spacing = STAGE_SIZE.X / (perRow + 1)
+	for index = 1, SLABS do
+		local row = (index - 1) % 3
+		local column = math.ceil(index / 3)
+		local rest = Vector2.new(column * spacing + (row % 2) * spacing / 2 - spacing / 4, STAGE_SIZE.Y - 70 - row * 74)
+		local start = if still then rest else rest - Vector2.new(0, 60 + row * 20)
+		drift(ui, "Slab", Vector2.new(spacing - 10, 64), SLAB_COLORS[row + 1], 0.2, start, rest, 0, 0, SLAB_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -449,6 +466,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	azure_dragon_landlord = dragonCoil,
 	vermilion_envoy_dan_zhu = emberFall,
 	white_tiger_marshal_geng = standingBlades,
+	black_tortoise_pillar_xuan_ming = settlingShell,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.

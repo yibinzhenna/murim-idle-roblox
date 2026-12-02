@@ -220,6 +220,12 @@ Techniques.ByBoss = {
 	provost_qiu_sha = boss("見證成權", "Witnessed, Therefore Lawful", "stun", 1.6, 1),
 	bailiff_ding_the_nailer = boss("釘影留人", "Pinned Where It Falls", "rage", 1.7, 1),
 	white_tiger_marshal_geng = boss("西方據有", "The West Takes Possession", "sweep", 1.3, 2),
+	-- Storyline Act XIII. The Black Tortoise's pillar gathers for two turns.
+	wellwarden_he_gan = boss("水先去", "The Water Goes First", "strike", 2.4, 1),
+	hauler_tuo_shan = boss("負來負去", "What It Carried In", "rage", 1.7, 1),
+	recorder_ming_shui = boss("錄靜如水", "Let the Record Hold Still", "stun", 1.6, 1),
+	lady_teng_the_coil = boss("萬物不動", "Nothing Moves Again", "strike", 2.4, 1),
+	black_tortoise_pillar_xuan_ming = boss("卸城", "The City Is Set Down", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
