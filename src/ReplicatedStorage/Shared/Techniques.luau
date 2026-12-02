@@ -208,6 +208,12 @@ Techniques.ByBoss = {
 	sealkeeper_du_heng = boss("龍印副署", "Countersigned", "stun", 1.6, 1),
 	guard_at_the_last_post = boss("此崗有人", "The Post Is Covered", "rage", 1.7, 1),
 	azure_dragon_landlord = boss("收名歸天", "The Name Recalled", "sweep", 1.3, 2),
+	-- Storyline Act XI. The Vermilion envoy gathers for two turns.
+	assessor_chi_sui = boss("照現估價", "Valued As It Stands", "strike", 2.4, 1),
+	bursar_huo_lian = boss("預支成灰", "Paid in Advance", "rage", 1.7, 1),
+	counsel_yan_zhuo = boss("誘供", "Leading the Witness", "stun", 1.6, 1),
+	scribe_zhu_bi = boss("朱筆入冊", "Entered in Red", "strike", 2.4, 1),
+	vermilion_envoy_dan_zhu = boss("九百長夏", "Nine Hundred Summers", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
