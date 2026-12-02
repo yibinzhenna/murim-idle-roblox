@@ -5,7 +5,8 @@
 -- Each act's final boss adds a flourish of their own: blood-lotus petals for Bai Wuchen, drifting bamboo
 -- leaves for Yan Wuying, violet poison mist for Tang Ruo, an opening blood lotus for Yin Furong,
 -- falling seal talismans for Gu Canghai, nine bronze bells for Regent Long Zhenhai,
--- two wings of crane feathers for Ximen Guhe, black roots cracking up from the floor for Gui Yuan. About two seconds; a tap anywhere skips it.
+-- two wings of crane feathers for Ximen Guhe, black roots cracking up from the floor for Gui Yuan,
+-- spirit money falling for Long Taizu. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -65,6 +66,9 @@ local FEATHER_COLORS = { Color3.fromRGB(244, 244, 240), Color3.fromRGB(196, 204,
 local ROOTS = 12
 local ROOT_SECONDS = 1.6
 local ROOT_COLORS = { Color3.fromRGB(34, 26, 46), Color3.fromRGB(74, 50, 110) }
+local SLIPS = 16
+local SLIP_SECONDS = 1.8
+local SLIP_COLORS = { Color3.fromRGB(232, 214, 160), Color3.fromRGB(196, 170, 104) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -370,6 +374,18 @@ local function blackRoots(ui: Refs, still: boolean)
 	end
 end
 
+-- Slips of spirit money, the paper burned for the dead, fall in two staggered rows and fade.
+local function spiritMoney(ui: Refs, still: boolean)
+	local spacing = STAGE_SIZE.X / (SLIPS + 1)
+	for index = 1, SLIPS do
+		local row = index % 2
+		local rest = Vector2.new(index * spacing, 150 + row * 170 + (index % 5) * 22)
+		local start = if still then rest else rest - Vector2.new(0, 120 + row * 40)
+		local tilt = (index % 4 - 1.5) * 16
+		drift(ui, "Slip", Vector2.new(18, 26), SLIP_COLORS[row + 1], 0.1, start, rest, tilt, 0, SLIP_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -380,6 +396,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	regent_long_zhenhai = nineBells,
 	astronomer_ximen_guhe = craneWings,
 	steward_gui_yuan = blackRoots,
+	first_emperor_long_taizu = spiritMoney,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.

@@ -196,6 +196,12 @@ Techniques.ByBoss = {
 	bailiff_hei_sang = boss("追債鎖魂", "Chains for the Debtor", "rage", 1.7, 1),
 	notary_kuang_wen = boss("畫押為憑", "Signed and Witnessed", "stun", 1.6, 1),
 	steward_gui_yuan = boss("萬根歸墟", "Ten Thousand Roots Return", "sweep", 1.3, 2),
+	-- Storyline Act IX. The First Emperor gathers for two turns.
+	granny_meng = boss("退盞", "The Cup You Sent Back", "stun", 1.6, 1),
+	magistrate_cui_heng = boss("陰司勾簿", "Audit of the Dead", "sweep", 0.95, 1),
+	sixth_blade_qiu = boss("屏後六刃", "Six Were Counted", "strike", 2.4, 1),
+	the_entered_prince = boss("未盡之杯", "The Toast Unfinished", "rage", 1.7, 1),
+	first_emperor_long_taizu = boss("開國之債", "The Founding Debt", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
