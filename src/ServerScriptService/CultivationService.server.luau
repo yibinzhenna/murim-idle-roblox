@@ -10,6 +10,7 @@ local Summons = require(ReplicatedStorage.Shared.Summons)
 
 local AlchemyService = require(script.Parent.Alchemy.AlchemyService)
 local PlayerData = require(script.Parent.Persistence.PlayerData)
+local RebirthBonus = require(script.Parent.Rebirth.RebirthBonus)
 local SectService = require(script.Parent.Sect.SectService)
 
 type Realm = typeof(Realms[1])
@@ -152,7 +153,8 @@ local function sendStateSync(player: Player, state: PlayerState)
 		nextRealmName = if nextRealm then nextRealm.name else nil,
 		nextRealmQiRequired = if nextRealm then nextRealm.qiRequired else nil,
 		spiritStones = state.spiritStones,
-		qiMultiplier = state.qiMultiplier,
+		-- The Dao Tree's Qi nodes are part of the rate the HUD shows.
+		qiMultiplier = state.qiMultiplier * RebirthBonus.getQi(player),
 		prologueCompleted = state.prologueCompleted,
 		tutorialSummonClaimed = state.tutorialSummonClaimed,
 		ownedCharacters = table.clone(state.ownedCharacters),
@@ -385,7 +387,7 @@ local function tickLoop()
 				qiGain += currentRealm.meditateQiBonus * deltaTime
 			end
 
-			qiGain *= state.qiMultiplier * AlchemyService.getQiMultiplier(player, state)
+			qiGain *= state.qiMultiplier * AlchemyService.getQiMultiplier(player, state) * RebirthBonus.getQi(player)
 			qiGain += SectService.getQiPerSecond(player, state) * deltaTime
 			qiGain += AlchemyService.claimQiGrant(player)
 

@@ -8,12 +8,15 @@
 -- Coins through ServerStorage.StoryEconomyBridge.ResetCoins, and adds Dao Seals. Heroes, gear and Gems are kept.
 -- The Dao Seal multiplier is published to RebirthBonus for Team Power and idle spoils.
 -- A rebirth pays stage seals plus 破境 record seals for stages passed beyond the saved `bestStage`.
--- Saved as the profile key `rebirth` = { count, daoSeals, bestStage }.
+-- 悟道 Dao Tree: `BuyNode` / `Respec` are checked here against DaoTreeConfig and the saved seals; the client
+-- sends only a node id. With the Rebirth Head Start node a rebirth restarts at a share of the record.
+-- Saved as the profile key `rebirth` = { count, daoSeals, bestStage, dao = { ranks, respecAt }, runStart }.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
+local DaoTreeConfig = require(ReplicatedStorage.DaoTreeConfig)
 local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 local RebirthRemotes = require(ReplicatedStorage.RebirthRemotes)
 
@@ -51,16 +54,21 @@ end
 
 local function buildSnapshot(player: Player, save: SaveData): RebirthRemotes.Snapshot
 	local cleared = highestCleared(player)
-	local yield = RebirthConfig.sealsForRebirth(cleared, save.bestStage)
+	local yield = RebirthConfig.sealsForRebirth(cleared, save.bestStage, save.runStart)
 	return {
 		count = save.count,
 		daoSeals = save.daoSeals,
 		bestStage = save.bestStage,
 		multiplier = RebirthConfig.getMultiplier(save.daoSeals),
 		highestCleared = cleared,
-		requiredStage = RebirthConfig.REQUIRED_STAGE,
+		requiredStage = RebirthConfig.rebirthStage(save.runStart),
 		sealsOnRebirth = RebirthConfig.sealsGranted(save.daoSeals, yield.total),
 		recordSeals = yield.record,
+		runStart = save.runStart,
+		restartStage = RebirthConfig.restartStage(save.dao.ranks, save.bestStage, cleared),
+		insight = DaoTreeConfig.insight(save.daoSeals, save.dao.ranks),
+		ranks = table.clone(save.dao.ranks),
+		canRespec = (DaoTreeConfig.canRespec(save.dao, save.count)),
 		cooldownSeconds = math.ceil(cooldownLeft(player)),
 	}
 end
@@ -99,10 +107,10 @@ local function rebirth(player: Player, save: SaveData)
 		return
 	end
 	local fromStage = progress.highestCleared
-	local yield = RebirthConfig.sealsForRebirth(fromStage, save.bestStage)
+	local yield = RebirthConfig.sealsForRebirth(fromStage, save.bestStage, save.runStart)
 	local seals = yield.total
 	if seals <= 0 then
-		reply(player, false, `Clear Stage {RebirthConfig.REQUIRED_STAGE} to earn a Rebirth.`)
+		reply(player, false, `Clear Stage {RebirthConfig.rebirthStage(save.runStart)} to earn a Rebirth.`)
 		return
 	end
 	-- A rebirth that can add no seals would only throw the run away.
@@ -123,7 +131,9 @@ local function rebirth(player: Player, save: SaveData)
 
 	busy[player] = true
 	-- Stage reset is the step that can refuse (story battle running); nothing has changed if it does.
-	local ok, reason = StageService.resetForRebirth(player)
+	-- Never above `fromStage`: `runStart` must be the stage this run really starts from.
+	local restart = RebirthConfig.restartStage(save.dao.ranks, save.bestStage, fromStage)
+	local ok, reason = StageService.resetForRebirth(player, restart)
 	if not ok then
 		busy[player] = nil
 		reply(player, false, reason or "Your squad cannot rest right now.")
@@ -140,6 +150,7 @@ local function rebirth(player: Player, save: SaveData)
 	save.daoSeals = math.min(save.daoSeals + seals, RebirthConfig.MAX_DAO_SEALS)
 	local newRecord = fromStage > save.bestStage
 	save.bestStage = math.min(math.max(save.bestStage, fromStage), RebirthConfig.MAX_STAGE)
+	save.runStart = restart
 	lastRebirth[player] = os.clock()
 	busy[player] = nil
 	RebirthBonus.set(player, RebirthConfig.getMultiplier(save.daoSeals))
@@ -160,14 +171,42 @@ local function rebirth(player: Player, save: SaveData)
 	})
 end
 
-local handlers: { [string]: (Player, SaveData) -> () } = {
+local function buyNode(player: Player, save: SaveData, nodeId: unknown)
+	local cost, reason = DaoTreeConfig.canBuy(save.dao.ranks, save.daoSeals, nodeId)
+	local node = DaoTreeConfig.get(nodeId)
+	if not (cost and node) then
+		reply(player, false, reason or "That insight is out of reach.")
+		return
+	end
+	local rank = DaoTreeConfig.rank(save.dao.ranks, node.id) + 1
+	save.dao.ranks[node.id] = rank
+	RebirthBonus.setTree(player, save.dao.ranks, true)
+	reply(player, true, `{node.name} {rank}/{DaoTreeConfig.maxRank(node)}: {DaoTreeConfig.describe(node, rank)}.`)
+end
+
+local function respec(player: Player, save: SaveData)
+	local ok, reason = DaoTreeConfig.canRespec(save.dao, save.count)
+	if not ok then
+		reply(player, false, reason or "The scroll can not be cleared now.")
+		return
+	end
+	local refunded = DaoTreeConfig.spent(save.dao.ranks)
+	save.dao.ranks = {}
+	save.dao.respecAt = save.count
+	RebirthBonus.setTree(player, save.dao.ranks, true)
+	reply(player, true, `The scroll is cleared. {refunded} Insight returned.`)
+end
+
+local handlers: { [string]: (Player, SaveData, unknown) -> () } = {
 	[Actions.Sync] = function(player: Player)
 		sync(player)
 	end,
 	[Actions.Rebirth] = rebirth,
+	[Actions.BuyNode] = buyNode,
+	[Actions.Respec] = respec,
 }
 
-local function onAction(player: Player, action: unknown)
+local function onAction(player: Player, action: unknown, argument: unknown)
 	local save = states[player]
 	if not save or typeof(action) ~= "string" then
 		return
@@ -181,7 +220,7 @@ local function onAction(player: Player, action: unknown)
 		return
 	end
 	lastAction[player] = now
-	handler(player, save)
+	handler(player, save, argument)
 end
 
 local function writeProfile(player: Player, profile: PlayerData.Profile)
@@ -201,6 +240,7 @@ local function onPlayerAdded(player: Player)
 	end
 	local save = RebirthConfig.sanitize(profile.rebirth)
 	states[player] = save
+	RebirthBonus.setTree(player, save.dao.ranks)
 	RebirthBonus.set(player, RebirthConfig.getMultiplier(save.daoSeals))
 	sync(player)
 end

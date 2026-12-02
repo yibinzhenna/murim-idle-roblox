@@ -38,7 +38,7 @@ export type BattleHooks = {
 	-- Adds squad XP to the live battle state; returns false when the squad is not loaded yet.
 	grantXp: (player: Player, amount: number) -> (boolean, number?),
 	-- Resets the live squad to stage 1 / level 1; returns false while a story battle runs or before load.
-	resetProgress: (player: Player) -> boolean,
+	resetProgress: (player: Player, startCleared: number) -> boolean,
 }
 
 local SECTION_NAME = "stages"
@@ -69,12 +69,13 @@ function StageService.onCleared(listener: (player: Player, highestCleared: numbe
 end
 
 local function buildSnapshot(player: Player, save: SaveData): StageRemotes.Snapshot
-	local multiplier = RebirthBonus.get(player)
+	local multiplier = RebirthBonus.getSpoils(player)
+	local extraCap = RebirthBonus.getEffect(player, "offlineCap")
 	return {
 		stage = StageConfig.farmStage(save.highestCleared),
 		highestCleared = save.highestCleared,
-		pot = StageConfig.computePot(save, os.time(), multiplier),
-		capSeconds = StageConfig.IDLE_CAP_SECONDS,
+		pot = StageConfig.computePot(save, os.time(), multiplier, extraCap),
+		capSeconds = StageConfig.capSeconds(extraCap),
 		minCollectSeconds = StageConfig.MIN_COLLECT_SECONDS,
 		multiplier = multiplier,
 	}
@@ -114,7 +115,8 @@ function StageService.getProgress(player: Player): Progress?
 end
 
 local function settleBank(player: Player, save: SaveData, now: number)
-	save.bank = StageConfig.computePot(save, now, RebirthBonus.get(player))
+	save.bank =
+		StageConfig.computePot(save, now, RebirthBonus.getSpoils(player), RebirthBonus.getEffect(player, "offlineCap"))
 	save.idleMark = now
 end
 
@@ -140,9 +142,10 @@ function StageService.recordProgress(player: Player, highestCleared: number, lev
 	end
 end
 
--- Server-only (RebirthService). Resets stage progress, squad level/XP and the idle bank (uncollected spoils are
--- forfeited). Refuses without changing anything while spoils are collecting or a story battle runs.
-function StageService.resetForRebirth(player: Player): (boolean, string?)
+-- Server-only (RebirthService). Resets stage progress to `startCleared` (Rebirth Head Start, default 0), squad
+-- level/XP and the idle bank (uncollected spoils are forfeited). Refuses without changing anything while spoils
+-- are collecting or a story battle runs.
+function StageService.resetForRebirth(player: Player, startCleared: number?): (boolean, string?)
 	local save = states[player]
 	if not save then
 		return false, "Your stage record is still loading."
@@ -154,11 +157,15 @@ function StageService.resetForRebirth(player: Player): (boolean, string?)
 	if not hooks then
 		return false, "The battle squad is still assembling. Try again shortly."
 	end
-	if not hooks.resetProgress(player) then
+	local fresh = StageConfig.createDefault()
+	local start = fresh.highestCleared
+	if startCleared and startCleared == startCleared then
+		start = math.floor(math.clamp(startCleared, 0, math.min(save.highestCleared, StageConfig.MAX_STAGE)))
+	end
+	if not hooks.resetProgress(player, start) then
 		return false, "Finish the current story battle first."
 	end
-	local fresh = StageConfig.createDefault()
-	save.highestCleared = fresh.highestCleared
+	save.highestCleared = start
 	save.squadLevel = fresh.squadLevel
 	save.squadXp = fresh.squadXp
 	save.bank = fresh.bank
@@ -184,7 +191,8 @@ local function collect(player: Player, save: SaveData)
 		return
 	end
 	local now = os.time()
-	local pot = StageConfig.computePot(save, now, RebirthBonus.get(player))
+	local pot =
+		StageConfig.computePot(save, now, RebirthBonus.getSpoils(player), RebirthBonus.getEffect(player, "offlineCap"))
 	if pot.seconds < StageConfig.MIN_COLLECT_SECONDS then
 		reply(player, false, "Your squad is still gathering spoils.")
 		return
@@ -342,6 +350,13 @@ function StageService.start()
 	PlayerData.registerSection(SECTION_NAME, writeProfile)
 	RebirthBonus.onChanged(function(player: Player)
 		sync(player)
+	end)
+	-- A Dao Tree purchase or respec changes the spoils rate and the cap: bank the chest at the old ones first.
+	RebirthBonus.onBeforeTreeChange(function(player: Player)
+		local save = states[player]
+		if save and not collecting[player] then
+			settleBank(player, save, os.time())
+		end
 	end)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
