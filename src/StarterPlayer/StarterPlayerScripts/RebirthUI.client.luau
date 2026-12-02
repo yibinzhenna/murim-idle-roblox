@@ -360,8 +360,8 @@ local function render()
 	stageLabel.Text = `Highest stage cleared   {math.min(cleared, 1e6)} / {required}`
 	trackFill.Size = UDim2.fromScale(math.clamp(cleared / required, 0, 1), 1)
 	grantLabel.Text = if eligible
-		then `Rebirth now: +{gain} Dao Seal{if gain == 1 then "" else "s"}{if yield.record > 0
-			then ` ({yield.record} for a new record)`
+		then `Rebirth: +{gain} Seal{if gain == 1 then "" else "s"}{if yield.record > 0
+			then ` ({yield.record} record)`
 			else ""}  ->  {RebirthConfig.formatBonus(math.min(seals + gain, RebirthConfig.MAX_DAO_SEALS))} bonus`
 		else `Clear Stage {required} to earn a Rebirth.`
 

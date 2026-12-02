@@ -2917,10 +2917,14 @@ do
 					if classIsA(S[inst].class, "TextLabel") then
 						local text = inst.Text
 						if
-							string.find(text, `+{yield.total} Dao Seals`, 1, true)
-							and string.find(text, `{yield.record} for a new record`, 1, true)
+							string.find(text, `+{yield.total} Seals`, 1, true)
+							and string.find(text, `({yield.record} record)`, 1, true)
 						then
 							grant = true
+							-- One line of the 460px scroll: longer text is cut off with an ellipsis.
+							if #text > 52 then
+								fail(where, `the rebirth yield line is {#text} characters, over the 52 that fit`)
+							end
 						end
 						if string.find(text, config.formatBonus(30) .. " Team Power", 1, true) then
 							bonus = true
