@@ -68,6 +68,42 @@ RebirthCinematic.MAX_STAGE = 1e6
 RebirthCinematic.SEAL_SIZE = { desktop = 96, phone = 56 }
 RebirthCinematic.COUNT_SIZE = { desktop = 34, phone = 24 }
 RebirthCinematic.LINE_SIZE = { desktop = 20, phone = 16 }
+-- Where things sit: the wheel's size and the height (share of the screen) of its centre, the gap between the
+-- count and the lines, and the band at the bottom kept for the "Tap to continue" hint.
+RebirthCinematic.LAYOUT = {
+	desktop = { wheel = 280, centerY = 0.38, gap = 14 },
+	phone = { wheel = 150, centerY = 0.3, gap = 6 },
+}
+RebirthCinematic.MAX_LINES = 4
+RebirthCinematic.HINT_BAND = 34
+
+-- Pixels from the top of the screen: where the caption starts, where the lines start, and where the last of
+-- `lines` lines ends. The drawing half places everything from these, and the verifier checks they fit.
+function RebirthCinematic.textLayout(
+	phone: boolean,
+	screenHeight: number,
+	lines: number
+): {
+	caption: number,
+	count: number,
+	lines: number,
+	lineHeight: number,
+	bottom: number,
+}
+	local size = if phone then "phone" else "desktop"
+	local box = RebirthCinematic.LAYOUT[size]
+	local lineHeight = RebirthCinematic.LINE_SIZE[size] + 4
+	local caption = screenHeight * box.centerY + box.wheel / 2 + 6
+	local count = caption + lineHeight
+	local first = count + RebirthCinematic.COUNT_SIZE[size] + 6 + box.gap
+	return {
+		caption = caption,
+		count = count,
+		lines = first,
+		lineHeight = lineHeight,
+		bottom = first + lines * lineHeight,
+	}
+end
 
 local FADE_SECONDS = 0.6
 local COUNT_START = 0.9
