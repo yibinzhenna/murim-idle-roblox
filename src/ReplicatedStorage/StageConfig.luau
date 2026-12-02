@@ -39,6 +39,8 @@ export type Rewards = {
 
 local StageConfig = {
 	IDLE_CAP_SECONDS = 8 * 60 * 60,
+	-- The most the Dao Tree may raise the cap to; stored pots are clamped to it.
+	MAX_IDLE_CAP_SECONDS = 24 * 60 * 60,
 	CYCLE_SECONDS = 60,
 	IRON_CYCLES_PER_CACHE = 10,
 	MIN_COLLECT_SECONDS = 60,
@@ -70,10 +72,21 @@ function StageConfig.emptyPot(): Pot
 	return { seconds = 0, coins = 0, xp = 0, ironCaches = 0 }
 end
 
--- `pot` plus `seconds` more farming at `stage`, stopping once the pot holds IDLE_CAP_SECONDS.
--- `multiplier` (Dao Seals, default 1) scales what the new seconds earn.
-function StageConfig.extendPot(pot: Pot, stage: number, seconds: number, multiplier: number?): Pot
-	local live = math.clamp(seconds, 0, math.max(0, StageConfig.IDLE_CAP_SECONDS - pot.seconds))
+function StageConfig.capSeconds(extraSeconds: number?): number
+	local extra = if extraSeconds and extraSeconds == extraSeconds then math.max(0, extraSeconds) else 0
+	return math.min(StageConfig.IDLE_CAP_SECONDS + extra, StageConfig.MAX_IDLE_CAP_SECONDS)
+end
+
+-- `pot` plus `seconds` more farming at `stage`, stopping once the pot holds the cap: IDLE_CAP_SECONDS plus
+-- `extraCapSeconds` (Dao Tree). `multiplier` (Dao Seals, default 1) scales what the new seconds earn.
+function StageConfig.extendPot(
+	pot: Pot,
+	stage: number,
+	seconds: number,
+	multiplier: number?,
+	extraCapSeconds: number?
+): Pot
+	local live = math.clamp(seconds, 0, math.max(0, StageConfig.capSeconds(extraCapSeconds) - pot.seconds))
 	local cycles = live / StageConfig.CYCLE_SECONDS * math.max(1, multiplier or 1)
 	return {
 		seconds = pot.seconds + live,
@@ -84,9 +97,10 @@ function StageConfig.extendPot(pot: Pot, stage: number, seconds: number, multipl
 end
 
 -- The full uncollected pot at `now` (os.time()).
-function StageConfig.computePot(save: SaveData, now: number, multiplier: number?): Pot
+function StageConfig.computePot(save: SaveData, now: number, multiplier: number?, extraCapSeconds: number?): Pot
 	local elapsed = if save.idleMark > 0 then now - save.idleMark else 0
-	return StageConfig.extendPot(save.bank, StageConfig.farmStage(save.highestCleared), elapsed, multiplier)
+	local stage = StageConfig.farmStage(save.highestCleared)
+	return StageConfig.extendPot(save.bank, stage, elapsed, multiplier, extraCapSeconds)
 end
 
 -- Whole-unit rewards for a pot; Spirit Iron caches pay out at `stage`'s idle-wave rate.
@@ -128,7 +142,7 @@ end
 function StageConfig.sanitizePot(raw: unknown): Pot
 	local data: { [string]: unknown } = if typeof(raw) == "table" then raw :: any else {}
 	return {
-		seconds = readNumber(data.seconds, 0, 0, StageConfig.IDLE_CAP_SECONDS),
+		seconds = readNumber(data.seconds, 0, 0, StageConfig.MAX_IDLE_CAP_SECONDS),
 		coins = readNumber(data.coins, 0, 0, StageConfig.MAX_AMOUNT),
 		xp = readNumber(data.xp, 0, 0, StageConfig.MAX_AMOUNT),
 		ironCaches = readNumber(data.ironCaches, 0, 0, StageConfig.MAX_AMOUNT),

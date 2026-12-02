@@ -1,7 +1,7 @@
 --!strict
 
 -- Remote names and payload types for Sect Rebirth / Dao Seals.
--- Client -> server: RebirthAction:FireServer(action). Server -> client: RebirthSync:FireClient(snapshot, notice?, summary?).
+-- Client -> server: RebirthAction:FireServer(action, nodeId?). Server -> client: RebirthSync:FireClient(snapshot, notice?, summary?).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -15,6 +15,12 @@ export type Snapshot = {
 	sealsOnRebirth: number, -- what a rebirth right now would grant (record seals included); 0 = not eligible
 	recordSeals: number, -- the 破境 share of sealsOnRebirth
 	cooldownSeconds: number, -- seconds until the next rebirth is allowed
+	runStart: number, -- the stage this run started from (Rebirth Head Start)
+	restartStage: number, -- the stage the next rebirth would restart from
+	-- 悟道 Dao Tree.
+	insight: number, -- Dao Seals not yet spent on the tree
+	ranks: { [string]: number },
+	canRespec: boolean,
 }
 
 export type Notice = {
@@ -41,6 +47,8 @@ local RebirthRemotes = {
 RebirthRemotes.Actions = {
 	Sync = "Sync",
 	Rebirth = "Rebirth", -- no args; the server checks eligibility from its own records
+	BuyNode = "BuyNode", -- nodeId; the server checks the node, its rank, its parent and the Insight left
+	Respec = "Respec", -- no args; refunds every rank, once per rebirth
 }
 
 function RebirthRemotes.getRemote(name: string): RemoteEvent

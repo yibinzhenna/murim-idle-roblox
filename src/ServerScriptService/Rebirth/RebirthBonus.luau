@@ -1,18 +1,21 @@
 --!strict
 
--- Live Dao Seal multiplier per player, set only by RebirthService. StageService scales idle spoils with `get`,
--- HeroLineupService scales team stats with `applyToTeam`, and both re-publish through `onChanged`.
+-- Live Dao Seal multiplier and Dao Tree effects per player, set only by RebirthService. StageService scales
+-- idle spoils with `getSpoils` and the idle cap with `getEffect`, CultivationService scales Qi with `getQi`,
+-- HeroLineupService scales team stats with `applyToTeam`, and they re-publish through `onChanged`.
 -- Kept free of service requires so StageService can read it without a cycle through RebirthService.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BondConfig = require(ReplicatedStorage.BondConfig)
 local HeroRoster = require(ReplicatedStorage.HeroRoster)
+local DaoTreeConfig = require(ReplicatedStorage.DaoTreeConfig)
 local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
 
 local RebirthBonus = {}
 
 local multipliers: { [Player]: number } = {}
+local effects: { [Player]: DaoTreeConfig.Effects } = {}
 local listeners: { (Player) -> () } = {}
 
 function RebirthBonus.get(player: Player): number
@@ -31,18 +34,51 @@ function RebirthBonus.set(player: Player, multiplier: number)
 	end
 end
 
+-- A Dao Tree effect total (see DaoTreeConfig.effects); 0 when the player has none.
+function RebirthBonus.getEffect(player: Player, kind: DaoTreeConfig.EffectKind): number
+	local owned = effects[player]
+	local value = if owned then owned[kind] else nil
+	return if value and value == value and value > 0 and value < math.huge then value else 0
+end
+
+-- Idle spoils multiplier: Dao Seals times the tree's idle spoils nodes.
+function RebirthBonus.getSpoils(player: Player): number
+	return RebirthBonus.get(player) * (1 + RebirthBonus.getEffect(player, "idleSpoils"))
+end
+
+-- Qi multiplier from the tree's Qi nodes.
+function RebirthBonus.getQi(player: Player): number
+	return 1 + RebirthBonus.getEffect(player, "qiRate")
+end
+
+function RebirthBonus.setTree(player: Player, ranks: DaoTreeConfig.Ranks)
+	local before = effects[player]
+	local after = DaoTreeConfig.effects(ranks)
+	effects[player] = after
+	for _, kind in DaoTreeConfig.EFFECT_KINDS do
+		if (if before then before[kind] else 0) ~= after[kind] then
+			for _, listener in listeners do
+				task.spawn(listener, player)
+			end
+			return
+		end
+	end
+end
+
 function RebirthBonus.clear(player: Player)
 	multipliers[player] = nil
+	effects[player] = nil
 end
 
 function RebirthBonus.onChanged(listener: (Player) -> ())
 	table.insert(listeners, listener)
 end
 
--- Scales each hero's ATK/HP/DEF in place and recomputes the team totals and CP.
+-- Scales each hero's ATK/HP/DEF (Dao Seals) and SPD (Dao Tree) in place and recomputes the team totals and CP.
 function RebirthBonus.applyToTeam(player: Player, result: BondConfig.TeamResult)
 	local multiplier = RebirthBonus.get(player)
-	if multiplier == 1 then
+	local spd = 1 + RebirthBonus.getEffect(player, "spd")
+	if multiplier == 1 and spd == 1 then
 		return
 	end
 	local cp = 0
@@ -55,6 +91,10 @@ function RebirthBonus.applyToTeam(player: Player, result: BondConfig.TeamResult)
 			heroStats[stat] = after
 			teamStats[stat] += after - before
 		end
+		local speedBefore: number = heroStats.SPD
+		local speedAfter = math.floor(speedBefore * spd + 0.5)
+		heroStats.SPD = speedAfter
+		teamStats.SPD += speedAfter - speedBefore
 		cp += HeroRoster.computeCP(stats)
 	end
 	result.cp = cp

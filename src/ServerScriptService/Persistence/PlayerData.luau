@@ -130,7 +130,8 @@ local function applyStudioOfflineOverride(userId: number, profile: Profile, now:
 	end
 	local seconds = ServerScriptService:GetAttribute(STUDIO_OFFLINE_ATTRIBUTE)
 	if typeof(seconds) == "number" and seconds > 0 and seconds == seconds then
-		profile.lastSeen = now - math.floor(math.min(seconds, OfflineGains.MAX_SECONDS * 2))
+		profile.lastSeen = now
+			- math.floor(math.min(seconds, (OfflineGains.MAX_SECONDS + OfflineGains.MAX_EXTRA_SECONDS) * 2))
 		warn(`[PlayerData] Studio: simulating {math.floor(seconds)}s offline for {userId}`)
 	end
 end
@@ -143,9 +144,9 @@ local function loadSession(player: Player, session: Session)
 		local profile, writable = ProfileSchema.migrate(raw)
 		local now = os.time()
 		applyStudioOfflineOverride(session.userId, profile, now)
-		local qiGained, elapsed = OfflineGains.compute(profile, now)
+		local qiGained, elapsed, capSeconds = OfflineGains.compute(profile, now)
 		profile.qi += qiGained
-		summary = OfflineGains.buildSummary(qiGained, elapsed)
+		summary = OfflineGains.buildSummary(qiGained, elapsed, capSeconds)
 		session.profile = profile
 		session.canSave = writable
 		if not writable then

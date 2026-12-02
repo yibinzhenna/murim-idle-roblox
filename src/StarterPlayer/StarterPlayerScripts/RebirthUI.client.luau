@@ -49,7 +49,7 @@ local NOTICE_SECONDS = 3
 local CONFIRM_SECONDS = 5
 
 -- Above Sect/Codex, left of BountyUI's narrow-screen fallback slot at (1,-24,1,-136).
-local SCROLL_SIZE = Vector2.new(460, 520)
+local SCROLL_SIZE = Vector2.new(460, 580)
 
 local snapshot: Snapshot? = nil
 local isOpen = false
@@ -324,6 +324,26 @@ local footnote = label(body, "Collect your idle spoils first; they are forfeited
 })
 footnote.TextWrapped = true
 
+-- 悟道 Dao Tree: opens the tree scroll; shows the Insight waiting to be spent.
+local treeButton = Instance.new("TextButton")
+treeButton.Name = "OpenDaoTree"
+treeButton.AutoButtonColor = false
+treeButton.AnchorPoint = Vector2.new(0.5, 0)
+Viewport.adapt(treeButton, { Size = UDim2.fromOffset(300, 40) }, { Size = UDim2.fromOffset(300, Viewport.TOUCH_MIN) })
+treeButton.Position = UDim2.new(0.5, 0, 0, 500)
+treeButton.BackgroundColor3 = LACQUER
+treeButton.TextColor3 = PARCHMENT
+treeButton.FontFace = Faces.Button
+treeButton.TextSize = 17
+treeButton.Text = "Dao Tree"
+treeButton.Parent = body
+corner(treeButton, 4)
+stroke(treeButton, GOLD, 0.2, 1.5)
+MurimFrame.button(treeButton, { textStroke = true })
+treeButton.Activated:Connect(function()
+	PanelRouter.open("DaoTree")
+end)
+
 -- Rendering -------------------------------------------------------------------------------------------
 
 -- Server-set attribute, so the preview follows stage clears between syncs; the server re-checks on rebirth.
@@ -349,7 +369,8 @@ local function render()
 	local required = if s then s.requiredStage else RebirthConfig.REQUIRED_STAGE
 	local cleared = currentCleared()
 	local seals = if s then s.daoSeals else 0
-	local yield = RebirthConfig.sealsForRebirth(cleared, if s then s.bestStage else 0)
+	local yield = RebirthConfig.sealsForRebirth(cleared, if s then s.bestStage else 0, if s then s.runStart else 0)
+	treeButton.Text = if s and s.insight > 0 then `Dao Tree  ·  {s.insight} Insight to spend` else "Dao Tree"
 	local gain = yield.total
 	local eligible = s ~= nil and gain > 0
 
@@ -401,7 +422,7 @@ end
 
 rebirthButton.Activated:Connect(function()
 	local s = snapshot
-	if not s or RebirthConfig.sealsForClear(currentCleared()) <= 0 then
+	if not s or RebirthConfig.sealsForRebirth(currentCleared(), s.bestStage, s.runStart).total <= 0 then
 		return
 	end
 	if not confirming then

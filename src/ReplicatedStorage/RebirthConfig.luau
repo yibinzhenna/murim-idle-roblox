@@ -10,7 +10,12 @@
 -- record seals for every stage passed beyond `bestStage`, the highest stage any earlier rebirth was made from.
 -- Bonus (`getMultiplier`): every Dao Seal multiplies hero ATK/HP/DEF and idle spoils by 1 + BONUS_PER_SEAL,
 -- compounding. Enemies grow x1.16 per stage and 1.05 ^ 3 = 1.158, so three seals offset one stage.
+-- Insight (DaoTreeConfig): the same seals are also spent on the 悟道 Dao Tree; spending never lowers the bonus.
+-- A rebirth with the Rebirth Head Start node restarts at `runStart` instead of stage 0; the stages skipped
+-- pay no stage seals, so a head start can not be rebirthed from again for free.
 -- Curve picked with `lune run tools/verify/storybalance.luau --rebirth`.
+
+local DaoTreeConfig = require(script.Parent.DaoTreeConfig)
 
 export type SaveData = {
 	count: number,
@@ -18,10 +23,14 @@ export type SaveData = {
 	daoSeals: number,
 	-- 破境 record: the highest `highestCleared` a rebirth was ever made from. 0 = never reborn.
 	bestStage: number,
+	-- 悟道 Dao Tree ranks bought with Insight, and the respec marker.
+	dao: DaoTreeConfig.SaveData,
+	-- The `highestCleared` this run started from (Rebirth Head Start). 0 = started from the bottom.
+	runStart: number,
 }
 
 export type Yield = {
-	stage: number, -- seals for the stage reached
+	stage: number, -- seals for the stages cleared this run
 	record: number, -- 破境 seals for stages passed beyond bestStage
 	total: number, -- stage + record, capped at MAX_SEALS_PER_REBIRTH; 0 = not eligible
 }
@@ -95,10 +104,19 @@ function RebirthConfig.recordSeals(highestCleared: number, bestStage: number): n
 	return math.min(seals, RebirthConfig.MAX_SEALS_PER_REBIRTH)
 end
 
--- What a rebirth at `highestCleared` grants a player whose record is `bestStage`.
-function RebirthConfig.sealsForRebirth(highestCleared: number, bestStage: number): Yield
-	local stage = RebirthConfig.stageSeals(highestCleared)
-	local record = RebirthConfig.recordSeals(highestCleared, bestStage)
+-- What a rebirth at `highestCleared` grants a player whose record is `bestStage` and whose run started at
+-- `runStart`. Only stages cleared this run pay stage seals; nothing is paid until one is cleared.
+function RebirthConfig.sealsForRebirth(highestCleared: number, bestStage: number, runStart: number?): Yield
+	local cleared = clearedStage(highestCleared)
+	local start = clearedStage(runStart or 0)
+	local stage = RebirthConfig.stageSeals(cleared)
+	if stage <= 0 or cleared <= start then
+		return { stage = 0, record = 0, total = 0 }
+	end
+	if start > 0 then
+		stage = math.max(1, stage - RebirthConfig.stageSeals(start))
+	end
+	local record = RebirthConfig.recordSeals(cleared, bestStage)
 	return {
 		stage = stage,
 		record = record,
@@ -147,7 +165,7 @@ function RebirthConfig.formatBonus(daoSeals: number): string
 end
 
 function RebirthConfig.createDefault(): SaveData
-	return { count = 0, daoSeals = 0, bestStage = 0 }
+	return { count = 0, daoSeals = 0, bestStage = 0, dao = DaoTreeConfig.createDefault(), runStart = 0 }
 end
 
 -- The record of a save written before `bestStage` existed. The old rules paid
@@ -162,7 +180,7 @@ function RebirthConfig.estimateLegacyBestStage(count: number, daoSeals: number):
 	return math.min(RebirthConfig.REQUIRED_STAGE + over, RebirthConfig.MAX_STAGE)
 end
 
--- Reads any stored `rebirth` value. Missing or invalid keys get safe defaults. Saves from before the
+-- Reads any stored `rebirth` value. Missing or invalid keys get safe defaults (no Dao Tree ranks, no head start). Saves from before the
 -- compounding curve keep every Dao Seal one for one (1.05 ^ n >= 1 + 0.05 * n, so no save gets weaker), and
 -- their missing `bestStage` is estimated from what those rebirths paid.
 function RebirthConfig.sanitize(raw: unknown): SaveData
@@ -181,7 +199,11 @@ function RebirthConfig.sanitize(raw: unknown): SaveData
 	elseif bestStage < RebirthConfig.REQUIRED_STAGE then
 		bestStage = RebirthConfig.REQUIRED_STAGE
 	end
-	return { count = count, daoSeals = daoSeals, bestStage = bestStage }
+	local dao = DaoTreeConfig.sanitize(data.dao, daoSeals)
+	dao.respecAt = math.min(dao.respecAt, count)
+	-- A head start is always below the record it was taken from.
+	local runStart = math.min(readInteger(data.runStart, RebirthConfig.MAX_STAGE), math.max(0, bestStage - 1))
+	return { count = count, daoSeals = daoSeals, bestStage = bestStage, dao = dao, runStart = runStart }
 end
 
 return RebirthConfig

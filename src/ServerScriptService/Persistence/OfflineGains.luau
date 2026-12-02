@@ -1,9 +1,11 @@
 --!strict
 
 -- Server-side offline cultivation: passive Qi at reduced efficiency for time spent away, capped.
+-- The Dao Tree (profile.rebirth.dao) raises the passive rate and the cap.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local DaoTreeConfig = require(ReplicatedStorage.DaoTreeConfig)
 local Characters = require(ReplicatedStorage.Shared.Characters)
 local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
 local Realms = require(ReplicatedStorage.Shared.Realms)
@@ -16,11 +18,22 @@ export type Summary = OfflineGainsConfig.Summary
 
 local OfflineGains = {
 	MAX_SECONDS = OfflineGainsConfig.MAX_SECONDS,
+	-- The most the Dao Tree may add to the cap.
+	MAX_EXTRA_SECONDS = 16 * 60 * 60,
 	EFFICIENCY = OfflineGainsConfig.EFFICIENCY,
 	MIN_SUMMARY_SECONDS = OfflineGainsConfig.MIN_SUMMARY_SECONDS,
 }
 
--- Mirrors CultivationService's passive rate: realm passive Qi/s * best manual * companion bonus,
+local function treeEffects(profile: ProfileSchema.Profile): DaoTreeConfig.Effects
+	return DaoTreeConfig.effects(profile.rebirth.dao.ranks)
+end
+
+-- The most seconds away that count for this profile.
+function OfflineGains.getMaxSeconds(profile: ProfileSchema.Profile): number
+	return OfflineGains.MAX_SECONDS + math.clamp(treeEffects(profile).offlineCap, 0, OfflineGains.MAX_EXTRA_SECONDS)
+end
+
+-- Mirrors CultivationService's passive rate: realm passive Qi/s * best manual * companion bonus * Dao Tree,
 -- plus the flat Qi/s from assigned sect disciples.
 function OfflineGains.getQiPerSecond(profile: ProfileSchema.Profile): number
 	local realm = Realms[profile.realm] or Realms[1]
@@ -31,28 +44,28 @@ function OfflineGains.getQiPerSecond(profile: ProfileSchema.Profile): number
 			bestManualMultiplier = manual.qiMultiplier
 		end
 	end
-	return realm.passiveQiPerSec * bestManualMultiplier * Characters.calculateQiBonus(profile.characters)
-		+ SectConfig.getQiPerSecond(profile.sect)
+	local passive = realm.passiveQiPerSec * bestManualMultiplier * Characters.calculateQiBonus(profile.characters)
+	return passive * (1 + math.max(0, treeEffects(profile).qiRate)) + SectConfig.getQiPerSecond(profile.sect)
 end
 
--- Returns (qiGained, elapsedSeconds). A profile that has never been saved earns nothing.
-function OfflineGains.compute(profile: ProfileSchema.Profile, now: number): (number, number)
+-- Returns (qiGained, elapsedSeconds, capSeconds). A profile that has never been saved earns nothing.
+function OfflineGains.compute(profile: ProfileSchema.Profile, now: number): (number, number, number)
+	local cap = OfflineGains.getMaxSeconds(profile)
 	if profile.lastSeen <= 0 then
-		return 0, 0
+		return 0, 0, cap
 	end
-	local elapsed = math.clamp(now - profile.lastSeen, 0, OfflineGains.MAX_SECONDS)
+	local elapsed = math.clamp(now - profile.lastSeen, 0, cap)
 	local qiGained = math.floor(OfflineGains.getQiPerSecond(profile) * elapsed * OfflineGains.EFFICIENCY)
-	return qiGained, elapsed
+	return qiGained, elapsed, cap
 end
 
-function OfflineGains.buildSummary(qiGained: number, elapsed: number): Summary?
+function OfflineGains.buildSummary(qiGained: number, elapsed: number, capSeconds: number?): Summary?
+	local cap = capSeconds or OfflineGains.MAX_SECONDS
 	if qiGained <= 0 or elapsed < OfflineGains.MIN_SUMMARY_SECONDS then
 		return nil
 	end
-	local capped = elapsed >= OfflineGains.MAX_SECONDS
-	local capNote = if capped
-		then ` (seclusion is limited to {OfflineGainsConfig.formatDuration(OfflineGains.MAX_SECONDS)})`
-		else ""
+	local capped = elapsed >= cap
+	local capNote = if capped then ` (seclusion is limited to {OfflineGainsConfig.formatDuration(cap)})` else ""
 	local away = OfflineGainsConfig.formatDuration(elapsed)
 	local gathered = OfflineGainsConfig.formatNumber(qiGained)
 	return {

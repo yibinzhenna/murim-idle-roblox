@@ -673,12 +673,12 @@ StageService.bindBattle({
 		sync(player, state)
 		return true, leveled
 	end,
-	resetProgress = function(player: Player): boolean
+	resetProgress = function(player: Player, startCleared: number): boolean
 		local state = states[player]
 		if not state or not state.loaded or state.inStory or state.pendingStage then
 			return false
 		end
-		state.highestCleared = 0
+		state.highestCleared = startCleared
 		state.level = 1
 		state.xp = 0
 		state.unsavedXp = 0
