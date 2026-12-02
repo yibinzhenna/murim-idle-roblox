@@ -69,6 +69,9 @@ export type StartPayload = {
 	enemies: { UnitSnapshot },
 	intro: { BattleConfig.DialogueLine }?,
 	reward: BattleConfig.Rewards,
+	-- True for a Storyline stage fought in the arena: StorylineUI owns its dialogue and rewards, so the
+	-- arena shows no reward of its own.
+	storyline: boolean?,
 }
 
 export type RoundPayload = {
@@ -104,6 +107,7 @@ export type EndPayload = {
 	firstClear: boolean,
 	levelUp: number?,
 	line: BattleConfig.DialogueLine?,
+	storyline: boolean?,
 }
 
 export type SyncPayload = {

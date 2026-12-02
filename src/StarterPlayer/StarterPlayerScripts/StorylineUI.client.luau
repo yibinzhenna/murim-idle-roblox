@@ -22,6 +22,7 @@ local StorylineDialogue = require(script.Parent.StorylineDialogue)
 script.Parent:WaitForChild("BossEntrance")
 local BossEntrance = require(script.Parent.BossEntrance)
 local StorylineRemotes = require(ReplicatedStorage.Shared.StorylineRemotes)
+local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
 
 type Snapshot = StorylineRemotes.Snapshot
 type Result = StorylineRemotes.Result
@@ -56,10 +57,14 @@ local SANS = UITheme.Faces.Body
 local SANS_BOLD = UITheme.Faces.Button
 
 local PANEL_SIZE = Vector2.new(600, 640)
-local RESULT_TIMEOUT = 8
+-- The stage is fought in the arena: the fight must start within START_TIMEOUT of the challenge, and its
+-- result must arrive within FIGHT_TIMEOUT of that (15 rounds at 1x speed run a little over a minute).
+local START_TIMEOUT = 10
+local FIGHT_TIMEOUT = 240
 local FADE = TweenInfo.new(0.3, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 
 local snapshot: Snapshot? = nil
+local fightStarted = false
 local latestResult: Result? = nil
 local isOpen = false
 local busy = false
@@ -311,6 +316,7 @@ for _, episode in StorylineConfig.Episodes do
 		local stage = StorylineConfig.getStage(index) :: Stage
 		order += 1
 		local row = new("Frame", {
+			Name = `Stage{index}`,
 			Size = UDim2.new(1, 0, 0, 72),
 			BackgroundColor3 = C.ParchmentDeep,
 			LayoutOrder = order,
@@ -338,6 +344,7 @@ for _, episode in StorylineConfig.Episodes do
 			FontFace = SANS_BOLD,
 		})
 		local button: TextButton = new("TextButton", {
+			Name = "Challenge",
 			Size = UDim2.fromOffset(108, if Viewport.isPhone() then Viewport.TOUCH_MIN else 36),
 			AnchorPoint = Vector2.new(0, 0.5),
 			Position = UDim2.new(1, -120, 0.5, 0),
@@ -442,7 +449,7 @@ end
 
 local function waitForResult(index: number): Result?
 	local start = os.clock()
-	while os.clock() - start < RESULT_TIMEOUT do
+	while os.clock() - start < (if fightStarted then FIGHT_TIMEOUT else START_TIMEOUT) do
 		local result = latestResult
 		if result and result.stage == index then
 			return result
@@ -474,6 +481,13 @@ onChallenge = function(index: number)
 	end
 
 	-- Presentation only: the server decides the fight when Actions.Challenge is sent below.
+	local act = StorylineConfig.getActForStage(index)
+	-- The finale card is for the first attempt on an act's last stage; replays keep only the boss entrance.
+	if act and index == act.lastStage and index > s.highestStage and BossEntrance.has(stage.boss) then
+		gui.Enabled = false
+		BossEntrance.finaleCard(act, stage.boss)
+		gui.Enabled = true
+	end
 	if BossEntrance.has(stage.boss) then
 		gui.Enabled = false
 		BossEntrance.play(stage.boss)
@@ -490,10 +504,18 @@ onChallenge = function(index: number)
 		lines = stage.intro,
 	})
 
+	-- The fight plays in the arena (BattleStart / BattleAction / BattleEnd, rendered by MurimArenaUI), so
+	-- this panel steps aside until the server's result arrives, then returns for the outcome scene.
 	latestResult = nil
+	fightStarted = false
+	PanelRouter.close(PANEL_NAME)
 	task.wait(0.2)
 	send(Actions.Challenge, index)
 	local result = waitForResult(index)
+	-- Come back for the outcome scene unless the player opened another panel during the fight.
+	if PanelRouter.current() == PanelRouter.NONE then
+		PanelRouter.open(PANEL_NAME)
+	end
 	if not result then
 		showNotice("The mountain is silent. Try again in a moment.")
 	elseif result.outcome == "victory" then
@@ -506,7 +528,6 @@ onChallenge = function(index: number)
 			banner = if rewards then `Victory · {rewardText(rewards)}` else "Victory",
 			lines = victoryLines,
 		})
-		local act = StorylineConfig.getActForStage(index)
 		local nextAct = if act then StorylineConfig.getAct(act.number + 1) else nil
 		if result.firstClear and act and nextAct and index == act.lastStage then
 			selectedAct = nextAct.number
@@ -534,6 +555,12 @@ end)
 
 resultRemote.OnClientEvent:Connect(function(payload: Result)
 	latestResult = payload
+end)
+
+BattleRemotes.get(BattleRemotes.BattleStart).OnClientEvent:Connect(function(payload: BattleRemotes.StartPayload)
+	if type(payload) == "table" and payload.storyline == true then
+		fightStarted = true
+	end
 end)
 
 local function watchViewport()

@@ -12,6 +12,10 @@
 	Each entry is either a starter hero id ("lin_mei") or a table
 	{ id, name, faction, weapon, role, hp, atk, def, spd }.
 
+	Storyline stages are fought here too: StorylineService hands its enemy squad to
+	ServerStorage.ArenaBattleBridge.RunStoryline and gets the outcome back. Such a fight streams over the
+	same remotes in "story" mode but grants nothing here; StorylineService decides progress and rewards.
+
 	Stage progress and squad level/XP persist through Stages/StageService; the battle wallet is session-only.
 
 	Join flow: the first idle wave never waits on the DataStore. Saved progress loads in parallel; if it
@@ -24,6 +28,7 @@ local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
+local ServerStorage = game:GetService("ServerStorage")
 
 local BattleConfig = require(ReplicatedStorage.BattleConfig)
 local BattleRemotes = require(ReplicatedStorage.BattleRemotes)
@@ -37,6 +42,19 @@ type UnitTemplate = BattleConfig.UnitTemplate
 type Battle = BattleConfig.Battle
 type Mode = BattleRemotes.Mode
 type Result = BattleRemotes.Result
+
+-- A Storyline stage waiting for (or in) the arena. `done` is called exactly once, with nil when the
+-- player left before the fight ended. `started` is set when the battle loop takes it.
+type Encounter = {
+	started: boolean,
+	stage: number,
+	stageName: string,
+	enemies: { Unit },
+	done: (result: Result?, rounds: number) -> (),
+}
+
+-- A queued Storyline stage that has not started by now is dropped. Under the client's START_TIMEOUT (10s).
+local STORYLINE_START_SECONDS = 8
 
 type PlayerState = {
 	gold: number,
@@ -52,6 +70,7 @@ type PlayerState = {
 	loaded: boolean,
 	inStory: boolean,
 	pendingStage: number?,
+	encounter: Encounter?,
 	restage: boolean,
 	unsavedXp: number,
 	lastChallenge: number,
@@ -350,11 +369,20 @@ local function applyStoryRewards(state: PlayerState, stage: number): (BattleConf
 	return rewards, firstClear
 end
 
-local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: number): Result?
-	local story = if mode == "story" then BattleConfig.getStoryStage(stage) else nil
+-- Returns the result (nil when the player left) and the round the fight ended on. With `encounter` the
+-- enemies are a Storyline stage's: no arena dialogue, rewards, XP or progress.
+local function runBattle(
+	player: Player,
+	state: PlayerState,
+	mode: Mode,
+	stage: number,
+	encounter: Encounter?
+): (Result?, number)
+	local story = if mode == "story" and not encounter then BattleConfig.getStoryStage(stage) else nil
 	local allies = BattleConfig.buildSquad(readLineup(player), state.level)
-	local enemies = if mode == "story"
-		then BattleConfig.buildStoryEnemies(stage)
+	local enemies = if encounter
+		then encounter.enemies
+		elseif mode == "story" then BattleConfig.buildStoryEnemies(stage)
 		else BattleConfig.buildIdleWave(stage, state.wave)
 	local battle: Battle = BattleConfig.newBattle(allies, enemies)
 	local roundCap = if mode == "story" then BattleConfig.STORY_ROUND_CAP else BattleConfig.IDLE_ROUND_CAP
@@ -369,6 +397,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 			scrolls = if stage > state.highestCleared then story.firstClearScrolls else 0,
 			xp = 0,
 		}
+		elseif encounter then { gold = 0, gems = 0, scrolls = 0, xp = 0 }
 		else BattleConfig.idleWaveRewards(stage, wave)
 
 	local function startPayload(includeIntro: boolean): BattleRemotes.StartPayload
@@ -380,7 +409,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 			id = id,
 			mode = mode,
 			stage = stage,
-			stageName = if story then story.name else `Stage {stage}`,
+			stageName = if encounter then encounter.stageName elseif story then story.name else `Stage {stage}`,
 			wave = wave,
 			wavesPerStage = BattleConfig.WAVES_PER_STAGE,
 			roundCap = roundCap,
@@ -388,6 +417,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 			enemies = enemySnaps,
 			intro = if includeIntro and story then story.intro else nil,
 			reward = reward,
+			storyline = encounter ~= nil,
 		}
 	end
 
@@ -399,16 +429,18 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 	remotes[BattleRemotes.BattleStart]:FireClient(player, startPayload(true))
 
 	if story and not waitForAck(player, state, `{id}:intro`, BattleConfig.INTRO_TIMEOUT_SECONDS) then
-		return nil
+		return nil, 0
 	end
 
 	local result: Result = "timeout"
 	local finished = false
+	local rounds = roundCap
 	for round = 1, roundCap do
 		battle.round = round
+		rounds = round
 		remotes[BattleRemotes.BattleRound]:FireClient(player, { id = id, round = round } :: BattleRemotes.RoundPayload)
 		for _, actor in BattleConfig.turnOrder(battle) do
-			if mode == "idle" and (state.pendingStage or state.restage) then
+			if mode == "idle" and (state.pendingStage or state.encounter or state.restage) then
 				result = "interrupted"
 				finished = true
 				break
@@ -425,7 +457,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 				}
 				remotes[BattleRemotes.BattleAction]:FireClient(player, payload)
 				if not pause(player, state, BattleConfig.ACTION_SECONDS) then
-					return nil
+					return nil, rounds
 				end
 			end
 			local outcome = BattleConfig.outcome(battle)
@@ -439,7 +471,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 			break
 		end
 		if not pause(player, state, BattleConfig.ROUND_GAP_SECONDS) then
-			return nil
+			return nil, rounds
 		end
 	end
 
@@ -449,7 +481,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 	local rewards: BattleConfig.Rewards? = nil
 	local firstClear = false
 	local levelUp: number? = nil
-	if result == "victory" then
+	if result == "victory" and not encounter then
 		if story then
 			rewards, firstClear = applyStoryRewards(state, stage)
 		else
@@ -472,6 +504,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 		firstClear = firstClear,
 		levelUp = levelUp,
 		line = line,
+		storyline = encounter ~= nil,
 	}
 	remotes[BattleRemotes.BattleEnd]:FireClient(player, payload)
 	sync(player, state)
@@ -479,7 +512,7 @@ local function runBattle(player: Player, state: PlayerState, mode: Mode, stage: 
 	if line then
 		waitForAck(player, state, `{id}:outro`, BattleConfig.OUTRO_TIMEOUT_SECONDS)
 	end
-	return result
+	return result, rounds
 end
 
 local function loadProgress(player: Player, state: PlayerState)
@@ -524,12 +557,24 @@ local function battleLoop(player: Player, state: PlayerState)
 		task.wait()
 	end
 	while isActive(player, state) do
-		local pending = state.pendingStage
-		state.pendingStage = nil
+		local encounter = state.encounter
+		local pending = if encounter then nil else state.pendingStage
+		if pending then
+			state.pendingStage = nil
+		end
 		state.restage = false
-		local result = if pending
-			then runBattle(player, state, "story", pending)
-			else runBattle(player, state, "idle", currentStage(state))
+		local result: Result? = nil
+		if encounter then
+			encounter.started = true
+			local rounds: number
+			result, rounds = runBattle(player, state, "story", encounter.stage, encounter)
+			state.encounter = nil
+			encounter.done(result, rounds)
+		elseif pending then
+			result = runBattle(player, state, "story", pending)
+		else
+			result = runBattle(player, state, "idle", currentStage(state))
+		end
 		local gap = if result == "interrupted" then RESTAGE_GAP_SECONDS else BattleConfig.BETWEEN_BATTLES_SECONDS
 		if not pause(player, state, gap) then
 			break
@@ -552,6 +597,7 @@ local function onPlayerAdded(player: Player)
 		loaded = false,
 		inStory = false,
 		pendingStage = nil,
+		encounter = nil,
 		restage = false,
 		unsavedXp = 0,
 		lastChallenge = 0,
@@ -598,6 +644,9 @@ remotes[BattleRemotes.ChallengeStage].OnServerEvent:Connect(function(player: Pla
 	if not state.loaded or stage < 1 or stage > currentStage(state) or state.inStory or state.pendingStage then
 		return
 	end
+	if state.encounter then
+		return
+	end
 	local now = os.clock()
 	if now - state.lastChallenge < 1 then
 		return
@@ -640,6 +689,52 @@ StageService.bindBattle({
 		return true
 	end,
 })
+
+-- ServerStorage.ArenaBattleBridge.RunStoryline:Invoke(player, stage, stageName, enemies) -> (result?, rounds)
+-- (server-only). Interrupts the idle wave, streams the Storyline stage to the player's arena and yields
+-- until it ends. Returns nil when it was not fought: the player is gone, an arena Story fight is running or
+-- queued, another Storyline stage is queued, or the fight did not start within STORYLINE_START_SECONDS
+-- (the client has stopped waiting by then, so the stage must never be fought late).
+local bridge = Instance.new("Folder")
+bridge.Name = "ArenaBattleBridge"
+local runStoryline = Instance.new("BindableFunction")
+runStoryline.Name = "RunStoryline"
+runStoryline.OnInvoke = function(player: Player, stage: number, stageName: string, enemies: { Unit }): (Result?, number)
+	local state = states[player]
+	if not state or state.encounter or state.inStory or state.pendingStage then
+		return nil, 0
+	end
+	local finished = false
+	local outcome: Result? = nil
+	local endedOn = 0
+	local queuedAt = os.clock()
+	local encounter: Encounter = {
+		started = false,
+		stage = stage,
+		stageName = stageName,
+		enemies = enemies,
+		done = function(result: Result?, rounds: number)
+			outcome, endedOn, finished = result, rounds, true
+		end,
+	}
+	state.encounter = encounter
+	while not finished do
+		if states[player] ~= state then
+			-- The player left; the battle loop is gone and will never call `done`.
+			return nil, 0
+		end
+		if not encounter.started and os.clock() - queuedAt > STORYLINE_START_SECONDS then
+			if state.encounter == encounter then
+				state.encounter = nil
+			end
+			return nil, 0
+		end
+		task.wait(0.1)
+	end
+	return outcome, endedOn
+end
+runStoryline.Parent = bridge
+bridge.Parent = ServerStorage
 
 Players.PlayerAdded:Connect(onPlayerAdded)
 Players.PlayerRemoving:Connect(function(player: Player)

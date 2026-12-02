@@ -30,6 +30,9 @@ local DIM_TRANSPARENCY = 0.4
 local SLAM_SECONDS = 0.18
 local HOLD_SECONDS = 1.5
 local FADE_SECONDS = 0.3
+-- Act-finale card: a tap is ignored for the first second, then skips the rest of the hold.
+local CARD_LOCK_SECONDS = 1
+local CARD_HOLD_SECONDS = 1.6
 local HANZI_SIZE = 40
 local NAME_SIZE = 36
 local TITLE_SIZE = 20
@@ -346,6 +349,47 @@ function BossEntrance.play(boss: StorylineConfig.Boss): boolean
 	ui.gui.Enabled = false
 	ui.sprite:ClearAllChildren()
 	ui.flourish:ClearAllChildren()
+	playing = false
+	return skipped
+end
+
+-- The card before an act's last stage: the act's hanzi with the boss's epithet, on the same crimson
+-- plaque, with no sprite. It cannot be skipped in its first second. Under reduced motion it fades in
+-- at rest instead of slamming.
+function BossEntrance.finaleCard(act: StorylineConfig.Act, boss: StorylineConfig.Boss): boolean
+	if playing or not boss.hanzi then
+		return false
+	end
+	playing = true
+	local ui = refs or build()
+	refs = ui
+	rescale(ui)
+	local still = CombatVFX.isReducedMotion()
+
+	ui.hanzi.Text = `{act.glyph} · {boss.hanzi}`
+	ui.name.Text = `Act {act.numeral} Finale`
+	ui.title.Text = `{act.title} · {boss.name}, {boss.title}`
+	ui.sprite:ClearAllChildren()
+	ui.flourish:ClearAllChildren()
+	ui.gui:SetAttribute("Boss", boss.id)
+	ui.gui:SetAttribute("FinaleAct", act.number)
+	ui.plate.GroupTransparency = 1
+	ui.plateScale.Scale = if still then 1 else 1.6
+	ui.gui.Enabled = true
+
+	tween(ui.dim, SLAM_SECONDS, { BackgroundTransparency = DIM_TRANSPARENCY })
+	tween(ui.plate, SLAM_SECONDS, { GroupTransparency = 0 })
+	tween(ui.plateScale, SLAM_SECONDS, { Scale = 1 }, Enum.EasingStyle.Quad)
+	task.wait(CARD_LOCK_SECONDS)
+	skipped = false
+	AudioConfig.cue("gong")
+	hold(CARD_HOLD_SECONDS)
+
+	tween(ui.dim, FADE_SECONDS, { BackgroundTransparency = 1 })
+	tween(ui.plate, FADE_SECONDS, { GroupTransparency = 1 })
+	task.wait(FADE_SECONDS)
+	ui.gui.Enabled = false
+	ui.gui:SetAttribute("FinaleAct", nil)
 	playing = false
 	return skipped
 end
