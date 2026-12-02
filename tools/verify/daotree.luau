@@ -534,6 +534,34 @@ do
 	)
 end
 
+-- A purchase or respec must not re-rate idle spoils already earned: the chest is banked at the old rate and
+-- cap first, and lowering the cap never takes banked spoils away.
+do
+	local bonus = fs.readFile("src/ServerScriptService/Rebirth/RebirthBonus.luau")
+	local service = fs.readFile("src/ServerScriptService/Rebirth/RebirthService.luau")
+	local stages = fs.readFile("src/ServerScriptService/Stages/StageService.luau")
+	local settle = string.find(bonus, "for _, listener in settleListeners do", 1, true)
+	local swap = string.find(bonus, "effects[player] = after", 1, true)
+	check(settle ~= nil and swap ~= nil and settle < swap, "RebirthBonus.setTree changes the effects before settling")
+	local _, settled = string.gsub(service, "RebirthBonus%.setTree%(player, save%.dao%.ranks, true%)", "")
+	equal(settled, 2, "RebirthService purchases / respecs that settle first")
+	check(
+		string.find(service, "RebirthBonus.setTree(player, save.dao.ranks)\n", 1, true) ~= nil,
+		"RebirthService no longer loads the tree without settling (offline time would earn at the base rate)"
+	)
+	check(
+		string.find(stages, "RebirthBonus.onBeforeTreeChange(function(player: Player)", 1, true) ~= nil
+			and string.find(stages, "settleBank(player, save, os.time())", 1, true) ~= nil,
+		"StageService does not bank the idle chest before the tree changes"
+	)
+	-- StageConfig.extendPot with a lower cap than the pot already holds adds nothing and removes nothing.
+	local source = fs.readFile("src/ReplicatedStorage/StageConfig.luau")
+	check(
+		string.find(source, "math.max(0, StageConfig.capSeconds(extraCapSeconds) - pot.seconds)", 1, true) ~= nil,
+		"StageConfig.extendPot no longer keeps a pot that is over a lowered cap"
+	)
+end
+
 if #failures > 0 then
 	for _, message in failures do
 		print(`FAIL  {message}`)

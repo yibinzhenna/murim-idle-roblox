@@ -351,6 +351,13 @@ function StageService.start()
 	RebirthBonus.onChanged(function(player: Player)
 		sync(player)
 	end)
+	-- A Dao Tree purchase or respec changes the spoils rate and the cap: bank the chest at the old ones first.
+	RebirthBonus.onBeforeTreeChange(function(player: Player)
+		local save = states[player]
+		if save and not collecting[player] then
+			settleBank(player, save, os.time())
+		end
+	end)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	for _, player in Players:GetPlayers() do

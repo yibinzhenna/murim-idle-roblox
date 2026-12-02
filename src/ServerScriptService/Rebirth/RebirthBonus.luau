@@ -17,6 +17,7 @@ local RebirthBonus = {}
 local multipliers: { [Player]: number } = {}
 local effects: { [Player]: DaoTreeConfig.Effects } = {}
 local listeners: { (Player) -> () } = {}
+local settleListeners: { (Player) -> () } = {}
 
 function RebirthBonus.get(player: Player): number
 	return multipliers[player] or 1
@@ -51,7 +52,20 @@ function RebirthBonus.getQi(player: Player): number
 	return 1 + RebirthBonus.getEffect(player, "qiRate")
 end
 
-function RebirthBonus.setTree(player: Player, ranks: DaoTreeConfig.Ranks)
+-- `listener(player)` runs, without yielding, just before a purchase or respec changes the tree's effects, so
+-- what was earned so far is banked at the old rates (StageService settles the idle chest here).
+function RebirthBonus.onBeforeTreeChange(listener: (Player) -> ())
+	table.insert(settleListeners, listener)
+end
+
+-- `settle` = this is a purchase or respec during play, not the tree being loaded: time already passed keeps
+-- the old rates. On load it is false, so time spent away earns at the saved tree's rates.
+function RebirthBonus.setTree(player: Player, ranks: DaoTreeConfig.Ranks, settle: boolean?)
+	if settle then
+		for _, listener in settleListeners do
+			listener(player)
+		end
+	end
 	local before = effects[player] :: { [string]: number }?
 	local after = DaoTreeConfig.effects(ranks)
 	effects[player] = after

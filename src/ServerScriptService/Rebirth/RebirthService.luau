@@ -180,7 +180,7 @@ local function buyNode(player: Player, save: SaveData, nodeId: unknown)
 	end
 	local rank = DaoTreeConfig.rank(save.dao.ranks, node.id) + 1
 	save.dao.ranks[node.id] = rank
-	RebirthBonus.setTree(player, save.dao.ranks)
+	RebirthBonus.setTree(player, save.dao.ranks, true)
 	reply(player, true, `{node.name} {rank}/{DaoTreeConfig.maxRank(node)}: {DaoTreeConfig.describe(node, rank)}.`)
 end
 
@@ -193,7 +193,7 @@ local function respec(player: Player, save: SaveData)
 	local refunded = DaoTreeConfig.spent(save.dao.ranks)
 	save.dao.ranks = {}
 	save.dao.respecAt = save.count
-	RebirthBonus.setTree(player, save.dao.ranks)
+	RebirthBonus.setTree(player, save.dao.ranks, true)
 	reply(player, true, `The scroll is cleared. {refunded} Insight returned.`)
 end
 
