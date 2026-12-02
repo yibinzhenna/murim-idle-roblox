@@ -9,7 +9,7 @@
 -- spirit money falling for Long Taizu, a coil of scales rising for the Azure Dragon,
 -- embers falling for the Vermilion envoy, a rank of blades standing up for the White Tiger's marshal,
 -- shell plates settling for the Black Tortoise's pillar, bidding paddles going up for the Blood Lotus's
--- auctioneer. About two seconds; a tap anywhere skips it.
+-- auctioneer, verdict slips coming down for the judge of the lower bench. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -87,6 +87,9 @@ local SLAB_COLORS = { Color3.fromRGB(44, 52, 60), Color3.fromRGB(70, 84, 88), Co
 local PADDLES = 14
 local PADDLE_SECONDS = 1.8
 local PADDLE_COLORS = { Color3.fromRGB(176, 36, 40), Color3.fromRGB(236, 220, 184) }
+local VERDICTS = 16
+local VERDICT_SECONDS = 1.6
+local VERDICT_COLORS = { Color3.fromRGB(236, 224, 196), Color3.fromRGB(176, 36, 40) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -478,6 +481,19 @@ local function raisedPaddles(ui: Refs, still: boolean)
 	end
 end
 
+-- The bench ruling: verdict slips drop from above and come to rest square, every fourth one in red ink.
+local function fallingVerdicts(ui: Refs, still: boolean)
+	local spacing = STAGE_SIZE.X / (VERDICTS / 2 + 1)
+	for index = 1, VERDICTS do
+		local row = index % 2
+		local column = math.ceil(index / 2)
+		local rest = Vector2.new(column * spacing + row * spacing / 2, 130 + row * 150 + (index % 3) * 26)
+		local start = if still then rest else rest - Vector2.new(0, 170)
+		local color = VERDICT_COLORS[if index % 4 == 0 then 2 else 1]
+		drift(ui, "Verdict", Vector2.new(20, 62), color, 0.1, start, rest, 0, 0, VERDICT_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -494,6 +510,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	white_tiger_marshal_geng = standingBlades,
 	black_tortoise_pillar_xuan_ming = settlingShell,
 	lotus_auctioneer_hong_lian = raisedPaddles,
+	judge_lu_of_the_lower_bench = fallingVerdicts,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.
