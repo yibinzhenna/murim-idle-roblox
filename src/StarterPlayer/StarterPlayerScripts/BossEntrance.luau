@@ -4,7 +4,7 @@
 -- boss's hanzi epithet, name and title under their pixel sprite, and the arena gives one small shake.
 -- Each act's final boss adds a flourish of their own: blood-lotus petals for Bai Wuchen, drifting bamboo
 -- leaves for Yan Wuying, violet poison mist for Tang Ruo, an opening blood lotus for Yin Furong,
--- falling seal talismans for Gu Canghai. About two seconds; a tap anywhere skips it.
+-- falling seal talismans for Gu Canghai, nine bronze bells for Regent Long Zhenhai. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -55,6 +55,9 @@ local LOTUS_COLORS = { Color3.fromRGB(132, 26, 38), Color3.fromRGB(196, 70, 78) 
 local TALISMANS = 10
 local TALISMAN_SECONDS = 1.2
 local TALISMAN_COLORS = { Color3.fromRGB(214, 170, 82), Color3.fromRGB(150, 34, 40) }
+local BELLS = 9
+local BELL_SECONDS = 1.4
+local BELL_COLORS = { Color3.fromRGB(196, 150, 72), Color3.fromRGB(138, 100, 48) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -315,6 +318,20 @@ local function sealTalismans(ui: Refs, still: boolean)
 	end
 end
 
+-- Nine bells swing down in an arch over the boss, the largest in the middle, each tilted mid-peal.
+local function nineBells(ui: Refs, still: boolean)
+	local middle = (BELLS + 1) / 2
+	for index = 1, BELLS do
+		local offset = index - middle
+		local size = 54 - math.abs(offset) * 5
+		local rest = Vector2.new(STAGE_SIZE.X / 2 + offset * 92, 96 + math.abs(offset) * 26)
+		local start = if still then rest else rest - Vector2.new(0, 150)
+		local color = BELL_COLORS[index % #BELL_COLORS + 1]
+		local tilt = if index % 2 == 0 then 12 else -12
+		drift(ui, "Bell", Vector2.new(size, size * 1.2), color, 0.1, start, rest, tilt, 0, BELL_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -322,6 +339,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	matriarch_tang_ruo = poisonMist,
 	matriarch_yin_furong = lotusBloom,
 	sworn_blade_gu_canghai = sealTalismans,
+	regent_long_zhenhai = nineBells,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.

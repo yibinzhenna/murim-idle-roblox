@@ -205,7 +205,7 @@ end
 
 -- Boss table -----------------------------------------------------------------------------------------------
 
--- Every Story boss in the stage data: the arena's story stages and Storyline Acts I-V. Each has an entry
+-- Every Story boss in the stage data: the arena's story stages and Storyline Acts I-VI. Each has an entry
 -- whose English name is the boss's `skill`. A boss who returns in a later act (Bai Wuchen) counts once.
 local bossCount = 0
 local bossSeen: { [string]: boolean } = {}
@@ -223,7 +223,9 @@ for stage = 1, BattleConfig.STORY_STAGE_COUNT do
 	bossEntry(story.boss.id, story.skill)
 end
 check(bossCount == 15, `{bossCount} arena story bosses were read`)
-for _, name in { "StorylineActI", "StorylineConfig", "StorylineActIII", "StorylineActIV", "StorylineActV" } do
+for _, name in
+	{ "StorylineActI", "StorylineConfig", "StorylineActIII", "StorylineActIV", "StorylineActV", "StorylineActVI" }
+do
 	local source = fs.readFile(`src/ReplicatedStorage/Shared/{name}.luau`)
 	-- boss( id, name, title, sprite, faction, weapon, skill, ...
 	local pattern = 'boss%(\n%s*"([%w_]+)",\n[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*\n%s*"([^"]+)",'
@@ -231,7 +233,7 @@ for _, name in { "StorylineActI", "StorylineConfig", "StorylineActIII", "Storyli
 		bossEntry(id, skill)
 	end
 end
-check(bossCount == 43, `{bossCount} story bosses were read from the stage data, expected 43`)
+check(bossCount == 48, `{bossCount} story bosses were read from the stage data, expected 48`)
 local bossKinds: { [string]: boolean } = { strike = true, sweep = true, stun = true, rage = true }
 local bossRows = 0
 for id, technique in Techniques.ByBoss do
