@@ -2819,33 +2819,65 @@ do
 			return schema.migrate(profile).rebirth
 		end
 		local function expect(what: string, got: any, count: number, seals: number, best: number)
-			if got.count ~= count or got.daoSeals ~= seals or got.bestStage ~= best then
+			if
+				got.count ~= count
+				or got.daoSeals ~= seals
+				or got.bestStage ~= best
+				or got.curve ~= config.CURVE_VERSION
+			then
 				fail(
 					where,
-					`{what}: migrated to count {got.count}, daoSeals {got.daoSeals}, bestStage {got.bestStage}; expected {count}, {seals}, {best}`
+					`{what}: migrated to count {got.count}, daoSeals {got.daoSeals}, bestStage {got.bestStage}, curve {tostring(
+						got.curve
+					)}; expected {count}, {seals}, {best}, {config.CURVE_VERSION}`
 				)
 			end
 		end
 		if not (schema and config) then
 			fail(where, "ProfileSchema / RebirthConfig could not be required")
 		else
+			local curve = config.CURVE_VERSION
 			expect("missing key", migrated(nil), 0, 0, 0)
-			expect("legacy save", migrated({ count = 4, daoSeals = 12 }), 4, 12, 20)
-			expect("legacy save at the old cap", migrated({ count = 10, daoSeals = 200 }), 10, 200, 105)
-			expect("current save", migrated({ count = 3, daoSeals = 90, bestStage = 61 }), 3, 90, 61)
-			expect("record without a rebirth", migrated({ count = 0, daoSeals = 0, bestStage = 80 }), 0, 0, 0)
-			expect("hostile values", migrated({ count = -5, daoSeals = math.huge, bestStage = "90" }), 0, 0, 0)
+			-- Legacy saves (no `curve`): seals converted to the same power, once.
+			expect("legacy save, no seals", migrated({ count = 0, daoSeals = 0 }), 0, 0, 0)
+			expect("legacy save, 1 seal", migrated({ count = 1, daoSeals = 1 }), 1, 1, 10)
+			expect("legacy save, 20 seals", migrated({ count = 4, daoSeals = 20 }), 4, 15, 30)
+			expect("legacy save at the old cap", migrated({ count = 10, daoSeals = 200 }), 10, 50, 105)
+			local once = migrated({ count = 10, daoSeals = 200 })
+			expect("second load of a converted save", migrated(once), 10, 50, 105)
+			expect("third load of a converted save", migrated(migrated(once)), 10, 50, 105)
+			if config.getMultiplier(50) < 1 + 200 * 0.05 or config.getMultiplier(49) >= 1 + 200 * 0.05 then
+				fail(where, "200 legacy seals do not convert to the fewest seals that keep x11")
+			end
+			expect("current save", migrated({ count = 3, daoSeals = 90, bestStage = 61, curve = curve }), 3, 90, 61)
+			expect(
+				"record without a rebirth",
+				migrated({ count = 0, daoSeals = 0, bestStage = 80, curve = curve }),
+				0,
+				0,
+				0
+			)
+			expect(
+				"hostile values",
+				migrated({ count = -5, daoSeals = math.huge, bestStage = "90", curve = "2" }),
+				0,
+				0,
+				0
+			)
 			expect(
 				"oversized values",
-				migrated({ count = 2, daoSeals = 1e12, bestStage = 1e12 }),
+				migrated({ count = 2, daoSeals = 1e12, bestStage = 1e12, curve = curve }),
 				2,
 				config.MAX_DAO_SEALS,
 				config.MAX_STAGE
 			)
-			expect("fractional values", migrated({ count = 2.9, daoSeals = 7.9, bestStage = 33.9 }), 2, 7, 33)
-			if config.getMultiplier(200) < 1 + 200 * 0.05 then
-				fail(where, "a legacy save at 200 Dao Seals is weaker than under the flat +5% rule")
-			end
+			expect(
+				"fractional values",
+				migrated({ count = 2.9, daoSeals = 7.9, bestStage = 33.9, curve = curve }),
+				2,
+				7,
+				33
+			)
 		end
 
 		-- The real server: a new save gets a snapshot with the record fields, and may not rebirth.

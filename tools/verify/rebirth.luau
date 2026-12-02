@@ -236,17 +236,23 @@ local function sanitized(raw: any, count: number, seals: number, best: number, w
 	equal(save.count, count, `{what}: count`)
 	equal(save.daoSeals, seals, `{what}: daoSeals`)
 	equal(save.bestStage, best, `{what}: bestStage`)
+	equal(save.curve, Config.CURVE_VERSION, `{what}: curve`)
 	local keys = 0
 	for _ in save do
 		keys += 1
 	end
-	equal(keys, 3, `{what}: saved key count`)
-	local again = Config.sanitize(save)
+	equal(keys, 4, `{what}: saved key count`)
+	-- A second load (and a third) must change nothing: the conversion runs once.
+	local again = Config.sanitize(Config.sanitize(save))
 	check(
-		again.count == save.count and again.daoSeals == save.daoSeals and again.bestStage == save.bestStage,
-		`{what}: sanitize is not stable when run twice`
+		again.count == save.count
+			and again.daoSeals == save.daoSeals
+			and again.bestStage == save.bestStage
+			and again.curve == save.curve,
+		`{what}: a second load changes the save ({save.daoSeals} -> {again.daoSeals} seals)`
 	)
 end
+local CURVE = Config.CURVE_VERSION
 do
 	local default = Config.createDefault()
 	sanitized(default, 0, 0, 0, "default save")
@@ -255,13 +261,45 @@ for _, raw in { false, 7, "save", {}, { count = "3" }, { 1, 2, 3 } } do
 	sanitized(raw, 0, 0, 0, `missing or malformed save ({typeof(raw)})`)
 end
 sanitized(nil, 0, 0, 0, "nil save")
--- Legacy saves ({ count, daoSeals }): seals kept one for one; record estimated from the average payout.
+
+-- Legacy seals ({ count, daoSeals }, no `curve`) are converted once to the fewest seals that keep the power.
+for _, case in { { 0, 0 }, { 1, 1 }, { 20, 15 }, { 200, 50 } } do
+	local legacy, expected = case[1], case[2]
+	equal(Config.convertLegacySeals(legacy), expected, `{legacy} legacy seals convert to`)
+	local first = Config.sanitize({ count = 20, daoSeals = legacy })
+	equal(first.daoSeals, expected, `first load of {legacy} legacy seals`)
+	local second = Config.sanitize(first)
+	equal(second.daoSeals, expected, `second load of {legacy} legacy seals`)
+	equal(second.curve, CURVE, `second load of {legacy} legacy seals: curve`)
+end
+for legacy = 0, Config.LEGACY.MAX_DAO_SEALS do
+	local seals = Config.convertLegacySeals(legacy)
+	local old = 1 + legacy * Config.LEGACY.BONUS_PER_SEAL
+	check(Config.getMultiplier(seals) >= old - 1e-9, `{legacy} legacy seals lose power as {seals} seals`)
+	check(
+		seals == 0 or Config.getMultiplier(seals - 1) < old - 1e-9,
+		`{legacy} legacy seals: {seals} is not the fewest seals that keep the power`
+	)
+	check(Config.getMultiplier(seals) < old * 1.05 + 1e-9, `{legacy} legacy seals gain more than one seal of power`)
+	check(seals <= legacy, `{legacy} legacy seals convert to more seals ({seals})`)
+	check(legacy == 0 or seals >= Config.convertLegacySeals(legacy - 1), `conversion is not monotonic at {legacy}`)
+end
+for _, bad in { 0 / 0, math.huge, -math.huge, -7, "20", {}, false } do
+	local ok, seals = pcall(Config.convertLegacySeals, bad)
+	check(ok and seals == 0, `convertLegacySeals({tostring(bad)}) is not safe`)
+end
+equal(Config.convertLegacySeals(1e12), Config.convertLegacySeals(200), "legacy seals past the old cap")
+equal(Config.convertLegacySeals(20.9), 15, "fractional legacy seals")
+
+-- Legacy saves: record estimated from the average payout under the old rules (before conversion).
 sanitized({ count = 1, daoSeals = 1 }, 1, 1, REQUIRED, "legacy, one rebirth at the gate")
-sanitized({ count = 4, daoSeals = 12 }, 4, 12, 20, "legacy, 3 seals a rebirth")
-sanitized({ count = 10, daoSeals = 200 }, 10, 200, 105, "legacy, at both old caps")
-sanitized({ count = 1000, daoSeals = 200 }, 1000, 200, REQUIRED, "legacy, capped seals over many rebirths")
-sanitized({ count = 0, daoSeals = 9 }, 0, 9, 0, "legacy, seals without a rebirth")
+sanitized({ count = 4, daoSeals = 12 }, 4, 10, 20, "legacy, 3 seals a rebirth")
+sanitized({ count = 10, daoSeals = 200 }, 10, 50, 105, "legacy, at both old caps")
+sanitized({ count = 1000, daoSeals = 200 }, 1000, 50, REQUIRED, "legacy, capped seals over many rebirths")
+sanitized({ count = 0, daoSeals = 9 }, 0, 8, 0, "legacy, seals without a rebirth")
 sanitized({ count = 3, daoSeals = 0 }, 3, 0, REQUIRED, "legacy, rebirths without seals")
+sanitized({ count = 2, daoSeals = 1e12 }, 2, 50, 105, "legacy, seals over the old cap")
+sanitized({ count = 2, daoSeals = 20, bestStage = 44 }, 2, 15, 44, "legacy seals with a record already stored")
 do
 	-- The estimate never credits a record the old rules could not have paid for.
 	for count = 1, 12 do
@@ -274,23 +312,34 @@ do
 		end
 	end
 end
+-- The `curve` marker: only CURVE_VERSION (or later) skips the conversion.
+for _, marker in { 0, 1, 1.9, -2, 0 / 0, math.huge, "2", true, {} } do
+	local save = Config.sanitize({ count = 5, daoSeals = 200, bestStage = 70, curve = marker })
+	equal(save.daoSeals, 50, `curve = {tostring(marker)}: seals are converted`)
+	equal(save.curve, CURVE, `curve = {tostring(marker)}: marker after the load`)
+end
+for _, marker in { CURVE, CURVE + 0.5, CURVE + 3, 1e9 } do
+	local save = Config.sanitize({ count = 5, daoSeals = 200, bestStage = 70, curve = marker })
+	equal(save.daoSeals, 200, `curve = {marker}: seals are kept`)
+	equal(save.curve, CURVE, `curve = {marker}: marker after the load`)
+end
 -- Current saves and hostile values.
-sanitized({ count = 3, daoSeals = 90, bestStage = 61 }, 3, 90, 61, "current save")
-sanitized({ count = 3, daoSeals = 90, bestStage = 0 }, 3, 90, REQUIRED, "reborn with a zero record")
-sanitized({ count = 0, daoSeals = 0, bestStage = 80 }, 0, 0, 0, "record without a rebirth")
-sanitized({ count = 2.9, daoSeals = 7.9, bestStage = 33.9 }, 2, 7, 33, "fractional values")
-sanitized({ count = -1, daoSeals = -1, bestStage = -1 }, 0, 0, 0, "negative values")
+sanitized({ count = 3, daoSeals = 90, bestStage = 61, curve = CURVE }, 3, 90, 61, "current save")
+sanitized({ count = 3, daoSeals = 90, bestStage = 0, curve = CURVE }, 3, 90, REQUIRED, "reborn with a zero record")
+sanitized({ count = 0, daoSeals = 0, bestStage = 80, curve = CURVE }, 0, 0, 0, "record without a rebirth")
+sanitized({ count = 2.9, daoSeals = 7.9, bestStage = 33.9, curve = CURVE }, 2, 7, 33, "fractional values")
+sanitized({ count = -1, daoSeals = -1, bestStage = -1, curve = CURVE }, 0, 0, 0, "negative values")
 sanitized(
-	{ count = 1e12, daoSeals = 1e12, bestStage = 1e12 },
+	{ count = 1e12, daoSeals = 1e12, bestStage = 1e12, curve = CURVE },
 	Config.MAX_COUNT,
 	Config.MAX_DAO_SEALS,
 	Config.MAX_STAGE,
 	"oversized values"
 )
-sanitized({ count = 2, daoSeals = math.huge, bestStage = math.huge }, 2, 0, REQUIRED, "infinite values")
-sanitized({ count = 2, daoSeals = 0 / 0, bestStage = 0 / 0 }, 2, 0, REQUIRED, "NaN values")
-sanitized({ count = 2, daoSeals = 30, bestStage = "55" }, 2, 30, 80, "bestStage of the wrong type")
-sanitized({ count = 2, daoSeals = 5, bestStage = 40, cheat = 1e9 }, 2, 5, 40, "unknown extra key")
+sanitized({ count = 2, daoSeals = math.huge, bestStage = math.huge, curve = CURVE }, 2, 0, REQUIRED, "infinite values")
+sanitized({ count = 2, daoSeals = 0 / 0, bestStage = 0 / 0, curve = CURVE }, 2, 0, REQUIRED, "NaN values")
+sanitized({ count = 2, daoSeals = 30, bestStage = "55", curve = CURVE }, 2, 30, REQUIRED, "bestStage of the wrong type")
+sanitized({ count = 2, daoSeals = 5, bestStage = 40, curve = CURVE, cheat = 1e9 }, 2, 5, 40, "unknown extra key")
 
 if #failures > 0 then
 	for _, message in failures do
