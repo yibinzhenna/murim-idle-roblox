@@ -12,7 +12,8 @@
 -- auctioneer, verdict slips coming down for the judge of the lower bench,
 -- drops of soup falling to a still waterline for the Mother of the Rooms, mirror shards closing into one pane
 -- for the Keeper of the Mirror, a ledger page ruling itself for the judge of the bench above,
--- the Wheel coming round for its Keeper, court banners let down for the Grand Secretary.
+-- the Wheel coming round for its Keeper, court banners let down for the Grand Secretary,
+-- the tide rolling in from the east for the Azure Dragon.
 -- About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
@@ -112,6 +113,10 @@ local FELLOE_COLOR = Color3.fromRGB(214, 176, 84)
 local BANNERS = 12
 local BANNER_SECONDS = 1.9
 local BANNER_COLORS = { Color3.fromRGB(226, 184, 72), Color3.fromRGB(176, 36, 40) }
+local TIDE_RANKS = 3
+local TIDE_SCALES = 6
+local TIDE_SECONDS = 2.1
+local TIDE_COLORS = { Color3.fromRGB(36, 104, 150), Color3.fromRGB(58, 150, 170), Color3.fromRGB(206, 232, 232) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -593,6 +598,19 @@ local function courtBanners(ui: Refs, still: boolean)
 	end
 end
 
+-- The Dragon's tide: three ranks of scales roll in from the east and overlap, the foam rank last and highest.
+local function risingTide(ui: Refs, still: boolean)
+	local width = STAGE_SIZE.X / (TIDE_SCALES - 1)
+	for rank = 1, TIDE_RANKS do
+		for index = 1, TIDE_SCALES do
+			local rest = Vector2.new((index - 1) * width + (rank % 2) * width / 2, STAGE_SIZE.Y - rank * 46)
+			local start = if still then rest else rest + Vector2.new(STAGE_SIZE.X * 0.45 + rank * 60, 30)
+			local size = Vector2.new(width * 1.15, 54)
+			drift(ui, "Tide", size, TIDE_COLORS[rank], 0.1 + rank * 0.1, start, rest, 0, 0, TIDE_SECONDS)
+		end
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -615,6 +633,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	judge_yin_furong = ruledPage,
 	keeper_zhuan_lun = turningWheel,
 	grand_secretary_cheng_gui = courtBanners,
+	azure_dragon_at_high_water = risingTide,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.

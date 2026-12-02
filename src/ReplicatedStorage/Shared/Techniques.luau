@@ -269,6 +269,12 @@ Techniques.ByBoss = {
 	assignee_zhai_zhu = boss("交貨或退款", "Deliver or Refund", "stun", 1.6, 1),
 	herald_xuan_gao = boss("午時宣告", "Proclaimed at Noon", "strike", 2.4, 1),
 	grand_secretary_cheng_gui = boss("儲君之印", "By the Heir's Own Seal", "sweep", 1.3, 2),
+	-- Storyline Act XXI. The Azure Dragon draws the water back for two turns.
+	tide_herald_chao_xin = boss("潮至如期", "High Water as Posted", "strike", 2.4, 1),
+	receiver_feng_tiao = boss("查封", "Taken in Hand", "rage", 1.7, 1),
+	clerk_lu_shi = boss("據實入冊", "Entered Where It Lies", "stun", 1.6, 1),
+	harbourmaster_gui_xu = boss("測深入冊", "Sounded and Entered", "strike", 2.4, 1),
+	azure_dragon_at_high_water = boss("萬川歸海", "All Rivers Return", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
