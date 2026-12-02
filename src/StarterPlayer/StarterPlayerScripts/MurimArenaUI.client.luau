@@ -2055,9 +2055,11 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 		local technique = Techniques.get(action.techniqueId, actor.snapshot.isBoss)
 		results = Techniques.sanitizeResults(action.results)
 		local marked: { [string]: { UDim2 } } = { sweep = {}, heal = {}, shield = {}, stun = {}, interrupt = {} }
+		local resisted = false
 		for _, result in results do
 			local view = views[result.targetId]
 			if view and view.alive then
+				resisted = resisted or result.resisted == true
 				if result.damage then
 					table.insert(marked.sweep, view.home)
 				end
@@ -2078,11 +2080,15 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 		if technique then
 			CombatFeelFX.skill(banner, technique.hanzi, technique.english, style.glyph, facing)
 			if #marked.interrupt > 0 then
-				-- The stun broke a boss's cast: its seal shatters.
+				-- The stun staggered a boss gathering force: its seal shatters (it will gather again).
 				CombatFeelFX.flourish("interrupt", marked.interrupt, facing)
 				CombatFeelFX.stamp("broken")
 			else
 				CombatFeelFX.flourish(technique.kind, marked[technique.kind] or {}, facing)
+				if resisted then
+					-- Steadfast (抗): the stun did not take.
+					CombatFeelFX.stamp("resisted")
+				end
 			end
 		end
 	end

@@ -169,6 +169,8 @@ for id, technique in Techniques.ByHero do
 		enemies[2].stunGuard = 1
 		local guarded = Techniques.resolve(technique, allies[1], allies, enemies, seeded(7))
 		check(guarded[1].stunTurns == nil, `{id}: stun ignores the guard`)
+		check(guarded[1].resisted == true, `{id}: a stun on a steadfast target is not marked resisted`)
+		check(first[1].resisted == nil, `{id}: a stun that lands is marked resisted`)
 	end
 	-- Degenerate fighters never produce NaN or infinite numbers.
 	local odd = { fighter("e1", 10, 0, 0) }
@@ -287,6 +289,59 @@ do
 	check(results[1].targetId == "e1", "a guarded charging enemy is not the stun target")
 end
 
+-- Steadfast (抗), step by step on one battle: a stun lands, the unit loses one turn, then for
+-- STEADFAST_TURNS of its own actions another stun is resisted; after that it can be stunned again.
+do
+	local stunner = table.clone(BattleConfig.StarterSquad[1])
+	stunner.id = "song_yuan"
+	local battle = BattleConfig.newBattle(BattleConfig.buildSquad({ stunner }, 1), BattleConfig.buildIdleWave(1, 1))
+	local random = seeded(11)
+	local hero, foe = battle.units[1], nil
+	for _, unit in battle.units do
+		if unit.side == "enemy" then
+			foe = foe or unit
+			unit.hp, unit.maxHp = 1e6, 1e6
+		end
+	end
+	hero.hp, hero.maxHp = 1e6, 1e6
+	-- With nobody open the stun goes for the most dangerous enemy: make that `foe`.
+	foe.atk = 1000
+	local function castStun(): any
+		hero.energy = Techniques.ENERGY_CAP
+		local action = BattleConfig.act(battle, hero, random)
+		assert(action and action.kind == "technique", "the stunner did not cast")
+		for _, result in action.results do
+			if result.targetId == foe.uid then
+				return result
+			end
+		end
+		return {}
+	end
+	-- Only `foe` can be picked: every other enemy is already steadfast for the whole test.
+	for _, unit in battle.units do
+		if unit.side == "enemy" and unit ~= foe then
+			unit.stunGuard = 1e6
+		end
+	end
+	check(castStun().stunTurns == Techniques.STUN_TURNS and foe.stun == Techniques.STUN_TURNS, "first stun lands")
+	check(castStun().resisted == true and foe.stun == Techniques.STUN_TURNS, "a stunned unit is stunned again")
+	check(BattleConfig.act(battle, foe, random) == nil and foe.stun == 0, "the stunned unit loses one turn")
+	check(foe.stunGuard == Techniques.STEADFAST_TURNS, "no steadfast window after waking")
+	for turn = 1, Techniques.STEADFAST_TURNS do
+		local result = castStun()
+		check(
+			result.resisted == true and result.stunTurns == nil and foe.stun == 0,
+			`re-stunned inside the steadfast window (action {turn} of {Techniques.STEADFAST_TURNS})`
+		)
+		check(result.damage ~= nil and result.damage >= 1, "a resisted stun deals no damage")
+		check(BattleConfig.act(battle, foe, random) ~= nil, "a steadfast unit lost its turn")
+	end
+	check(foe.stunGuard == 0, "the steadfast window outlasts its actions")
+	check(castStun().stunTurns == Techniques.STUN_TURNS and foe.stun > 0, "stun lands again once the window is over")
+end
+check(Techniques.STEADFAST_TURNS > Techniques.MAX_CHARGE_TURNS, "a boss can be staggered twice in one gathering")
+check(Techniques.STAGGER_POWER > 0 and Techniques.STAGGER_POWER < 1, "a staggered cast is not weakened")
+
 -- Battle sim ----------------------------------------------------------------------------------------------
 
 type Stats = {
@@ -299,6 +354,9 @@ type Stats = {
 	enemyStunned: number,
 	enemyTurns: number,
 	maxStreak: number,
+	staggers: number,
+	weakened: number,
+	resists: number,
 }
 
 -- Starter-squad stat lines under other hero ids, so a lineup's techniques can be swapped without loading
@@ -316,6 +374,9 @@ local STARTERS = BattleConfig.StarterSquad
 -- Three stunners (北斗陣, 縛鐵網, 白骨牢) in the front and striker slots.
 local STUN_HEAVY = lineup({ "tang_gang", "mo_gu", "song_yuan", "jade_archer", "elder_shen" })
 
+-- One stunner (北斗陣) in the striker slot, the rest starters.
+local MIXED = lineup({ "general_wei", "iron_monk", "song_yuan", "jade_archer", "elder_shen" })
+
 local function fight(squad: { any }, enemies: { any }, level: number, seed: number, roundCap: number): Stats
 	local random = seeded(seed)
 	local battle = BattleConfig.newBattle(BattleConfig.buildSquad(squad, level), enemies)
@@ -329,6 +390,9 @@ local function fight(squad: { any }, enemies: { any }, level: number, seed: numb
 		enemyStunned = 0,
 		enemyTurns = 0,
 		maxStreak = 0,
+		staggers = 0,
+		weakened = 0,
+		resists = 0,
 	}
 	local streak: { [string]: number } = {}
 	local gathering: { [string]: number } = {}
@@ -341,7 +405,29 @@ local function fight(squad: { any }, enemies: { any }, level: number, seed: numb
 		for _, actor in BattleConfig.turnOrder(battle) do
 			local stunned = actor.hp > 0 and actor.stun > 0
 			local wasCharging = actor.charging
+			local wasStaggered = actor.staggered
+			-- Steadfast (抗): who was inside a resist window (or already stunned) before this action.
+			local guarded: { [string]: boolean } = {}
+			for _, unit in battle.units do
+				guarded[unit.uid] = unit.stun > 0 or unit.stunGuard > 0
+			end
 			local action = BattleConfig.act(battle, actor, random)
+			for _, result in if action and action.results then action.results else {} do
+				if result.stunTurns or result.interrupt then
+					check(
+						not guarded[result.targetId],
+						`{result.targetId} was stunned or staggered inside its steadfast window (seed {seed})`
+					)
+				end
+				if result.resisted then
+					stats.resists += 1
+					check(guarded[result.targetId] and not result.stunTurns, "a resisted stun still took")
+				end
+			end
+			if action and action.kind == "technique" and actor.isBoss and wasStaggered then
+				stats.weakened += 1
+				check(not actor.staggered, "a weakened cast left the boss staggered")
+			end
 			if actor.side == "enemy" and actor.hp > 0 then
 				stats.enemyTurns += 1
 				streak[actor.uid] = if stunned then (streak[actor.uid] or 0) + 1 else 0
@@ -384,11 +470,13 @@ local function fight(squad: { any }, enemies: { any }, level: number, seed: numb
 					if result.interrupt then
 						broke += 1
 						local target = battle.byUid[result.targetId]
+						check(target.isBoss and target.charging == 0, "a stagger stops the boss gathering")
+						check(target.stun == 0 and result.stunTurns == nil, "a staggered boss also lost its turn")
 						check(
-							target.isBoss and target.charging == 0 and target.energy == 0,
-							"interrupt resets the boss"
+							target.staggered and target.stunGuard == Techniques.STEADFAST_TURNS,
+							"a staggered boss is not steadfast with a weakened cast"
 						)
-						check(target.stun >= 1 or target.hp == 0, "an interrupted boss is stunned")
+						stats.staggers += 1
 						gathering[target.uid] = 0
 					end
 				end
@@ -459,12 +547,16 @@ local FIXTURES: { Fixture } = {
 	story("stun-heavy vs story 5, Lv 4", STUN_HEAVY, 5, 4),
 	story("stun-heavy vs story 10, Lv 11", STUN_HEAVY, 10, 11),
 	story("stun-heavy vs story 15, Lv 17", STUN_HEAVY, 15, 17),
+	story("stun-heavy vs story 10, Lv 12", STUN_HEAVY, 10, 12),
+	story("mixed vs story 10, Lv 11", MIXED, 10, 11),
+	story("mixed vs story 10, Lv 12", MIXED, 10, 12),
 }
 
 local SEEDS = 200
 local balance = table.find(process.args, "--balance") ~= nil
 local totalCasts, stunned, turns, longest = 0, 0, 0, 0
 local charges, unleashes, interrupts, stunHeavyInterrupts = 0, 0, 0, 0
+local weakened, resists = 0, 0
 for _, fixture in FIXTURES do
 	local wins, rounds, broken, begun = 0, 0, 0, 0
 	for seed = 1, SEEDS do
@@ -483,7 +575,10 @@ for _, fixture in FIXTURES do
 		begun += stats.charges
 		broken += stats.interrupts
 		unleashes += stats.unleashes
-		check(stats.interrupts + stats.unleashes <= stats.charges, `{fixture.name}: more casts ended than began`)
+		weakened += stats.weakened
+		resists += stats.resists
+		check(stats.interrupts == stats.staggers, `{fixture.name}: interrupt count`)
+		check(stats.unleashes <= stats.charges, `{fixture.name}: more casts landed than began`)
 	end
 	charges += begun
 	interrupts += broken
@@ -493,7 +588,7 @@ for _, fixture in FIXTURES do
 	if balance then
 		print(
 			string.format(
-				"balance: %-36s win %5.1f%%  mean rounds %5.2f  boss casts %.2f/fight, %2.0f%% broken",
+				"balance: %-36s win %5.1f%%  mean rounds %5.2f  boss casts %.2f/fight, %2.0f%% staggered",
 				fixture.name,
 				wins / SEEDS * 100,
 				rounds / SEEDS,
@@ -506,6 +601,8 @@ end
 check(charges >= SEEDS and unleashes >= SEEDS, `bosses gathered force {charges} times and unleashed {unleashes}`)
 check(stunHeavyInterrupts >= 50, `the stun-heavy lineup broke only {stunHeavyInterrupts} casts`)
 check(interrupts < charges, "every boss cast was interrupted")
+check(weakened >= 50, `only {weakened} staggered casts landed weakened`)
+check(resists >= 50, `only {resists} stuns were resisted across the fixtures`)
 check(totalCasts >= SEEDS, `only {totalCasts} casts across the fixtures`)
 check(longest <= Techniques.STUN_TURNS, `an enemy lost {longest} turns in a row to stuns`)
 check(turns > 0 and stunned / turns <= 0.34, `enemies lost {stunned}/{turns} turns to stuns`)

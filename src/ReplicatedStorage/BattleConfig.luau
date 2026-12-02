@@ -43,7 +43,10 @@ export type Unit = {
 	energy: number,
 	shield: number,
 	stun: number,
+	-- Actions left of the steadfast (抗) window, in which stuns on this unit are resisted.
 	stunGuard: number,
+	-- A boss staggered while gathering force: its next technique lands at Techniques.STAGGER_POWER.
+	staggered: boolean,
 	-- Bosses: turns left gathering force (0 = not charging), form (1, then 2 below half HP), rage spent.
 	charging: number,
 	phase: number,
@@ -81,7 +84,7 @@ export type Hit = {
 export type Action = {
 	actor: string,
 	-- "charge": a boss gathers force this turn (`charging` turns left, `phase` 2 when its second form began).
-	-- "interrupt": a technique whose stun broke a charging boss's cast (see `results[n].interrupt`).
+	-- "interrupt": a technique whose stun staggered a boss gathering force (see `results[n].interrupt`).
 	kind: "hit" | "heal" | "technique" | "charge" | "interrupt",
 	-- For "technique" / "interrupt", `hits` holds only the damage dealt; `results` is everything the cast did.
 	hits: { Hit },
@@ -541,6 +544,7 @@ local function makeUnit(template: UnitTemplate, side: Side, slot: number, scale:
 		shield = 0,
 		stun = 0,
 		stunGuard = 0,
+		staggered = false,
 		charging = 0,
 		phase = 1,
 		raged = false,
@@ -705,12 +709,14 @@ local function cast(
 	-- The resolver reads only the `Techniques.Fighter` fields of a unit; arrays are invariant, hence the casts.
 	local allies = living(battle, actor.side) :: { any }
 	local results = Techniques.resolve(technique, actor, allies, foes :: { any }, random)
+	local power = if actor.staggered then Techniques.STAGGER_POWER else 1
+	actor.staggered = false
 	local hits: { Hit } = {}
 	local interrupted = false
 	for _, result in results do
 		local target = battle.byUid[result.targetId]
 		if result.damage then
-			result.damage = wound(target, result.damage)
+			result.damage = wound(target, math.max(1, math.floor(result.damage * power)))
 			table.insert(hits, { target = target.uid, amount = result.damage :: number, crit = false, hp = target.hp })
 		end
 		if result.heal then
@@ -720,13 +726,21 @@ local function cast(
 			target.shield = math.max(target.shield, result.shield)
 		end
 		if result.stunTurns and target.hp > 0 then
-			target.stun = result.stunTurns
-			if target.charging > 0 then
-				-- The stun breaks the cast: the force gathered is lost.
+			if target.stun > 0 or target.stunGuard > 0 then
+				-- Steadfast (抗): the stun does not take.
+				result.stunTurns = nil
+				result.resisted = true
+			elseif target.charging > 0 then
+				-- Staggered, not stopped: the boss keeps its turn and its force, and gathers again
+				-- steadfast, but the technique it then unleashes is weakened.
 				target.charging = 0
-				target.energy = 0
+				target.staggered = true
+				target.stunGuard = Techniques.STEADFAST_TURNS
+				result.stunTurns = nil
 				result.interrupt = true
 				interrupted = true
+			else
+				target.stun = result.stunTurns
 			end
 		end
 		if result.rage and not target.raged then
@@ -756,9 +770,9 @@ function BattleConfig.act(battle: Battle, actor: Unit, random: () -> number): Ac
 		return nil
 	end
 	if actor.stun > 0 then
-		-- A stunned unit loses its turn, then cannot be stunned again for STUN_GUARD_TURNS actions.
+		-- A stunned unit loses its turn, then is steadfast (抗) for STEADFAST_TURNS actions.
 		actor.stun -= 1
-		actor.stunGuard = Techniques.STUN_GUARD_TURNS
+		actor.stunGuard = Techniques.STEADFAST_TURNS
 		return nil
 	end
 	actor.stunGuard = math.max(0, actor.stunGuard - 1)
