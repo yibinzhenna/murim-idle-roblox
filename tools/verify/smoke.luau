@@ -2476,6 +2476,10 @@ else
 		local plaque = field and findPath(field, "CombatFeel/ChargePlaque")
 		local english = plaque and findPath(plaque, "English")
 		local hanzi = plaque and findPath(plaque, "Hanzi")
+		local bottomNav = findPath(playerGui, "MurimArena/Root/BottomNav")
+		if LAYOUT and not bottomNav then
+			fail("combat fx", "BottomNav not found for the charge plaque check")
+		end
 		local ids = {}
 		for id in byBoss do
 			table.insert(ids, id)
@@ -2539,6 +2543,11 @@ else
 					)
 				elseif box.x < 0 or box.y < 0 or box.x + box.w > VIEW_W or box.y + box.h > VIEW_H then
 					fail("combat fx", `charge plaque is off screen: {box.w}x{box.h} at ({box.x},{box.y})`)
+				elseif bottomNav and box.y + box.h > layoutOf(bottomNav).y then
+					fail(
+						"combat fx",
+						`charge plaque ends at y={box.y + box.h}, under the bottom nav at y={layoutOf(bottomNav).y}`
+					)
 				elseif index == 1 then
 					measureText("charge plaque", "technique hanzi", hanzi, 26)
 					measureText("charge plaque", "technique English", english, 15)
