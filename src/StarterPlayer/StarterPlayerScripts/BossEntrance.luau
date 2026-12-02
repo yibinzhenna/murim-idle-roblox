@@ -4,7 +4,8 @@
 -- boss's hanzi epithet, name and title under their pixel sprite, and the arena gives one small shake.
 -- Each act's final boss adds a flourish of their own: blood-lotus petals for Bai Wuchen, drifting bamboo
 -- leaves for Yan Wuying, violet poison mist for Tang Ruo, an opening blood lotus for Yin Furong,
--- falling seal talismans for Gu Canghai, nine bronze bells for Regent Long Zhenhai. About two seconds; a tap anywhere skips it.
+-- falling seal talismans for Gu Canghai, nine bronze bells for Regent Long Zhenhai,
+-- two wings of crane feathers for Ximen Guhe. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -58,6 +59,9 @@ local TALISMAN_COLORS = { Color3.fromRGB(214, 170, 82), Color3.fromRGB(150, 34, 
 local BELLS = 9
 local BELL_SECONDS = 1.4
 local BELL_COLORS = { Color3.fromRGB(196, 150, 72), Color3.fromRGB(138, 100, 48) }
+local FEATHERS = 14
+local FEATHER_SECONDS = 1.5
+local FEATHER_COLORS = { Color3.fromRGB(244, 244, 240), Color3.fromRGB(196, 204, 216) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -332,6 +336,23 @@ local function nineBells(ui: Refs, still: boolean)
 	end
 end
 
+-- White feathers open from behind the boss into two wings, longest at the tips, and fade.
+local function craneWings(ui: Refs, still: boolean)
+	local heart = Vector2.new(STAGE_SIZE.X / 2, 230)
+	local perWing = FEATHERS / 2
+	for index = 1, FEATHERS do
+		local side = if index % 2 == 0 then 1 else -1
+		local rank = math.ceil(index / 2)
+		local angle = math.rad(-58 + (rank - 1) * 14)
+		local reach = 150 + rank * 24
+		local rest = heart + Vector2.new(side * math.cos(angle) * reach, math.sin(angle) * reach)
+		local start = if still then rest else heart + (rest - heart) * 0.3
+		local color = FEATHER_COLORS[rank % #FEATHER_COLORS + 1]
+		local size = Vector2.new(34 + (perWing - rank) * 6, 12)
+		drift(ui, "Feather", size, color, 0.1, start, rest, side * math.deg(angle), 0, FEATHER_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -340,6 +361,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	matriarch_yin_furong = lotusBloom,
 	sworn_blade_gu_canghai = sealTalismans,
 	regent_long_zhenhai = nineBells,
+	astronomer_ximen_guhe = craneWings,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.
