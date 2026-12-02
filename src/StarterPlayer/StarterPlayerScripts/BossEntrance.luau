@@ -9,7 +9,8 @@
 -- spirit money falling for Long Taizu, a coil of scales rising for the Azure Dragon,
 -- embers falling for the Vermilion envoy, a rank of blades standing up for the White Tiger's marshal,
 -- shell plates settling for the Black Tortoise's pillar, bidding paddles going up for the Blood Lotus's
--- auctioneer, verdict slips coming down for the judge of the lower bench. About two seconds; a tap anywhere skips it.
+-- auctioneer, verdict slips coming down for the judge of the lower bench,
+-- drops of soup falling to a still waterline for the Mother of the Rooms. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -90,6 +91,9 @@ local PADDLE_COLORS = { Color3.fromRGB(176, 36, 40), Color3.fromRGB(236, 220, 18
 local VERDICTS = 16
 local VERDICT_SECONDS = 1.6
 local VERDICT_COLORS = { Color3.fromRGB(236, 224, 196), Color3.fromRGB(176, 36, 40) }
+local DROPS = 14
+local DROP_SECONDS = 1.8
+local DROP_COLORS = { Color3.fromRGB(196, 226, 214), Color3.fromRGB(236, 224, 196) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -494,6 +498,16 @@ local function fallingVerdicts(ui: Refs, still: boolean)
 	end
 end
 
+-- The bowl tipped into the spring: pale drops fall from staggered heights and settle along one waterline.
+local function fallingDrops(ui: Refs, still: boolean)
+	local spacing = STAGE_SIZE.X / (DROPS + 1)
+	for index = 1, DROPS do
+		local rest = Vector2.new(index * spacing, STAGE_SIZE.Y - 96 - (index % 2) * 10)
+		local start = if still then rest else rest - Vector2.new(0, 150 + (index % 4) * 60)
+		drift(ui, "Drop", Vector2.new(10, 22), DROP_COLORS[index % 2 + 1], 0.15, start, rest, 0, 0, DROP_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -511,6 +525,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	black_tortoise_pillar_xuan_ming = settlingShell,
 	lotus_auctioneer_hong_lian = raisedPaddles,
 	judge_lu_of_the_lower_bench = fallingVerdicts,
+	mother_wu_you = fallingDrops,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.

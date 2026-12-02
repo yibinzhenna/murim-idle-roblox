@@ -238,6 +238,12 @@ Techniques.ByBoss = {
 	proctor_xun_zheng = boss("三問", "Three Questions", "stun", 1.6, 1),
 	advocate_hong_ou = boss("好意相勸", "Kindly Meant", "strike", 2.4, 1),
 	judge_lu_of_the_lower_bench = boss("一筆勾銷", "Struck at One Stroke", "sweep", 1.3, 2),
+	-- Storyline Act XVI. The Mother of the Rooms tips the bowl for two turns.
+	cupbearer_qing_he = boss("一口", "One Swallow", "strike", 2.4, 1),
+	well_sister_jing_lian = boss("三十九口", "Thirty-Nine Swallows", "rage", 1.7, 1),
+	registrar_ku_fang = boss("隊不動", "The Queue Does Not Move", "stun", 1.6, 1),
+	prior_wang_chuan = boss("無案可審", "No Case to Answer", "strike", 2.4, 1),
+	mother_wu_you = boss("無可問", "Nothing to Ask About", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
