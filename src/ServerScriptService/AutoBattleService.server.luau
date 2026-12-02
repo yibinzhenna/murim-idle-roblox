@@ -44,13 +44,17 @@ type Mode = BattleRemotes.Mode
 type Result = BattleRemotes.Result
 
 -- A Storyline stage waiting for (or in) the arena. `done` is called exactly once, with nil when the
--- player left before the fight ended.
+-- player left before the fight ended. `started` is set when the battle loop takes it.
 type Encounter = {
+	started: boolean,
 	stage: number,
 	stageName: string,
 	enemies: { Unit },
 	done: (result: Result?, rounds: number) -> (),
 }
+
+-- A queued Storyline stage that has not started by now is dropped. Under the client's START_TIMEOUT (10s).
+local STORYLINE_START_SECONDS = 8
 
 type PlayerState = {
 	gold: number,
@@ -561,6 +565,7 @@ local function battleLoop(player: Player, state: PlayerState)
 		state.restage = false
 		local result: Result? = nil
 		if encounter then
+			encounter.started = true
 			local rounds: number
 			result, rounds = runBattle(player, state, "story", encounter.stage, encounter)
 			state.encounter = nil
@@ -686,21 +691,25 @@ StageService.bindBattle({
 })
 
 -- ServerStorage.ArenaBattleBridge.RunStoryline:Invoke(player, stage, stageName, enemies) -> (result?, rounds)
--- (server-only). Queues the Storyline stage behind any fight in progress, streams it to the player's arena
--- and yields until it ends. Returns nil when it could not be fought (player gone, or one already queued).
+-- (server-only). Interrupts the idle wave, streams the Storyline stage to the player's arena and yields
+-- until it ends. Returns nil when it was not fought: the player is gone, an arena Story fight is running or
+-- queued, another Storyline stage is queued, or the fight did not start within STORYLINE_START_SECONDS
+-- (the client has stopped waiting by then, so the stage must never be fought late).
 local bridge = Instance.new("Folder")
 bridge.Name = "ArenaBattleBridge"
 local runStoryline = Instance.new("BindableFunction")
 runStoryline.Name = "RunStoryline"
 runStoryline.OnInvoke = function(player: Player, stage: number, stageName: string, enemies: { Unit }): (Result?, number)
 	local state = states[player]
-	if not state or state.encounter then
+	if not state or state.encounter or state.inStory or state.pendingStage then
 		return nil, 0
 	end
 	local finished = false
 	local outcome: Result? = nil
 	local endedOn = 0
-	state.encounter = {
+	local queuedAt = os.clock()
+	local encounter: Encounter = {
+		started = false,
 		stage = stage,
 		stageName = stageName,
 		enemies = enemies,
@@ -708,9 +717,16 @@ runStoryline.OnInvoke = function(player: Player, stage: number, stageName: strin
 			outcome, endedOn, finished = result, rounds, true
 		end,
 	}
+	state.encounter = encounter
 	while not finished do
 		if states[player] ~= state then
 			-- The player left; the battle loop is gone and will never call `done`.
+			return nil, 0
+		end
+		if not encounter.started and os.clock() - queuedAt > STORYLINE_START_SECONDS then
+			if state.encounter == encounter then
+				state.encounter = nil
+			end
 			return nil, 0
 		end
 		task.wait(0.1)

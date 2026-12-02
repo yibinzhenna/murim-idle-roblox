@@ -482,7 +482,8 @@ onChallenge = function(index: number)
 
 	-- Presentation only: the server decides the fight when Actions.Challenge is sent below.
 	local act = StorylineConfig.getActForStage(index)
-	if act and index == act.lastStage and BossEntrance.has(stage.boss) then
+	-- The finale card is for the first attempt on an act's last stage; replays keep only the boss entrance.
+	if act and index == act.lastStage and index > s.highestStage and BossEntrance.has(stage.boss) then
 		gui.Enabled = false
 		BossEntrance.finaleCard(act, stage.boss)
 		gui.Enabled = true

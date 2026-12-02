@@ -1027,6 +1027,8 @@ local liveTechniqueId: string? = nil
 local liveStoryStart: any = nil
 local liveStoryEnd: any = nil
 local liveStoryResult: any = nil
+-- The arena's own Story fights: "running" from BattleStart to BattleEnd, then "ended".
+local liveArenaStory: string? = nil
 
 function METHODS.FireClient(inst, player, ...)
 	if cur().side ~= "server" then
@@ -1050,6 +1052,12 @@ function METHODS.FireClient(inst, player, ...)
 		end
 	elseif S[inst].name == "StorylineResult" then
 		liveStoryResult = sent
+	elseif type(sent) == "table" and sent.mode == "story" then
+		if S[inst].name == "BattleStart" then
+			liveArenaStory = "running"
+		elseif S[inst].name == "BattleEnd" then
+			liveArenaStory = "ended"
+		end
 	end
 	if mutedRemotes[inst] then
 		return
@@ -3571,6 +3579,31 @@ do
 		waitUntil(12, function()
 			return liveStoryStart == nil or liveStoryEnd ~= nil
 		end)
+		-- 0. Reject path: with an arena Story fight queued or running, the server must not fight the
+		-- Storyline stage at all, neither now nor after the arena fight ends.
+		local challengeStage = remoteNamed("ChallengeStage")
+		liveStoryStart, liveStoryEnd, liveStoryResult, liveArenaStory = nil, nil, nil, nil
+		ltask.wait(3 / TIME_SCALE)
+		asClient(function()
+			challengeStage:FireServer(1)
+			storyAction:FireServer("Challenge", 1)
+		end)
+		if not waitUntil(5, function()
+			return liveArenaStory ~= nil
+		end) then
+			fail(where, "the arena Story challenge that should block the Storyline fight never started")
+		else
+			waitUntil(20, function()
+				return liveArenaStory == "ended"
+			end)
+			ltask.wait(12 / TIME_SCALE)
+			if liveArenaStory ~= "ended" then
+				fail(where, "the arena Story fight never ended")
+			elseif liveStoryStart ~= nil or liveStoryResult ~= nil then
+				fail(where, "a Storyline stage challenged during an arena Story fight was still fought")
+			end
+		end
+		skipScenes()
 		liveStoryStart, liveStoryEnd, liveStoryResult = nil, nil, nil
 		local firstBoss = config.getStage(1).boss.id
 		local resultBeforeEnd = false
@@ -3798,6 +3831,31 @@ do
 				fail(where, `after the fight the open panel is {activePanel()}, not Storyline`)
 			end
 			skipScenes()
+			-- A replay of the cleared finale skips the card and keeps the boss entrance.
+			waitUntil(2, function()
+				return not dialogue.isPlaying() and button.Text ~= ""
+			end)
+			toClient(storySync, { highestStage = finale, seenEpisodes = seen, teamPower = 1 })
+			ltask.wait(SETTLE)
+			spawnIn(clientCtx, function()
+				fireIfExists(button, "Activated", nil, 1)
+			end)
+			local entranceGui = METHODS.FindFirstChild(playerGui, "BossEntrance")
+			if not waitUntil(2, function()
+				return entrance.isPlaying()
+			end) then
+				fail(where, "replaying the finale played no boss entrance")
+			elseif S[entranceGui].attrs.FinaleAct ~= nil then
+				fail(where, "replaying a cleared finale showed the finale card again")
+			end
+			skipScenes()
+			waitUntil(3, function()
+				return activePanel() == nil and not dialogue.isPlaying() and not entrance.isPlaying()
+			end)
+			-- No fight follows (the remotes are muted): the client gives up and returns to the panel.
+			waitUntil(3, function()
+				return activePanel() == "Storyline"
+			end)
 		end
 		asClient(function()
 			METHODS.SetAttribute(player, "ActivePanel", "Battle")
