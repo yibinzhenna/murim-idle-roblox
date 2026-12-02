@@ -107,7 +107,8 @@ function RebirthPreview.build(input: Input): Preview
 	elseif nextStage then
 		cue, cueText = "wait", `Climb on: Stage {nextStage} pays {nextSeals} {plural(nextSeals :: number)}.`
 	else
-		cue, cueText = "wait", "Climb on: later stages pay more."
+		-- No later stage pays more (this rebirth fills the last seals), so there is nothing to wait for.
+		cue, cueText = "good", "A good time to rebirth: no later stage pays more."
 	end
 
 	local rows: { Row } = {
