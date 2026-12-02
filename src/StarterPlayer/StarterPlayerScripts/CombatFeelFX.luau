@@ -511,8 +511,9 @@ end
 local function buildTelegraph(parent: Frame, screen: Instance): Telegraph
 	local plate: CanvasGroup = make("CanvasGroup", {
 		Name = "ChargePlaque",
-		-- Three centred rows, so the longest boss technique name reads in full (checked by the smoke).
-		Size = UDim2.fromOffset(440, 114),
+		-- Three centred rows, so the longest boss technique name reads in full. Kept to 84px tall: on a
+		-- phone anything taller reaches under the bottom nav (both checked by the smoke).
+		Size = UDim2.fromOffset(440, 84),
 		Position = BANNER_REST + UDim2.fromOffset(0, 104),
 		AnchorPoint = Vector2.new(0.5, 0),
 		BackgroundTransparency = 1,
@@ -526,8 +527,8 @@ local function buildTelegraph(parent: Frame, screen: Instance): Telegraph
 	lacquer(plate, 11).Color = ColorSequence.new(Colors.CinnabarBright, rgb(112, 30, 26))
 	local title: TextLabel = make("TextLabel", {
 		Name = "Title",
-		Size = UDim2.new(1, -24, 0, 36),
-		Position = UDim2.fromOffset(12, 6),
+		Size = UDim2.new(1, -24, 0, 28),
+		Position = UDim2.fromOffset(12, 3),
 		BackgroundTransparency = 1,
 		Text = `{CombatFeel.TELEGRAPH.hanzi} · {CombatFeel.TELEGRAPH.text}`,
 		ZIndex = 13,
@@ -536,8 +537,8 @@ local function buildTelegraph(parent: Frame, screen: Instance): Telegraph
 	make("UIStroke", { Color = Colors.InkStroke, Thickness = 2 }, title)
 	local hanzi: TextLabel = make("TextLabel", {
 		Name = "Hanzi",
-		Size = UDim2.new(1, -24, 0, 36),
-		Position = UDim2.fromOffset(12, 42),
+		Size = UDim2.new(1, -24, 0, 30),
+		Position = UDim2.fromOffset(12, 30),
 		BackgroundTransparency = 1,
 		Text = "",
 		ZIndex = 13,
@@ -547,8 +548,8 @@ local function buildTelegraph(parent: Frame, screen: Instance): Telegraph
 	make("UIStroke", { Color = Colors.InkStroke, Thickness = 2 }, hanzi)
 	local english: TextLabel = make("TextLabel", {
 		Name = "English",
-		Size = UDim2.new(1, -24, 0, 26),
-		Position = UDim2.fromOffset(12, 80),
+		Size = UDim2.new(1, -24, 0, 20),
+		Position = UDim2.fromOffset(12, 60),
 		BackgroundTransparency = 1,
 		Text = "",
 		TextSize = UITheme.TextSize.Button,
