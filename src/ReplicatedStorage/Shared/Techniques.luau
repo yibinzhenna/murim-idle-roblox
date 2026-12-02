@@ -202,6 +202,12 @@ Techniques.ByBoss = {
 	sixth_blade_qiu = boss("屏後六刃", "Six Were Counted", "strike", 2.4, 1),
 	the_entered_prince = boss("未盡之杯", "The Toast Unfinished", "rage", 1.7, 1),
 	first_emperor_long_taizu = boss("開國之債", "The Founding Debt", "sweep", 1.3, 2),
+	-- Storyline Act X. The Azure Dragon gathers for two turns.
+	marshal_of_arrears_tu = boss("傾家追欠", "Everything Is the New Rate", "strike", 2.4, 1),
+	abbess_chi_lian = boss("紅蓮足數", "Never Once Sent Light", "sweep", 0.95, 1),
+	sealkeeper_du_heng = boss("龍印副署", "Countersigned", "stun", 1.6, 1),
+	guard_at_the_last_post = boss("此崗有人", "The Post Is Covered", "rage", 1.7, 1),
+	azure_dragon_landlord = boss("收名歸天", "The Name Recalled", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.

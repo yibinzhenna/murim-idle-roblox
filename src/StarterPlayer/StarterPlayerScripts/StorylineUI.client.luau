@@ -230,11 +230,16 @@ new("Frame", {
 	BorderSizePixel = 0,
 }, body)
 
--- Act selector tabs.
-local tabBar = new("Frame", {
+-- Act selector tabs: one fixed-width tab per act in a row that scrolls sideways. The plaque above names the act.
+local tabBar = new("ScrollingFrame", {
 	Size = UDim2.new(1, -44, 0, 32),
 	Position = UDim2.fromOffset(22, 102),
 	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 0,
+	ScrollingDirection = Enum.ScrollingDirection.X,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.X,
 }, body)
 Viewport.touchRow(tabBar, 32)
 new("UIListLayout", {
@@ -246,12 +251,11 @@ local tabs: { [number]: TextButton } = {}
 local render: () -> ()
 for _, act in StorylineConfig.Acts do
 	local tab: TextButton = new("TextButton", {
-		Size = UDim2.new(1 / #StorylineConfig.Acts, -8, 1, 0),
+		Size = UDim2.new(0, 84, 1, 0),
 		LayoutOrder = act.number,
 		FontFace = SANS_BOLD,
 		TextSize = 15,
-		TextWrapped = true,
-		Text = `Act {act.numeral} · {act.title}`,
+		Text = `Act {act.numeral}`,
 	}, tabBar)
 	MurimFrame.button(tab, { textStroke = false })
 	tab.Activated:Connect(function()
@@ -383,6 +387,8 @@ render = function()
 		tab.BackgroundColor3 = if selected then C.Lacquer else C.ParchmentDeep
 		tab.TextColor3 = if selected then C.GoldPale elseif open then C.Ink else C.InkSoft
 	end
+	-- Keep the selected tab in view, with the one before it showing.
+	tabBar.CanvasPosition = Vector2.new(math.max(0, selectedAct - 2) * 92, 0)
 	for header, actNumber in episodeHeaders do
 		header.Visible = actNumber == selectedAct
 	end

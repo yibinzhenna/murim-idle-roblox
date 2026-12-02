@@ -6,7 +6,7 @@
 -- leaves for Yan Wuying, violet poison mist for Tang Ruo, an opening blood lotus for Yin Furong,
 -- falling seal talismans for Gu Canghai, nine bronze bells for Regent Long Zhenhai,
 -- two wings of crane feathers for Ximen Guhe, black roots cracking up from the floor for Gui Yuan,
--- spirit money falling for Long Taizu. About two seconds; a tap anywhere skips it.
+-- spirit money falling for Long Taizu, a coil of scales rising for the Azure Dragon. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -69,6 +69,9 @@ local ROOT_COLORS = { Color3.fromRGB(34, 26, 46), Color3.fromRGB(74, 50, 110) }
 local SLIPS = 16
 local SLIP_SECONDS = 1.8
 local SLIP_COLORS = { Color3.fromRGB(232, 214, 160), Color3.fromRGB(196, 170, 104) }
+local SCALES = 18
+local SCALE_SECONDS = 1.8
+local SCALE_COLORS = { Color3.fromRGB(110, 200, 190), Color3.fromRGB(40, 100, 170) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -386,6 +389,19 @@ local function spiritMoney(ui: Refs, still: boolean)
 	end
 end
 
+-- A dragon's body in scales: one coil winding up the stage behind the boss, widest at the floor, then fading.
+local function dragonCoil(ui: Refs, still: boolean)
+	for index = 1, SCALES do
+		local climb = (index - 1) / (SCALES - 1)
+		local swing = math.sin(climb * math.pi * 3)
+		local rest = Vector2.new(STAGE_SIZE.X / 2 + swing * (300 - climb * 120), STAGE_SIZE.Y - 40 - climb * 420)
+		local start = if still then rest else rest + Vector2.new(-swing * 60, 90)
+		local girth = 40 - climb * 18
+		local color = SCALE_COLORS[index % #SCALE_COLORS + 1]
+		drift(ui, "Scale", Vector2.new(girth, girth * 0.6), color, 0.1, start, rest, swing * 40, 0, SCALE_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -397,6 +413,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	astronomer_ximen_guhe = craneWings,
 	steward_gui_yuan = blackRoots,
 	first_emperor_long_taizu = spiritMoney,
+	azure_dragon_landlord = dragonCoil,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.
