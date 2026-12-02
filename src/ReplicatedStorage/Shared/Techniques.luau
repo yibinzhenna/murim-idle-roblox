@@ -79,7 +79,8 @@ Techniques.RAGE_MULTIPLIER = 1.3
 Techniques.PHASE_TWO_HP = 0.5
 Techniques.MAX_CHARGE_TURNS = 2
 Techniques.MAX_RESULTS = 10
-Techniques.MAX_AMOUNT = 1e9
+-- Kept level with BattleConfig.MAX_TEMPLATE_STAT so techniques scale as far as basic attacks do.
+Techniques.MAX_AMOUNT = 1e15
 
 Techniques.KINDS = { "strike", "sweep", "heal", "shield", "stun" } :: { Kind }
 

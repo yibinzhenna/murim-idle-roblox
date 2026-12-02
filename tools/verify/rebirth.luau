@@ -135,6 +135,13 @@ do
 		Config.MAX_SCALED_STAT / Config.getMultiplier(Config.MAX_DAO_SEALS) >= 1e7,
 		"a 1e7 hero stat no longer fits under MAX_SCALED_STAT at the seal cap"
 	)
+	local techniqueLimit = tonumber(
+		string.match(fs.readFile("src/ReplicatedStorage/Shared/Techniques.luau"), "Techniques.MAX_AMOUNT = ([%d%.e]+)")
+	)
+	check(
+		techniqueLimit ~= nil and techniqueLimit >= (limit or math.huge),
+		"Techniques.MAX_AMOUNT caps technique damage below what basic attacks can reach"
+	)
 	for _, path in
 		{
 			"src/ServerScriptService/AutoBattleService.server.luau",
