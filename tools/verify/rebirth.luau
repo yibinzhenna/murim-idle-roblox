@@ -165,6 +165,25 @@ for _, seals in { 0, 1, 3, 14, 15, 60, 95, 200, 300, Config.MAX_DAO_SEALS } do
 	check(#text <= 9, `formatBonus({seals}) is too long for its label: "{text}"`)
 end
 
+-- Idle spoils at the seal cap: the chest must stay collectable (the Coin ledger refuses grants over 1e12 and
+-- a refused grant leaves the whole chest), and its Spirit Iron must be granted in one call, not one per cache.
+do
+	local stageSource = fs.readFile("src/ReplicatedStorage/StageConfig.luau")
+	local economySource = fs.readFile("src/ServerScriptService/StoryEconomyService.server.luau")
+	local potCoins = tonumber(string.match(stageSource, "MAX_POT_COINS = ([%d%.e]+)"))
+	local grantLimit = tonumber(string.match(economySource, "local function onGrantCoins.-amount > ([%d%.e]+) then"))
+	check(potCoins ~= nil and grantLimit ~= nil, "MAX_POT_COINS or the GrantCoins limit could not be read")
+	check((potCoins or 1) <= (grantLimit or 0), "a full idle chest holds more Coins than GrantCoins accepts")
+	check(
+		string.find(stageSource, "StageConfig.coinsPerCycle(stage), StageConfig.MAX_POT_COINS)", 1, true) ~= nil,
+		"StageConfig.extendPot does not stop the chest at MAX_POT_COINS"
+	)
+	check(
+		string.find(stageSource, "readNumber(data.coins, 0, 0, StageConfig.MAX_POT_COINS)", 1, true) ~= nil,
+		"StageConfig.sanitizePot does not clamp stored Coins to MAX_POT_COINS"
+	)
+end
+
 -- Save data: defaults, clamping, and the legacy migration.
 local function sanitized(raw: any, count: number, seals: number, best: number, what: string)
 	local save = Config.sanitize(raw)
