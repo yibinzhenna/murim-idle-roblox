@@ -45,7 +45,9 @@ local StageConfig = {
 	-- The most one chest holds. StoryEconomyBridge.GrantCoins refuses a grant over 1e12, and a refused grant
 	-- leaves the whole chest uncollected, so the chest stops filling at that amount instead.
 	MAX_POT_COINS = 1e12,
-	MAX_POT_IRON_CACHES = 1e6,
+	-- Caches are granted in one call, so this only has to keep the number exact; it is far above 8h of caches
+	-- at the largest Dao Seal multiplier (about 5e8).
+	MAX_POT_IRON_CACHES = 1e12,
 	-- Share of one live idle wave's XP earned per idle cycle.
 	XP_SHARE = 0.25,
 

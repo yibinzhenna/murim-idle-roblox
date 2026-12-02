@@ -195,6 +195,22 @@ do
 		string.find(stageSource, "StageConfig.coinsPerCycle(stage), StageConfig.MAX_POT_COINS)", 1, true) ~= nil,
 		"StageConfig.extendPot does not stop the chest at MAX_POT_COINS"
 	)
+	-- Spirit Iron caches must keep filling for the whole cap at the largest multiplier.
+	local potCaches = tonumber(string.match(stageSource, "MAX_POT_IRON_CACHES = ([%d%.e]+)"))
+	local capSeconds = 8 * 60 * 60
+	local cyclesPerCache = tonumber(string.match(stageSource, "IRON_CYCLES_PER_CACHE = (%d+)"))
+	local cycleSeconds = tonumber(string.match(stageSource, "CYCLE_SECONDS = (%d+)"))
+	check(potCaches and cyclesPerCache and cycleSeconds, "StageConfig cache constants could not be read")
+	if potCaches and cyclesPerCache and cycleSeconds then
+		local most = capSeconds / cycleSeconds / cyclesPerCache * Config.getMultiplier(Config.MAX_DAO_SEALS)
+		check(
+			most * 10 <= potCaches,
+			`a full chest at the seal cap holds {most} caches, too close to the {potCaches} limit`
+		)
+		-- Coins: stage 100 for the whole cap must fit under the chest limit.
+		local coins = capSeconds / cycleSeconds * (2 + 100) * Config.getMultiplier(Config.MAX_DAO_SEALS)
+		check(coins <= (potCoins or 0), `8h at stage 100 at the seal cap earns {coins} Coins, over the chest limit`)
+	end
 	local service = fs.readFile("src/ServerScriptService/Stages/StageService.luau")
 	check(
 		string.find(service, "GearService.grantIdleCaches(player, stage, rewards.ironCaches)", 1, true) ~= nil
