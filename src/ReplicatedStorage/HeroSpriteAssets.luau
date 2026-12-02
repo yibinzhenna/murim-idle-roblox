@@ -3,6 +3,7 @@
 -- Uploaded 512x512 transparent pixel-art hero sprites, plus helpers to resolve and display them.
 -- Lookups normalise ids and display names alike ("lin_mei" == "Lin Mei" == "linmei").
 
+local HeroPixelSprites = require(script.Parent.Shared.HeroPixelSprites)
 local HeroRoster = require(script.Parent.HeroRoster)
 
 local HeroSpriteAssets = {}
@@ -180,6 +181,38 @@ function HeroSpriteAssets.CreateSpriteLabel(heroIdOrName: string?, faction: stri
 		sprite.Parent = options.parent
 	end
 	return sprite
+end
+
+-- A roster hero's figure: its uploaded sprite if it has one, else its code-drawn pixel sprite
+-- (Shared/HeroPixelSprites, by hero id), else the faction's representative sprite. Takes the same options
+-- as CreateSpriteLabel and is positioned the same way, so hero views treat both alike.
+function HeroSpriteAssets.CreateHeroFigure(heroId: string?, faction: string?, opts: SpriteOptions?): GuiObject?
+	local options: SpriteOptions = opts or {}
+	if heroId == nil or HeroSpriteAssets.GetExactKey(heroId) ~= nil or not HeroPixelSprites.has(heroId) then
+		return HeroSpriteAssets.CreateSpriteLabel(heroId, faction, options)
+	end
+
+	local holder = Instance.new("Frame")
+	holder.Name = options.name or "HeroSprite"
+	holder.BackgroundTransparency = 1
+	holder.BorderSizePixel = 0
+	holder.AnchorPoint = options.anchorPoint or Vector2.new(0.5, 1)
+	holder.Position = options.position or UDim2.fromScale(0.5, 1)
+	holder.Size = options.size or UDim2.fromScale(1, 1)
+	if options.zIndex then
+		holder.ZIndex = options.zIndex
+	end
+	HeroPixelSprites.render(heroId, holder, {
+		flipX = options.flipX,
+		zIndex = options.zIndex,
+		tint = if options.locked then HeroSpriteAssets.LOCKED_TINT else nil,
+		transparency = options.imageTransparency,
+	})
+	holder:SetAttribute("SpriteKey", heroId)
+	if options.parent then
+		holder.Parent = options.parent
+	end
+	return holder
 end
 
 return HeroSpriteAssets

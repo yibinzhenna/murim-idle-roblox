@@ -491,7 +491,7 @@ local function buildFigure(hero: Hero, options: FigureOptions?): Frame
 	end
 
 	-- Uploaded pixel-art sprite: soft aura, ground shadow and a gentle idle bob.
-	local sprite = HeroSpriteAssets.CreateSpriteLabel(hero.id, hero.faction, {
+	local sprite = HeroSpriteAssets.CreateHeroFigure(hero.id, hero.faction, {
 		locked = silhouette,
 		size = UDim2.fromScale(0.94, 0.94),
 		position = UDim2.fromScale(0.5, 0.95),
@@ -1091,7 +1091,7 @@ local ownedPill = frame(rightPanel, {
 corner(ownedPill, 4)
 stroke(ownedPill, C.BrassDark, 1.5, 0)
 gradient(ownedPill, C.LacquerSoft, C.Lacquer)
-local ownedLabel = label(ownedPill, "Owned 0 / 16", {
+local ownedLabel = label(ownedPill, `Owned 0 / {#HeroRoster.Heroes}`, {
 	TextXAlignment = Enum.TextXAlignment.Center,
 	FontFace = NUMBERS,
 	TextSize = TS.Body,

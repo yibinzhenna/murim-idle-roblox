@@ -546,7 +546,12 @@ local function makeUnit(template: UnitTemplate, side: Side, slot: number, scale:
 		energy = 0,
 		shield = 0,
 		stun = 0,
-		stunGuard = 0,
+		-- Unblinking heroes (Ah Yu) are steadfast from the first action to the last: no stun takes.
+		stunGuard = if not isBoss
+				and side == "ally"
+				and Techniques.Unblinking[template.id]
+			then Techniques.UNBLINKING_GUARD
+			else 0,
 		staggered = false,
 		charging = 0,
 		phase = 1,

@@ -1,6 +1,7 @@
 --!strict
 
--- Synergy Bonds: faction bonds (2/4) and trait bonds by fighting style (2/3), plus team totals.
+-- Synergy Bonds: faction bonds (2/4), trait bonds by fighting style (2/3) and sworn bonds between named
+-- heroes (2/3), plus team totals.
 -- Only the highest reached tier of each bond applies; bonuses add together per stat and multiply
 -- the summed team stats.
 
@@ -17,8 +18,10 @@ export type Bond = {
 	id: string,
 	name: string,
 	hanzi: string,
-	kind: "Faction" | "Trait",
-	key: string, -- faction id or style id
+	kind: "Faction" | "Trait" | "Sworn",
+	key: string, -- faction id, style id, or the bond's own id for a sworn bond
+	-- Sworn bonds only: the heroes it counts.
+	heroes: { string }?,
 	color: Color3,
 	tiers: { BondTier },
 }
@@ -27,7 +30,7 @@ export type ActiveBond = {
 	id: string,
 	name: string,
 	hanzi: string,
-	kind: "Faction" | "Trait",
+	kind: "Faction" | "Trait" | "Sworn",
 	color: Color3,
 	count: number,
 	tierCount: number,
@@ -160,6 +163,20 @@ BondConfig.Bonds = {
 			{ count = 3, bonus = { ATK = 0.18, SPD = 0.06 } },
 		},
 	},
+	-- The log of the Guard, the one who reads it, and the sister it was kept for.
+	{
+		id = "witness_and_keeper",
+		name = "Witness and Keeper",
+		hanzi = "證",
+		kind = "Sworn",
+		key = "witness_and_keeper",
+		heroes = { "mei_lan", "ah_yu", "lin_mei" },
+		color = rgb(120, 176, 150),
+		tiers = {
+			{ count = 2, bonus = { DEF = 0.08 } },
+			{ count = 3, bonus = { HP = 0.1, DEF = 0.12 } },
+		},
+	},
 } :: { Bond }
 
 local function countKeys(heroIds: { string }): ({ [string]: number }, { [string]: number })
@@ -180,9 +197,25 @@ end
 -- Every bond with the lineup's current count, active or not (for the Bonds popup).
 function BondConfig.getProgress(heroIds: { string }): { BondProgress }
 	local factionCounts, styleCounts = countKeys(heroIds)
+	local fielded: { [string]: boolean } = {}
+	for _, heroId in heroIds do
+		fielded[heroId] = true
+	end
 	local progress: { BondProgress } = {}
 	for _, bond in BondConfig.Bonds do
-		local count = if bond.kind == "Faction" then factionCounts[bond.key] or 0 else styleCounts[bond.key] or 0
+		local count = 0
+		if bond.kind == "Faction" then
+			count = factionCounts[bond.key] or 0
+		elseif bond.kind == "Trait" then
+			count = styleCounts[bond.key] or 0
+		else
+			local sworn: { string } = bond.heroes or {}
+			for _, heroId in sworn do
+				if fielded[heroId] then
+					count += 1
+				end
+			end
+		end
 		local activeTier: BondTier? = nil
 		for _, tier in bond.tiers do
 			if count >= tier.count then

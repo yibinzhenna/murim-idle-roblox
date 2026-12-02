@@ -3478,6 +3478,150 @@ do
 	end
 end
 
+-- 4y. Arc IV heroes (Mei Lan, Ah Yu, Bai Wuchen): each is drawn by Shared/HeroPixelSprites through
+-- HeroSpriteAssets.CreateHeroFigure (older heroes still get their ImageLabel), a summon grant from the server
+-- adds one to the roster with no new saved key, and the Heroes panel shows all three.
+phase("arc iv heroes")
+do
+	local where = "arc iv heroes"
+	local ARC_IV = { "mei_lan", "ah_yu", "wuchen" }
+	local assetsModule = findPath(game, "ReplicatedStorage/HeroSpriteAssets")
+	local bridge = findPath(game, "ServerStorage/HeroLineupBridge/GrantSummons")
+	if SKIP_SERVER.HeroLineupService then
+		-- The hero server is down in this run: there is no roster to grant into or draw.
+	elseif not (assetsModule and bridge) then
+		fail(where, "HeroSpriteAssets or HeroLineupBridge.GrantSummons is missing")
+	else
+		local assets: any = nil
+		local built: { [string]: any } = {}
+		asClient(function()
+			assets = requireModule(assetsModule)
+			for _, id in ARC_IV do
+				built[id] = assets.CreateHeroFigure(id, "MountHua", { zIndex = 4 })
+				built[id .. ":locked"] = assets.CreateHeroFigure(id, "MountHua", { locked = true })
+			end
+			built.lin_mei = assets.CreateHeroFigure("lin_mei", "MountHua", {})
+			built.bai_song = assets.CreateHeroFigure("bai_song", "MountHua", {})
+			built.name = assets.CreateHeroFigure("Mei Lan", nil, { exact = true })
+		end)
+		for _, id in ARC_IV do
+			local holder = built[id]
+			local figure = holder and METHODS.FindFirstChild(holder, "HeroPixelSprite")
+			if not figure then
+				fail(where, `{id}: CreateHeroFigure drew no pixel sprite`)
+			else
+				local pixels = 0
+				for _, child in METHODS.GetChildren(figure) do
+					if S[child].class == "Frame" and S[child].name ~= "Aura" then
+						pixels += 1
+						if child.ZIndex ~= 4 then
+							fail(where, `{id}: a pixel sits at ZIndex {child.ZIndex}, not the figure's 4`)
+							break
+						end
+					end
+				end
+				if S[figure].attrs.SpriteKey ~= id or S[holder].attrs.SpriteKey ~= id or pixels < 100 then
+					fail(where, `{id}: figure has {pixels} runs under key {tostring(S[figure].attrs.SpriteKey)}`)
+				end
+				if S[holder].class ~= "Frame" or holder.AnchorPoint.X ~= 0.5 or holder.AnchorPoint.Y ~= 1 then
+					fail(where, `{id}: the figure is not anchored like an uploaded sprite`)
+				end
+			end
+			-- Locked (the Archive silhouette): one dark colour, no aura.
+			local locked = built[id .. ":locked"]
+			local shade = locked and METHODS.FindFirstChild(locked, "HeroPixelSprite")
+			if not shade then
+				fail(where, `{id}: no locked silhouette`)
+			else
+				for _, child in METHODS.GetChildren(shade) do
+					if S[child].class == "Frame" then
+						if S[child].name == "Aura" or child.BackgroundColor3 ~= assets.LOCKED_TINT then
+							fail(where, `{id}: the locked silhouette shows colour or an aura`)
+							break
+						end
+					end
+				end
+			end
+		end
+		if not (built.lin_mei and S[built.lin_mei].class == "ImageLabel") then
+			fail(where, "Lin Mei lost her uploaded sprite")
+		end
+		if not (built.bai_song and S[built.bai_song].class == "ImageLabel") then
+			fail(where, "a hero without a pixel sprite lost the faction sprite")
+		end
+		if built.name ~= nil then
+			fail(where, "a display name (story dialogue) resolved to a hero pixel sprite")
+		end
+
+		-- A server-side summon grant: the hero joins the roster, a hostile id is refused whole.
+		local granted: any, refused: any = nil, "unset"
+		spawnIn(fallbackCtx, function()
+			granted = METHODS.Invoke(
+				bridge,
+				player,
+				{ { heroId = "mei_lan", shards = 12 }, { heroId = "ah_yu", shards = 8 } }
+			)
+			refused = METHODS.Invoke(
+				bridge,
+				player,
+				{ { heroId = "wuchen", shards = 8 }, { heroId = "bai_wuchen", shards = 8 } }
+			)
+		end)
+		waitUntil(2, function()
+			return granted ~= nil and refused ~= "unset"
+		end)
+		if type(granted) ~= "table" or #granted ~= 2 then
+			fail(where, "GrantSummons refused Mei Lan and Ah Yu")
+		end
+		if refused ~= nil then
+			fail(where, "GrantSummons accepted a boss id as a hero")
+		end
+
+		-- The Heroes panel draws all three (owned or as silhouettes) and counts 19.
+		METHODS.SetAttribute(player, "ActivePanel", "Heroes")
+		ltask.wait(0.3)
+		-- An earlier phase may have left a sect filter on: press "All" so every card is on the grid.
+		for _, inst in METHODS.GetDescendants(playerGui) do
+			if S[inst].class == "TextLabel" and inst.Text == "All" then
+				local pill = inst.Parent
+				if pill and (S[pill].class == "TextButton" or S[pill].class == "ImageButton") then
+					asClient(function()
+						fireIfExists(pill, "Activated", nil, 1)
+						fireIfExists(pill, "MouseButton1Click")
+					end)
+					break
+				end
+			end
+		end
+		ltask.wait(0.2)
+		local shown: { [string]: boolean } = {}
+		local ownedOf19 = false
+		for _, inst in METHODS.GetDescendants(playerGui) do
+			local key = S[inst].attrs.SpriteKey
+			if key and S[inst].name == "HeroPixelSprite" then
+				shown[key] = true
+			end
+			if
+				S[inst].class == "TextLabel"
+				and string.find(inst.Text, "Owned", 1, true)
+				and string.find(inst.Text, "/ 19", 1, true)
+			then
+				ownedOf19 = true
+			end
+		end
+		for _, id in ARC_IV do
+			if not shown[id] then
+				fail(where, `the Heroes panel does not draw {id}`)
+			end
+		end
+		if not ownedOf19 then
+			fail(where, "the Heroes panel does not count the roster as 19")
+		end
+		METHODS.SetAttribute(player, "ActivePanel", "Battle")
+		ltask.wait(0.1)
+	end
+end
+
 -- 5a. Heavenly Tribulation Ladder: one rung per realm in Shared/Realms, the current one marked, a sane ETA
 -- with no Qi income, legible hanzi, and the climber going up a rung when a breakthrough lands.
 phase("realm ladder")

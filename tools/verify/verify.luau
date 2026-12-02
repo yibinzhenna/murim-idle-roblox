@@ -568,6 +568,9 @@ tool("dao tree", "lune", { "run", "tools/verify/daotree.luau" }, lastLines(2))
 -- 輪迴 rebirth ceremony timeline (3-6s, skip from 1s, ReduceMotion, flash rate <= 3 Hz) and the panel preview.
 tool("rebirth ceremony", "lune", { "run", "tools/verify/rebirthcinematic.luau" }, lastLines(2))
 
+-- Hero roster: every hero has a technique, a sprite and bond traits; summon tiers still sum to 100.
+tool("hero roster", "lune", { "run", "tools/verify/heroes.luau" }, lastLines(1))
+
 -- Intro audio gate, arena cue flags, hit variants and the verified asset library, headless.
 tool("audio gate", "lune", { "run", "tools/verify/audio.luau" }, lastLines(2))
 

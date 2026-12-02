@@ -1,6 +1,6 @@
 --!strict
 
--- Murim Heroes: 16 martial artists across four factions, their art specs and progression math.
+-- Murim Heroes: 19 martial artists across four factions, their art specs and progression math.
 -- Pure data + formulas shared by HeroLineupService (authoritative) and HeroesLineupUI (display only).
 
 local HeroUpgradeConfig = require(script.Parent.HeroUpgradeConfig)
@@ -853,6 +853,133 @@ HeroRoster.Heroes = {
 			weapon = "Claw",
 			weaponColor = rgb(206, 60, 60),
 			headgear = "Crown",
+		},
+	},
+	-- Arc IV: people of the story, summonable. They have no uploaded sprite; Shared/HeroPixelSprites draws them.
+	{
+		id = "mei_lan",
+		name = "Mei Lan",
+		chineseName = "梅蘭",
+		techniqueName = "Jade Petals Guard the Heart",
+		techniqueHanzi = "玉瓣護心",
+		title = "Captain of the Guard",
+		faction = "MountHua",
+		rarity = "Legendary",
+		roles = "Sword / Support",
+		style = "Arcane",
+		base = { ATK = 100, HP = 960, DEF = 56, SPD = 98 },
+		active = {
+			name = "Jade Petals Guard the Heart",
+			description = "Jade petals heal every ally for 80% ATK and ward each with a shield of 50% ATK.",
+		},
+		passives = passives({
+			unlockLevel = 25,
+			name = "Stands in the Way",
+			description = "Allies behind her take 6% less damage.",
+		}, {
+			unlockLevel = 100,
+			name = "The Log of the Guard",
+			description = "Her heals are 10% stronger on allies below half HP.",
+		}, {
+			unlockLevel = 200,
+			name = "A Small Neat Hand",
+			description = "The first ally to fall each battle is left at 1 HP instead.",
+		}),
+		visual = {
+			robe = rgb(74, 150, 116),
+			trim = rgb(240, 236, 224),
+			sash = rgb(170, 58, 62),
+			skin = rgb(240, 214, 190),
+			hair = rgb(30, 26, 30),
+			aura = rgb(150, 214, 176),
+			ribbon = rgb(150, 214, 176),
+			weapon = "Jian",
+			weaponColor = rgb(214, 222, 228),
+			headgear = "Bun",
+		},
+	},
+	{
+		id = "ah_yu",
+		name = "Ah Yu",
+		chineseName = "阿語",
+		techniqueName = "As It Is",
+		techniqueHanzi = "據實",
+		title = "Witness of Record",
+		faction = "MountHua",
+		rarity = "Epic",
+		roles = "Brush / Witness",
+		style = "Command",
+		base = { ATK = 102, HP = 940, DEF = 58, SPD = 100 },
+		active = {
+			name = "As It Is",
+			description = "Attests what he sees: 115% of a strike on the most dangerous enemy, stunned for 1 turn.",
+		},
+		passives = passives({
+			unlockLevel = 25,
+			name = "Cannot Shut His Eyes",
+			description = "Cannot be stunned, at any level.",
+		}, {
+			unlockLevel = 100,
+			name = "Does Not Accuse",
+			description = "+8% DEF while an ally is below half HP.",
+		}, {
+			unlockLevel = 200,
+			name = "That Is So",
+			description = "His first technique each battle costs 20% less Inner Energy.",
+		}),
+		visual = {
+			robe = rgb(98, 118, 146),
+			trim = rgb(246, 244, 236),
+			sash = rgb(38, 36, 46),
+			skin = rgb(236, 208, 182),
+			hair = rgb(34, 28, 30),
+			aura = rgb(190, 200, 224),
+			ribbon = rgb(232, 214, 160),
+			weapon = "Staff",
+			weaponColor = rgb(150, 102, 60),
+			headgear = "Topknot",
+		},
+	},
+	{
+		id = "wuchen",
+		name = "Bai Wuchen",
+		chineseName = "白無塵",
+		techniqueName = "Lotus Returned",
+		techniqueHanzi = "還蓮掌",
+		title = "The Lotus in Default",
+		faction = "Blood",
+		rarity = "Epic",
+		roles = "Palm / Duelist",
+		style = "Arcane",
+		base = { ATK = 138, HP = 790, DEF = 40, SPD = 112 },
+		active = {
+			name = "Lotus Returned",
+			description = "Turns the Blood Lotus Palm on its makers: 205% of a strike on the lowest-HP enemy.",
+		},
+		passives = passives({
+			unlockLevel = 25,
+			name = "Sue Me",
+			description = "+10% ATK against bosses.",
+		}, {
+			unlockLevel = 100,
+			name = "His Grandmother's Seat",
+			description = "+8% crit chance.",
+		}, {
+			unlockLevel = 200,
+			name = "The Chalk Tablet",
+			description = "Silenced or not, his technique cannot be delayed.",
+		}),
+		visual = {
+			robe = rgb(246, 242, 234),
+			trim = rgb(176, 34, 44),
+			sash = rgb(176, 34, 44),
+			skin = rgb(244, 224, 206),
+			hair = rgb(28, 22, 30),
+			aura = rgb(190, 60, 80),
+			ribbon = rgb(226, 92, 100),
+			weapon = "Claw",
+			weaponColor = rgb(226, 92, 100),
+			headgear = "LongHair",
 		},
 	},
 } :: { Hero }

@@ -74,7 +74,7 @@ do
 		check(technique.english == english, `{id}: english name differs from HeroRoster "{english}"`)
 	end
 end
-check(heroCount >= 16, `only {heroCount} heroes were read from HeroRoster`)
+check(heroCount == 19, `only {heroCount} heroes were read from HeroRoster`)
 for _, template in BattleConfig.StarterSquad do
 	check(Techniques.get(template.id) ~= nil, `starter {template.id} has no technique`)
 end
@@ -400,6 +400,11 @@ local STUN_HEAVY = lineup({ "tang_gang", "mo_gu", "song_yuan", "jade_archer", "e
 -- One stunner (北斗陣) in the striker slot, the rest starters.
 local MIXED = lineup({ "general_wei", "iron_monk", "song_yuan", "jade_archer", "elder_shen" })
 
+-- Arc IV heroes. Mei Lan (heal + jade ward) takes the healer's slot of the starter squad; the second lineup
+-- fields all three: Ah Yu (stun, cannot be stunned), Bai Wuchen (strike) and Mei Lan.
+local MEI_LAN = lineup({ "general_wei", "iron_monk", "lin_mei", "jade_archer", "mei_lan" })
+local ARC_IV = lineup({ "general_wei", "ah_yu", "wuchen", "jade_archer", "mei_lan" })
+
 local function fight(squad: { any }, enemies: { any }, level: number, seed: number, roundCap: number): Stats
 	local random = seeded(seed)
 	local battle = BattleConfig.newBattle(BattleConfig.buildSquad(squad, level), enemies)
@@ -573,6 +578,24 @@ local FIXTURES: { Fixture } = {
 	story("stun-heavy vs story 10, Lv 12", STUN_HEAVY, 10, 12),
 	story("mixed vs story 10, Lv 11", MIXED, 10, 11),
 	story("mixed vs story 10, Lv 12", MIXED, 10, 12),
+	-- The three Story spots, one level under the starter squad's clear level, with the Arc IV heroes.
+	story("mei lan vs story 5, Lv 4", MEI_LAN, 5, 4),
+	story("mei lan vs story 10, Lv 11", MEI_LAN, 10, 11),
+	story("mei lan vs story 15, Lv 17", MEI_LAN, 15, 17),
+	story("arc iv vs story 5, Lv 4", ARC_IV, 5, 4),
+	story("arc iv vs story 10, Lv 11", ARC_IV, 10, 11),
+	story("arc iv vs story 15, Lv 17", ARC_IV, 15, 17),
+}
+
+-- Win-rate ceilings and round floors for the Arc IV lineups at the three Story spots (starters, same levels:
+-- 100% / 16% / 0% wins).
+local ARC_IV_LIMITS: { [string]: { maxWin: number, minRounds: number } } = {
+	["mei lan vs story 5, Lv 4"] = { maxWin = 1, minRounds = 7 },
+	["mei lan vs story 10, Lv 11"] = { maxWin = 0.5, minRounds = 10 },
+	["mei lan vs story 15, Lv 17"] = { maxWin = 0.1, minRounds = 8 },
+	["arc iv vs story 5, Lv 4"] = { maxWin = 1, minRounds = 7 },
+	["arc iv vs story 10, Lv 11"] = { maxWin = 0.7, minRounds = 10 },
+	["arc iv vs story 15, Lv 17"] = { maxWin = 0.1, minRounds = 8 },
 }
 
 local SEEDS = 200
@@ -607,6 +630,16 @@ for _, fixture in FIXTURES do
 	interrupts += broken
 	if fixture.squad == STUN_HEAVY then
 		stunHeavyInterrupts += broken
+	end
+	-- A Mei Lan team does not trivialise a boss: under-levelled squads still mostly lose where the starters
+	-- do, and no fixture boss falls in a handful of rounds.
+	local limit = ARC_IV_LIMITS[fixture.name]
+	if limit then
+		check(
+			wins / SEEDS <= limit.maxWin,
+			`{fixture.name}: wins {wins / SEEDS * 100}% of fights, over the {limit.maxWin * 100}% limit`
+		)
+		check(rounds / SEEDS >= limit.minRounds, `{fixture.name}: {rounds / SEEDS} rounds on average`)
 	end
 	if balance then
 		print(
