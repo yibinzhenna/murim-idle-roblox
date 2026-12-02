@@ -2902,6 +2902,9 @@ local function layoutPanel(): Vector2
 	chestButton.Position = if stacked then UDim2.fromOffset(410, 62) else UDim2.fromOffset(772, 6)
 	archiveGrid.Position = UDim2.fromOffset(14, gridTop)
 	archiveGrid.Size = UDim2.new(1, -28, 0, gridHeight)
+	-- On a phone the grid is at full height and the sheet scrolls: the grid must not catch the drag.
+	archiveGrid.ScrollingEnabled = not stacked
+	archiveGrid.ScrollBarThickness = if stacked then 0 else 6
 	archiveFooter.Position = UDim2.new(0, 14, 1, -footerHeight - 10)
 	archiveFooter.Size = UDim2.new(1, -28, 0, footerHeight)
 
