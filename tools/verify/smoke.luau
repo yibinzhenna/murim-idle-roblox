@@ -3000,6 +3000,307 @@ do
 	end
 end
 
+-- 4y. 悟道 Dao Tree: the saved keys `rebirth.dao` / `rebirth.runStart` through the real ProfileSchema.migrate,
+-- the real server refusing purchases and a respec it has no seals for (and ignoring junk arguments), and the
+-- scroll: one node per DaoTreeConfig node with legible hanzi, two brush passes per link, the selected node's
+-- next rank and cost, and a Comprehend press that sends only the node id.
+phase("dao tree")
+do
+	local where = "dao tree"
+	local sync, action = remoteNamed("RebirthSync"), remoteNamed("RebirthAction")
+	local schemaModule = findPath(game, "ServerScriptService/Persistence/ProfileSchema")
+	local treeModule = findPath(game, "ReplicatedStorage/DaoTreeConfig")
+	local gui = findGui("DaoTreeUI")
+	local treeFrame = gui and METHODS.FindFirstChild(gui, "Tree", true)
+	if not (sync and action and schemaModule and treeModule and gui and treeFrame) then
+		fail(where, "DaoTreeUI, its Tree, the Rebirth remotes, DaoTreeConfig or ProfileSchema are missing")
+	else
+		local schema, tree: any, any
+		spawnIn(fallbackCtx, function()
+			schema, tree = requireModule(schemaModule), requireModule(treeModule)
+		end)
+		waitUntil(4, function()
+			return schema and tree
+		end)
+		local function migrated(rebirth: any): any
+			local profile = schema.createDefault()
+			profile.rebirth = rebirth
+			return schema.migrate(profile).rebirth
+		end
+		local function rankCount(ranks: any): number
+			local total = 0
+			for _ in ranks do
+				total += 1
+			end
+			return total
+		end
+		if not (schema and tree) then
+			fail(where, "ProfileSchema / DaoTreeConfig could not be required")
+		else
+			local fresh = migrated(nil)
+			if rankCount(fresh.dao.ranks) ~= 0 or fresh.dao.respecAt ~= -1 or fresh.runStart ~= 0 then
+				fail(where, "a save without the keys does not get an empty tree and no head start")
+			end
+			local kept = migrated({
+				count = 3,
+				daoSeals = 60,
+				bestStage = 80,
+				curve = 2,
+				dao = { ranks = { dao_heart = 3, past_life = 3 }, respecAt = 2 },
+				runStart = 24,
+			})
+			if
+				kept.dao.ranks.dao_heart ~= 3
+				or kept.dao.ranks.past_life ~= 3
+				or kept.dao.respecAt ~= 2
+				or kept.runStart ~= 24
+			then
+				fail(where, "a valid tree does not survive a load")
+			end
+			local hostile = migrated({
+				count = 2,
+				daoSeals = 20,
+				bestStage = 40,
+				curve = 2,
+				dao = { ranks = { dao_heart = 99, nope = 5, long_seclusion = 4, full_granary = "2" }, respecAt = 1e12 },
+				runStart = 1e12,
+			})
+			if hostile.dao.ranks.dao_heart ~= 3 or rankCount(hostile.dao.ranks) ~= 1 then
+				fail(where, "hostile ranks are not clamped / dropped (unknown node, orphan, wrong type)")
+			end
+			if hostile.dao.respecAt ~= 2 or hostile.runStart ~= 39 then
+				fail(
+					where,
+					`hostile respecAt / runStart load as {hostile.dao.respecAt} / {hostile.runStart}, expected 2 / 39`
+				)
+			end
+			local overspent = migrated({
+				count = 2,
+				daoSeals = 5,
+				bestStage = 40,
+				curve = 2,
+				dao = { ranks = { dao_heart = 3, full_granary = 5 } },
+			})
+			if rankCount(overspent.dao.ranks) ~= 0 or overspent.daoSeals ~= 5 then
+				fail(where, "a tree costing more than the seals earned is not refunded whole")
+			end
+		end
+
+		-- The real server, on a save with no Dao Seals: every purchase and respec is refused, junk is ignored.
+		local replies: { { any } } = {}
+		local connection = signalOf(sync, "OnClientEvent"):Connect(function(snapshot, notice)
+			table.insert(replies, { snapshot, notice })
+		end)
+		local function send(...: any): { any }?
+			local before = #replies
+			ltask.wait(2 / TIME_SCALE) -- RebirthService drops actions sent within 0.5s of the last one
+			local args = table.pack(...)
+			asClient(function()
+				action:FireServer(table.unpack(args, 1, args.n))
+			end)
+			waitUntil(3, function()
+				return #replies > before
+			end)
+			return replies[before + 1]
+		end
+		local first = send("Sync")
+		local base = first and first[1]
+		if type(base) ~= "table" or type(base.ranks) ~= "table" or type(base.insight) ~= "number" then
+			fail(where, "the Sync snapshot has no ranks / insight")
+		elseif
+			type(base.canRespec) ~= "boolean"
+			or type(base.restartStage) ~= "number"
+			or type(base.runStart) ~= "number"
+		then
+			fail(where, "the Sync snapshot has no canRespec / restartStage / runStart")
+		elseif base.insight ~= tree.insight(base.daoSeals, base.ranks) then
+			fail(where, `the server reports {base.insight} Insight for {base.daoSeals} seals`)
+		elseif base.insight == 0 and rankCount(base.ranks) == 0 then
+			for _, attempt in
+				{
+					{ "BuyNode", "dao_heart" },
+					{ "BuyNode", "past_life" },
+					{ "BuyNode", "nope" },
+					{ "BuyNode", { id = "dao_heart", free = true } },
+					{ "BuyNode", nil },
+					{ "BuyNode", 1 },
+					{ "Respec" },
+				}
+			do
+				local reply = send(table.unpack(attempt))
+				local label = `{attempt[1]} {tostring(attempt[2])}`
+				if not reply then
+					fail(where, `the server did not answer {label}`)
+				elseif not reply[2] or reply[2].ok ~= false then
+					fail(where, `the server did not refuse {label} on a save with no Insight`)
+				elseif
+					rankCount(reply[1].ranks) ~= 0
+					or reply[1].insight ~= 0
+					or reply[1].daoSeals ~= base.daoSeals
+				then
+					fail(where, `{label} changed the tree or the seals`)
+				end
+			end
+			-- Unknown actions and non-string actions get no reply and change nothing.
+			local before = #replies
+			ltask.wait(2 / TIME_SCALE)
+			asClient(function()
+				action:FireServer("GrantInsight", 999)
+				action:FireServer({ "BuyNode" }, "dao_heart")
+			end)
+			ltask.wait(0.2)
+			if #replies ~= before then
+				fail(where, "the server answered an unknown Rebirth action")
+			end
+		end
+		connection:Disconnect()
+
+		-- The scroll, fed a snapshot with Insight to spend.
+		if tree and type(base) == "table" then
+			local gateBefore = S[player].attrs[INTRO_FINISHED]
+			METHODS.SetAttribute(player, INTRO_FINISHED, true)
+			mutedRemotes[sync] = true
+			local sent: { { any } } = {}
+			local watch = signalOf(action, "OnServerEvent"):Connect(function(_, kind, argument, extra)
+				table.insert(sent, { kind, argument, extra })
+			end)
+			asClient(function()
+				METHODS.SetAttribute(player, "ActivePanel", "DaoTree")
+			end)
+			ltask.wait(SETTLE)
+			checkPanels("open DaoTree (dao tree)", "DaoTree")
+			local snapshot = copyAcrossBoundary(base)
+			snapshot.count, snapshot.daoSeals, snapshot.bestStage = 3, 40, 60
+			snapshot.ranks = { dao_heart = 3, full_granary = 2 }
+			snapshot.insight = tree.insight(40, snapshot.ranks)
+			snapshot.canRespec = true
+			toClient(sync, snapshot)
+			ltask.wait(0.05)
+
+			local nodes, strokes = 0, 0
+			for _, inst in METHODS.GetChildren(treeFrame) do
+				local name = S[inst].name
+				if string.sub(name, 1, 5) == "Node_" then
+					nodes += 1
+					local node = tree.get(string.sub(name, 6))
+					local hanzi = METHODS.FindFirstChild(inst, "Hanzi")
+					local rank = METHODS.FindFirstChild(inst, "Rank")
+					local title = METHODS.FindFirstChild(inst, "NodeName")
+					if not (node and hanzi and rank and title) then
+						fail(where, `{name} is not a DaoTreeConfig node with Hanzi / Rank / NodeName`)
+					else
+						if hanzi.Text ~= node.hanzi or title.Text ~= node.name then
+							fail(where, `{name} shows {hanzi.Text} / {title.Text}`)
+						end
+						local owned = snapshot.ranks[node.id] or 0
+						if rank.Text ~= `{owned}/{#node.costs}` then
+							fail(where, `{name} shows rank {rank.Text}, expected {owned}/{#node.costs}`)
+						end
+						measureText(where, `{node.id} hanzi`, hanzi, 26)
+						measureText(where, `{node.id} name`, title, 15)
+						measureText(where, `{node.id} rank`, rank, 15)
+					end
+				elseif string.sub(name, 1, 5) == "Brush" then
+					strokes += 1
+				end
+			end
+			if nodes ~= #tree.NODES then
+				fail(where, `the scroll draws {nodes} nodes for {#tree.NODES} in DaoTreeConfig`)
+			end
+			if strokes ~= (#tree.NODES - 1) * 2 then
+				fail(where, `the scroll draws {strokes} brush passes, expected two per link ({(#tree.NODES - 1) * 2})`)
+			end
+			local insight = METHODS.FindFirstChild(gui, "Insight", true)
+			if not insight or not string.find(insight.Text, `Insight {snapshot.insight}`, 1, true) then
+				fail(where, `the scroll does not show the Insight left ({insight and insight.Text})`)
+			end
+
+			-- Select the head start node: locked behind nothing here (Dao Heart is owned), so it can be bought.
+			local headButton = METHODS.FindFirstChild(treeFrame, "Node_past_life")
+			local buy = METHODS.FindFirstChild(gui, "Comprehend", true)
+			local respec = METHODS.FindFirstChild(gui, "Respec", true)
+			local nextLine = METHODS.FindFirstChild(gui, "DetailNext", true)
+			if not (headButton and buy and respec and nextLine) then
+				fail(where, "Node_past_life, Comprehend, Respec or DetailNext is missing")
+			else
+				asClient(function()
+					fireIfExists(headButton, "Activated", nil, 1)
+				end)
+				ltask.wait(0.05)
+				local head = tree.get("past_life")
+				if not string.find(nextLine.Text, `costs {head.costs[1]} Insight`, 1, true) then
+					fail(where, `the detail does not show the head start's cost ({nextLine.Text})`)
+				end
+				if not string.find(nextLine.Text, tree.describe(head, 1), 1, true) then
+					fail(where, `the detail does not describe the head start's next rank ({nextLine.Text})`)
+				end
+				asClient(function()
+					fireIfExists(buy, "Activated", nil, 1)
+				end)
+				ltask.wait(0.05)
+				local last = sent[#sent]
+				if not last or last[1] ~= "BuyNode" or last[2] ~= "past_life" or last[3] ~= nil then
+					fail(where, "Comprehend does not send BuyNode with just the node id")
+				end
+				-- A node the player can not afford sends nothing.
+				local count = #sent
+				local poor = copyAcrossBoundary(snapshot)
+				poor.daoSeals, poor.insight = tree.spent(snapshot.ranks), 0
+				toClient(sync, poor)
+				ltask.wait(0.05)
+				asClient(function()
+					fireIfExists(buy, "Activated", nil, 1)
+				end)
+				ltask.wait(0.05)
+				if #sent ~= count then
+					fail(where, "Comprehend sends a purchase the player has no Insight for")
+				end
+				-- Respec needs a second press, and is not offered when the server says it is used.
+				toClient(sync, snapshot)
+				ltask.wait(0.05)
+				count = #sent
+				asClient(function()
+					fireIfExists(respec, "Activated", nil, 1)
+				end)
+				ltask.wait(0.05)
+				if #sent ~= count then
+					fail(where, "the first Respec press already sends the respec")
+				end
+				asClient(function()
+					fireIfExists(respec, "Activated", nil, 1)
+				end)
+				ltask.wait(0.05)
+				if #sent ~= count + 1 or sent[#sent][1] ~= "Respec" then
+					fail(where, "the second Respec press does not send Respec")
+				end
+				local used = copyAcrossBoundary(snapshot)
+				used.canRespec = false
+				toClient(sync, used)
+				ltask.wait(0.05)
+				count = #sent
+				asClient(function()
+					fireIfExists(respec, "Activated", nil, 1)
+					fireIfExists(respec, "Activated", nil, 1)
+				end)
+				ltask.wait(0.05)
+				if #sent ~= count then
+					fail(where, "Respec is sent although the server says it is used up")
+				end
+			end
+
+			watch:Disconnect()
+			asClient(function()
+				METHODS.SetAttribute(player, "ActivePanel", "Battle")
+			end)
+			ltask.wait(SETTLE)
+			toClient(sync, base)
+			ltask.wait(0.05)
+			mutedRemotes[sync] = nil
+			METHODS.SetAttribute(player, INTRO_FINISHED, gateBefore)
+		end
+	end
+end
+
 -- 5a. Heavenly Tribulation Ladder: one rung per realm in Shared/Realms, the current one marked, a sane ETA
 -- with no Qi income, legible hanzi, and the climber going up a rung when a breakthrough lands.
 phase("realm ladder")

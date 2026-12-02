@@ -53,6 +53,7 @@ local CONFIRM_SECONDS = 5
 local snapshot: Snapshot? = nil
 local selected: string = DaoTreeConfig.NODES[1].id
 local noticeToken = 0
+local noticeActive = false
 local confirmingRespec = false
 local confirmToken = 0
 
@@ -326,9 +327,9 @@ local detailNext = label(detail, "", {
 	TextSize = 15,
 })
 
-local buyButton = textButton(body, "Comprehend", Vector2.new(230, 40), UDim2.fromOffset(16, 524))
+local buyButton = textButton(body, "Comprehend", Vector2.new(224, 40), UDim2.fromOffset(16, 524))
 local respecButton = textButton(body, "Respec", Vector2.new(180, 40), UDim2.new(1, -196, 0, 524))
-local backButton = textButton(body, "BackToRebirth", Vector2.new(120, 40), UDim2.new(0.5, -54, 0, 524))
+local backButton = textButton(body, "BackToRebirth", Vector2.new(140, 40), UDim2.fromOffset(248, 524))
 backButton.Text = "Rebirth"
 
 -- Rendering -------------------------------------------------------------------------------------------
@@ -341,17 +342,16 @@ end
 local function showNotice(notice: RebirthRemotes.Notice)
 	noticeToken += 1
 	local token = noticeToken
+	noticeActive = true
 	insightLabel.Text = notice.text
 	insightLabel.TextColor3 = if notice.ok then JADE else CINNABAR
 	task.delay(NOTICE_SECONDS, function()
 		if noticeToken == token then
-			noticeToken += 1
+			noticeActive = false
 			render()
 		end
 	end)
 end
-
-local noticeShownAt = -1
 
 render = function()
 	local s = snapshot
@@ -359,8 +359,7 @@ render = function()
 	local seals = if s then s.daoSeals else 0
 	local insight = if s then s.insight else 0
 
-	if noticeShownAt ~= noticeToken then
-		noticeShownAt = noticeToken
+	if not noticeActive then
 		insightLabel.TextColor3 = INK_SOFT
 		insightLabel.Text = if s
 			then `Insight {insight}  ·  {seals} Dao Seal{if seals == 1 then "" else "s"} earned`

@@ -37,7 +37,7 @@ end
 -- A Dao Tree effect total (see DaoTreeConfig.effects); 0 when the player has none.
 function RebirthBonus.getEffect(player: Player, kind: DaoTreeConfig.EffectKind): number
 	local owned = effects[player]
-	local value = if owned then owned[kind] else nil
+	local value: number? = if owned then (owned :: { [string]: number })[kind] else nil
 	return if value and value == value and value > 0 and value < math.huge then value else 0
 end
 
@@ -52,11 +52,11 @@ function RebirthBonus.getQi(player: Player): number
 end
 
 function RebirthBonus.setTree(player: Player, ranks: DaoTreeConfig.Ranks)
-	local before = effects[player]
+	local before = effects[player] :: { [string]: number }?
 	local after = DaoTreeConfig.effects(ranks)
 	effects[player] = after
-	for _, kind in DaoTreeConfig.EFFECT_KINDS do
-		if (if before then before[kind] else 0) ~= after[kind] then
+	for kind, value in after :: { [string]: number } do
+		if value ~= (if before then before[kind] else 0) then
 			for _, listener in listeners do
 				task.spawn(listener, player)
 			end

@@ -61,7 +61,7 @@ local function buildSnapshot(player: Player, save: SaveData): RebirthRemotes.Sna
 		bestStage = save.bestStage,
 		multiplier = RebirthConfig.getMultiplier(save.daoSeals),
 		highestCleared = cleared,
-		requiredStage = RebirthConfig.REQUIRED_STAGE,
+		requiredStage = RebirthConfig.rebirthStage(save.runStart),
 		sealsOnRebirth = RebirthConfig.sealsGranted(save.daoSeals, yield.total),
 		recordSeals = yield.record,
 		runStart = save.runStart,
@@ -110,13 +110,7 @@ local function rebirth(player: Player, save: SaveData)
 	local yield = RebirthConfig.sealsForRebirth(fromStage, save.bestStage, save.runStart)
 	local seals = yield.total
 	if seals <= 0 then
-		reply(
-			player,
-			false,
-			if fromStage >= RebirthConfig.REQUIRED_STAGE
-				then `Clear Stage {save.runStart + 1} first: this life has not passed its head start.`
-				else `Clear Stage {RebirthConfig.REQUIRED_STAGE} to earn a Rebirth.`
-		)
+		reply(player, false, `Clear Stage {RebirthConfig.rebirthStage(save.runStart)} to earn a Rebirth.`)
 		return
 	end
 	-- A rebirth that can add no seals would only throw the run away.

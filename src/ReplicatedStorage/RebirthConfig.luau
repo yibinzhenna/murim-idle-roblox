@@ -12,7 +12,7 @@
 -- compounding. Enemies grow x1.16 per stage and 1.05 ^ 3 = 1.158, so three seals offset one stage.
 -- Insight (DaoTreeConfig): the same seals are also spent on the 悟道 Dao Tree; spending never lowers the bonus.
 -- A rebirth with the Rebirth Head Start node restarts at `runStart` instead of stage 0; the stages skipped
--- pay no stage seals, so a head start can not be rebirthed from again for free.
+-- pay no stage seals and the next rebirth needs REQUIRED_STAGE stages cleared past it.
 -- Curve picked with `lune run tools/verify/storybalance.luau --rebirth`.
 
 local DaoTreeConfig = require(script.Parent.DaoTreeConfig)
@@ -114,13 +114,19 @@ function RebirthConfig.recordSeals(highestCleared: number, bestStage: number): n
 	return math.min(seals, RebirthConfig.MAX_SEALS_PER_REBIRTH)
 end
 
+-- The first stage a run that started at `runStart` may rebirth from: REQUIRED_STAGE stages into the run, so a
+-- head start can not be rebirthed from again after a stage or two.
+function RebirthConfig.rebirthStage(runStart: number?): number
+	return clearedStage(runStart or 0) + RebirthConfig.REQUIRED_STAGE
+end
+
 -- What a rebirth at `highestCleared` grants a player whose record is `bestStage` and whose run started at
--- `runStart`. Only stages cleared this run pay stage seals; nothing is paid until one is cleared.
+-- `runStart`. Only stages cleared this run pay stage seals.
 function RebirthConfig.sealsForRebirth(highestCleared: number, bestStage: number, runStart: number?): Yield
 	local cleared = clearedStage(highestCleared)
 	local start = clearedStage(runStart or 0)
 	local stage = RebirthConfig.stageSeals(cleared)
-	if stage <= 0 or cleared <= start then
+	if stage <= 0 or cleared < RebirthConfig.rebirthStage(start) then
 		return { stage = 0, record = 0, total = 0 }
 	end
 	if start > 0 then

@@ -25,7 +25,13 @@ export type Node = {
 }
 
 export type Ranks = { [string]: number }
-export type Effects = { [EffectKind]: number }
+export type Effects = {
+	qiRate: number,
+	idleSpoils: number,
+	offlineCap: number,
+	spd: number,
+	headStart: number,
+}
 
 export type SaveData = {
 	ranks: Ranks,
@@ -35,12 +41,14 @@ export type SaveData = {
 
 local HOUR = 60 * 60
 
+local EFFECT_KINDS: { EffectKind } = { "qiRate", "idleSpoils", "offlineCap", "spd", "headStart" }
+
 local DaoTreeConfig = {
 	MAX_REBIRTH_COUNT = 1e6,
-	EFFECT_KINDS = { "qiRate", "idleSpoils", "offlineCap", "spd", "headStart" } :: { EffectKind },
+	EFFECT_KINDS = EFFECT_KINDS,
 }
 
-DaoTreeConfig.NODES = {
+local NODES: { Node } = {
 	{
 		id = "dao_heart",
 		name = "Dao Heart",
@@ -49,7 +57,7 @@ DaoTreeConfig.NODES = {
 		perRank = 0.10,
 		costs = { 1, 2, 3 },
 		x = 0.5,
-		y = 0.1,
+		y = 0,
 	},
 	{
 		id = "deep_breath",
@@ -59,8 +67,8 @@ DaoTreeConfig.NODES = {
 		perRank = 0.15,
 		costs = { 3, 4, 5, 6, 7 },
 		requires = "dao_heart",
-		x = 0.17,
-		y = 0.38,
+		x = 0,
+		y = 0.36,
 	},
 	{
 		id = "long_seclusion",
@@ -70,8 +78,8 @@ DaoTreeConfig.NODES = {
 		perRank = 2 * HOUR,
 		costs = { 4, 6, 8, 10 },
 		requires = "deep_breath",
-		x = 0.17,
-		y = 0.66,
+		x = 0,
+		y = 0.68,
 	},
 	{
 		id = "heaven_and_earth",
@@ -81,8 +89,8 @@ DaoTreeConfig.NODES = {
 		perRank = 0.50,
 		costs = { 25 },
 		requires = "long_seclusion",
-		x = 0.17,
-		y = 0.92,
+		x = 0,
+		y = 1,
 	},
 	{
 		id = "past_life",
@@ -93,7 +101,7 @@ DaoTreeConfig.NODES = {
 		costs = { 5, 8, 12, 16, 20 },
 		requires = "dao_heart",
 		x = 0.5,
-		y = 0.52,
+		y = 0.5,
 	},
 	{
 		id = "full_granary",
@@ -103,8 +111,8 @@ DaoTreeConfig.NODES = {
 		perRank = 0.20,
 		costs = { 2, 3, 4, 5, 6 },
 		requires = "dao_heart",
-		x = 0.83,
-		y = 0.38,
+		x = 1,
+		y = 0.36,
 	},
 	{
 		id = "swift_step",
@@ -114,8 +122,8 @@ DaoTreeConfig.NODES = {
 		perRank = 0.02,
 		costs = { 3, 5, 7, 9, 11 },
 		requires = "full_granary",
-		x = 0.83,
-		y = 0.66,
+		x = 1,
+		y = 0.68,
 	},
 	{
 		id = "myriad_treasures",
@@ -125,10 +133,11 @@ DaoTreeConfig.NODES = {
 		perRank = 1.00,
 		costs = { 25 },
 		requires = "swift_step",
-		x = 0.83,
-		y = 0.92,
+		x = 1,
+		y = 1,
 	},
-} :: { Node }
+}
+DaoTreeConfig.NODES = NODES
 
 local byId: { [string]: Node } = {}
 for _, node in DaoTreeConfig.NODES do
@@ -178,13 +187,11 @@ end
 
 -- Every effect kind, summed over the ranks owned (0 when nothing is owned).
 function DaoTreeConfig.effects(ranks: Ranks): Effects
-	local totals: Effects = {}
-	for _, kind in DaoTreeConfig.EFFECT_KINDS do
-		totals[kind] = 0
-	end
+	local totals: Effects = { qiRate = 0, idleSpoils = 0, offlineCap = 0, spd = 0, headStart = 0 }
+	local byKind = totals :: { [string]: number }
 	for _, node in DaoTreeConfig.NODES do
 		local rank = math.min(ranks[node.id] or 0, #node.costs)
-		totals[node.effect] += rank * node.perRank
+		byKind[node.effect] += rank * node.perRank
 	end
 	return totals
 end
@@ -265,7 +272,8 @@ function DaoTreeConfig.sanitize(raw: unknown, daoSeals: number): SaveData
 			end
 		end
 	end
-	if DaoTreeConfig.spent(ranks) > math.floor(daoSeals) then
+	local seals = if isFinite(daoSeals) then math.floor(daoSeals) else 0
+	if DaoTreeConfig.spent(ranks) > seals then
 		ranks = {}
 	end
 	local respecAt = -1

@@ -13,10 +13,16 @@ local fs = require("@lune/fs")
 local luau = require("@lune/luau")
 local process = require("@lune/process")
 
-local function load(path: string): any
-	return luau.load(fs.readFile(`src/ReplicatedStorage/{path}.luau`), { debugName = path })()
-end
-local Config = load("RebirthConfig")
+local DaoTree = luau.load(fs.readFile("src/ReplicatedStorage/DaoTreeConfig.luau"), { debugName = "DaoTreeConfig" })()
+local Config = luau.load(fs.readFile("src/ReplicatedStorage/RebirthConfig.luau"), {
+	debugName = "RebirthConfig",
+	environment = {
+		script = { Parent = { DaoTreeConfig = "DaoTreeConfig" } },
+		require = function(): any
+			return DaoTree
+		end,
+	},
+})()
 -- BattleConfig needs the Roblox tree to load; the one number used here is read from its source.
 local battleSource = fs.readFile("src/ReplicatedStorage/BattleConfig.luau")
 local STAGE_ENEMY_GROWTH = tonumber(string.match(battleSource, "STAGE_ENEMY_GROWTH = ([%d%.]+)"))
@@ -241,7 +247,10 @@ local function sanitized(raw: any, count: number, seals: number, best: number, w
 	for _ in save do
 		keys += 1
 	end
-	equal(keys, 4, `{what}: saved key count`)
+	equal(keys, 6, `{what}: saved key count`)
+	check(type(save.dao) == "table" and type(save.dao.ranks) == "table", `{what}: dao tree missing`)
+	check(next(save.dao.ranks) == nil or raw.dao ~= nil, `{what}: dao ranks appeared from nowhere`)
+	check(save.runStart >= 0 and save.runStart <= math.max(0, save.bestStage - 1), `{what}: runStart {save.runStart}`)
 	-- A second load (and a third) must change nothing: the conversion runs once.
 	local again = Config.sanitize(Config.sanitize(save))
 	check(

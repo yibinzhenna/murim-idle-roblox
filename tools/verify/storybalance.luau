@@ -124,7 +124,9 @@ end
 -- Sect Rebirth careers (--rebirth) ---------------------------------------------------------------
 
 type Curve = {
-	seals: (cleared: number, best: number) -> number,
+	seals: (cleared: number, best: number, runStart: number) -> number,
+	-- The stage a rebirth restarts from (Rebirth Head Start), given the seals and the record after it.
+	restart: ((total: number, best: number) -> number)?,
 	multiplier: (total: number) -> number,
 	cap: number,
 }
@@ -193,7 +195,7 @@ local function rebirthReport(maxHours: number)
 
 	local function career(curve: Curve, shouldRebirth: (Run) -> boolean): ({ [number]: Hit }, { [number]: Hit })
 		local random = seeded(20261201)
-		local seconds, total, best, rebirths = 0, 0, 0, 0
+		local seconds, total, best, rebirths, runStart = 0, 0, 0, 0, 0
 		local cleared, level, xp, wave = 0, 1, 0, 1
 		local lastClear, arenaRecord, storyline = 0, 0, 0
 		local multiplier = curve.multiplier(total)
@@ -262,13 +264,14 @@ local function rebirthReport(maxHours: number)
 				end
 				tryBoss = leveled
 			end
-			local gain = curve.seals(cleared, best)
+			local gain = curve.seals(cleared, best, runStart)
 			if gain > 0 and shouldRebirth({ cleared = cleared, best = best, stall = seconds - lastClear }) then
 				total = math.min(total + gain, curve.cap)
 				best = math.max(best, cleared)
 				rebirths += 1
 				multiplier = curve.multiplier(total)
-				cleared, level, xp, wave = 0, 1, 0, 1
+				runStart = if curve.restart then curve.restart(total, best) else 0
+				cleared, level, xp, wave = runStart, 1, 0, 1
 				seconds += CEREMONY_SECONDS
 				lastClear = seconds
 				tryBoss = true
@@ -289,10 +292,29 @@ local function rebirthReport(maxHours: number)
 	}
 	local after: Curve = {
 		seals = function(cleared: number, best: number): number
-			return RebirthConfig.sealsForRebirth(cleared, best).total
+			return RebirthConfig.sealsForRebirth(cleared, best, 0).total
 		end,
 		multiplier = RebirthConfig.getMultiplier,
 		cap = RebirthConfig.MAX_DAO_SEALS,
+	}
+	-- The same rules for a player who buys Rebirth Head Start (and the Dao Heart rank it needs) as soon as the
+	-- Insight is there. The tree's Qi / spoils / SPD nodes are not simulated.
+	local DaoTreeConfig = load(replicated.DaoTreeConfig)
+	local headStart: Curve = {
+		seals = function(cleared: number, best: number, runStart: number): number
+			return RebirthConfig.sealsForRebirth(cleared, best, runStart).total
+		end,
+		multiplier = RebirthConfig.getMultiplier,
+		cap = RebirthConfig.MAX_DAO_SEALS,
+		restart = function(total: number, best: number): number
+			local ranks = { dao_heart = 0, past_life = 0 }
+			for _, id in { "dao_heart", "past_life", "past_life", "past_life", "past_life", "past_life" } do
+				if DaoTreeConfig.canBuy(ranks, total, id) then
+					ranks[id] += 1
+				end
+			end
+			return DaoTreeConfig.headStartStage(ranks, best)
+		end,
 	}
 	local function pastRecord(stages: number): (Run) -> boolean
 		return function(run: Run): boolean
@@ -328,7 +350,7 @@ local function rebirthReport(maxHours: number)
 	)
 	for _, track in { "arena record", "storyline" } do
 		print(`\n{track}                          stage 30               stage 60               stage 90`)
-		for _, entry in { { "before", before }, { "after ", after } } do
+		for _, entry in { { "before", before }, { "after ", after }, { "+head ", headStart } } do
 			for _, habit in habits do
 				local arenaHits, storyHits = career(entry[2], habit[2])
 				local hits = if track == "storyline" then storyHits else arenaHits
