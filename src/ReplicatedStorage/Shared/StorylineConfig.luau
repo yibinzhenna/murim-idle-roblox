@@ -4,7 +4,8 @@
 -- StorylineActI).
 -- Act II "Shadow Bamboo Valley": stages 11-15, unlocked once Act I is cleared. Act III "Tang Clan Citadel": stages
 -- 16-20 (data in StorylineActIII), unlocked once Act II is cleared. Act IV "Blood Lotus Rising": stages 21-25
--- (data in StorylineActIV), unlocked once Act III is cleared. Stage indexes are global so
+-- (data in StorylineActIV), unlocked once Act III is cleared. Act V "The Regent's Seal": stages 26-30 (data in
+-- StorylineActV), unlocked once Act IV is cleared. Stage indexes are global so
 -- progress stays a single `highestStage`. Pure data + helpers shared by StorylineService (authoritative) and StorylineUI (display only).
 -- Saved as the optional profile key `storyline` (see `sanitize`).
 
@@ -13,6 +14,7 @@ local EconomyConfig = require(script.Parent.Parent.EconomyConfig)
 local StorylineActI = require(script.Parent.StorylineActI)
 local StorylineActIII = require(script.Parent.StorylineActIII)
 local StorylineActIV = require(script.Parent.StorylineActIV)
+local StorylineActV = require(script.Parent.StorylineActV)
 
 export type Side = "ally" | "enemy" | "narrator"
 
@@ -106,6 +108,7 @@ StorylineConfig.Acts = {
 	{ number = 2, numeral = "II", title = "Shadow Bamboo Valley", glyph = "竹影", firstStage = 11, lastStage = 15 },
 	StorylineActIII.act,
 	StorylineActIV.act,
+	StorylineActV.act,
 } :: { Act }
 
 -- Ally speakers reuse the uploaded starter sprites.
@@ -160,6 +163,9 @@ for _, episode in StorylineActIII.episodes do
 	table.insert(StorylineConfig.Episodes, episode)
 end
 for _, episode in StorylineActIV.episodes do
+	table.insert(StorylineConfig.Episodes, episode)
+end
+for _, episode in StorylineActV.episodes do
 	table.insert(StorylineConfig.Episodes, episode)
 end
 
@@ -351,6 +357,9 @@ for _, spec in StorylineActIII.specs do
 	table.insert(SPECS, spec)
 end
 for _, spec in StorylineActIV.specs do
+	table.insert(SPECS, spec)
+end
+for _, spec in StorylineActV.specs do
 	table.insert(SPECS, spec)
 end
 

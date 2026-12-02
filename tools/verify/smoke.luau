@@ -3504,11 +3504,11 @@ do
 		asClient(function()
 			techniquesModule = requireModule(METHODS.FindFirstChild(shared, "Techniques"))
 		end)
-		if not actFour or config.Acts[#config.Acts] ~= actFour then
-			fail(where, "Act IV is not the last registered act")
+		if not actFour or config.Acts[4] ~= actFour then
+			fail(where, "Act IV is not the fourth registered act")
 		else
 			local first, last = actFour.firstStage, actFour.lastStage
-			if first ~= actThree.lastStage + 1 or last ~= config.STAGE_COUNT then
+			if first ~= actThree.lastStage + 1 or last ~= 25 then
 				fail(where, `Act IV covers stages {first}-{last} of {config.STAGE_COUNT}`)
 			elseif last - first ~= actThree.lastStage - actThree.firstStage then
 				fail(where, "Act IV does not have Act III's stage count")
@@ -3524,7 +3524,7 @@ do
 				config.isStageUnlocked(progress(first - 1), first + 1) or config.isStageUnlocked(progress(0), last)
 			then
 				fail(where, "an Act IV stage opens before the one before it is cleared")
-			elseif config.sanitize({ highestStage = 999 }).highestStage ~= last then
+			elseif config.sanitize({ highestStage = 999 }).highestStage ~= config.STAGE_COUNT then
 				fail(where, "saved progress is not clamped to the last stage")
 			elseif
 				config.sanitize({ highestStage = last, seenEpisodes = { bl_ep4 = true } }).seenEpisodes.bl_ep4 ~= true
@@ -3644,6 +3644,164 @@ do
 			end
 			if not string.find(cliffhanger, "seal", 1, true) or not string.find(cliffhanger, "Regent", 1, true) then
 				fail(where, "Act IV must end on the Regent's seal")
+			end
+		end
+
+		-- Act V "The Regent's Seal": the last act, gated behind Act IV. The palace gate and Mei Lan's tally, the
+		-- rival's duel-then-truce, the Lotus under the Regent's seal with a two-turn telegraph, a second Mei Lan
+		-- memory, and the sworn blade's two-form finale that ends on the Regent himself.
+		where = "story act v"
+		local actFive = config.getAct(5)
+		if not actFour or not actFive or config.Acts[#config.Acts] ~= actFive then
+			fail(where, "Act V is not the last registered act")
+		else
+			local first, last = actFive.firstStage, actFive.lastStage
+			if first ~= actFour.lastStage + 1 or first ~= 26 or last ~= 30 or last ~= config.STAGE_COUNT then
+				fail(where, `Act V covers stages {first}-{last} of {config.STAGE_COUNT}`)
+			end
+			local function progress(highest: number)
+				return { highestStage = highest, seenEpisodes = {} }
+			end
+			if config.isActUnlocked(progress(first - 2), 5) or config.isStageUnlocked(progress(first - 2), first) then
+				fail(where, "Act V opens before Act IV's finale is cleared")
+			elseif not config.isStageUnlocked(progress(first - 1), first) then
+				fail(where, "clearing Act IV does not open Act V's first stage")
+			elseif
+				config.isStageUnlocked(progress(first - 1), first + 1) or config.isStageUnlocked(progress(0), last)
+			then
+				fail(where, "an Act V stage opens before the one before it is cleared")
+			elseif
+				config.sanitize({ highestStage = last, seenEpisodes = { rs_ep4 = true } }).seenEpisodes.rs_ep4 ~= true
+			then
+				fail(where, "an Act V episode cannot be marked seen")
+			end
+			local nextStage = first
+			for _, episode in config.Episodes do
+				if episode.actNumber == 5 then
+					for _, line in episode.opening do
+						checkLine(episode.id, line)
+					end
+					if episode.firstStage ~= nextStage or episode.lastStage < episode.firstStage then
+						fail(where, `episode {episode.id} does not continue from stage {nextStage}`)
+					end
+					nextStage = episode.lastStage + 1
+				end
+			end
+			if nextStage ~= last + 1 then
+				fail(where, `Act V episodes cover stages up to {nextStage - 1}, expected {last}`)
+			end
+			-- Memory episode #2, the night of the betrayal: stage 29's own episode, Mei Lan and Tianyu only.
+			local memory = config.getEpisodeForStage(first + 3)
+			local meiLines = 0
+			for _, line in memory.opening do
+				if line.side == "enemy" then
+					fail(where, "the betrayal memory has an enemy speaker")
+				elseif line.portrait == "mei_lan" then
+					meiLines += 1
+				end
+			end
+			if memory.firstStage ~= first + 3 or memory.lastStage ~= first + 3 or meiLines < 3 then
+				fail(where, `stage {first + 3} does not open on a Mei Lan memory ({meiLines} lines of hers)`)
+			end
+			-- Stage 26: Mei Lan recognises her token.
+			local tokenScene = false
+			for _, line in config.getStage(first).intro do
+				if line.portrait == "mei_lan" and string.find(line.text, "tally", 1, true) then
+					tokenScene = true
+				end
+			end
+			if not tokenScene then
+				fail(where, `Mei Lan does not recognise the tally in stage {first}`)
+			end
+			local previousPower = config.recommendedPower(first - 1)
+			local freeUnits = 0
+			local heroRoster: any = nil
+			asClient(function()
+				heroRoster = requireModule(findPath(game, "ReplicatedStorage/HeroRoster"))
+			end)
+			for index = first, last do
+				local stage = config.getStage(index)
+				local source = `stage {index}`
+				for _, line in stage.intro do
+					checkLine(source, line)
+				end
+				checkLine(source, stage.victory)
+				checkLine(source, stage.defeat)
+				for _, line in stage.outro do
+					checkLine(source, line)
+				end
+				if config.getVersusLine(stage).side ~= "ally" then
+					fail(where, `{source}: no ally line for the VS card`)
+				end
+				local technique = techniquesModule.ByBoss[stage.boss.id]
+				if not technique or technique.english ~= stage.boss.skill then
+					fail(where, `{source}: {stage.boss.id} has no ByBoss technique named "{stage.boss.skill}"`)
+				end
+				if #stage.minions ~= #config.getStage(index - 5).minions then
+					fail(where, `{source}: squad size differs from Act IV's stage {index - 5}`)
+				end
+				local rewards, before = stage.rewards, config.getStage(index - 5).rewards
+				if rewards.edicts < before.edicts or rewards.coins <= before.coins or rewards.gems <= before.gems then
+					fail(where, `{source}: first-clear rewards do not step up from Act IV`)
+				elseif rewards.edicts > 8 or rewards.coins > 3 * before.coins or rewards.gems > 3 * before.gems then
+					fail(where, `{source}: first-clear rewards jump too far past Act IV`)
+				end
+				local shards = rewards.shards
+				if shards then
+					freeUnits += 1
+					local hero = heroRoster.getHero(shards.heroId)
+					if not hero or hero.rarity == "Mythic" or shards.amount ~= 15 then
+						fail(
+							where,
+							`{source} grants {shards.amount} {shards.heroId} shards: unknown, top rarity or not 15`
+						)
+					end
+				end
+				-- Each stage asks for more power than the last, by no more than Act IV's cap.
+				local power = config.recommendedPower(index)
+				local step = power / previousPower
+				if step <= 1 or step > 1.35 then
+					fail(where, string.format("%s: recommended power steps x%.2f from the stage before", source, step))
+				end
+				previousPower = power
+				table.insert(
+					measurements,
+					string.format("%-34s rec. power %d (x%.2f)", `{where}: stage {index}`, power, step)
+				)
+			end
+			if freeUnits > 1 then
+				fail(where, `Act V grants {freeUnits} free units, at most one is allowed`)
+			end
+			if config.getStage(first + 1).boss.id ~= "bai_wuchen" then
+				fail(where, "the duel-then-truce stage is not Bai Wuchen's")
+			end
+			local truce = ""
+			for _, line in config.getStage(first + 1).outro do
+				truce ..= line.text
+			end
+			if not string.find(truce, "truce", 1, true) then
+				fail(where, "Bai Wuchen's duel does not end in a truce")
+			end
+			local remnant = config.getStage(first + 2).boss
+			local reveal = techniquesModule.ByBoss[remnant.id]
+			if remnant.faction ~= "blood" or not reveal or reveal.chargeTurns ~= 2 then
+				fail(where, `{remnant.id} is not a Blood Lotus remnant with a two-turn telegraph`)
+			end
+			local finalBoss = config.getStage(last).boss
+			local ultimate = techniquesModule.ByBoss[finalBoss.id]
+			if finalBoss.id ~= "sworn_blade_gu_canghai" then
+				fail(where, `the Act V finale boss is {finalBoss.id}`)
+			elseif not ultimate or ultimate.chargeTurns ~= 2 then
+				fail(where, "the sworn blade's technique is not a two-turn telegraph")
+			elseif techniquesModule.PHASE_TWO_HP ~= 0.5 then
+				fail(where, "bosses no longer enter their second form at half health")
+			end
+			local cliffhanger = ""
+			for _, line in config.getStage(last).outro do
+				cliffhanger ..= line.text
+			end
+			if not string.find(cliffhanger, "Seal", 1, true) or not string.find(cliffhanger, "Nephew", 1, true) then
+				fail(where, "Act V must end on the opened seal and the Regent's own voice")
 			end
 		end
 
@@ -3819,7 +3977,7 @@ do
 			end
 		end
 		-- Each act's final boss lands with a flourish of their own.
-		for actNumber, piece in { "Petal", "Leaf", "Mist", "Lotus" } do
+		for actNumber, piece in { "Petal", "Leaf", "Mist", "Lotus", "Talisman" } do
 			local finalBoss = config.getStage(config.getAct(actNumber).lastStage).boss
 			local finished: boolean? = nil
 			spawnIn(clientCtx, function()
@@ -4092,7 +4250,7 @@ do
 		for _, remote in S[S[storySync].parent].children do
 			mutedRemotes[remote] = true
 		end
-		-- The newest act's finale (Act IV).
+		-- The newest act's finale (Act V).
 		local act = config.Acts[#config.Acts]
 		local finale = act.lastStage
 		local stage = config.getStage(finale)

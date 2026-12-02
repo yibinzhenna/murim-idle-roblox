@@ -161,6 +161,12 @@ Techniques.ByBoss = {
 	ledger_keeper_qiu = boss("朱筆判", "Red Ink Verdict", "stun", 1.6, 1),
 	jailer_sha = boss("鐵蓮鎖", "Iron Lotus Chain", "sweep", 0.95, 1),
 	matriarch_yin_furong = boss("血蓮盛放", "Blood Lotus in Full Bloom", "sweep", 1.25, 2),
+	-- Storyline Act V (Bai Wuchen again). The Censor's is the reveal: two turns gathering the Lotus under
+	-- the Regent's seal, then a blow that leaves her enraged.
+	captain_han_lie = boss("朱門箭雨", "Vermilion Gate Volley", "sweep", 0.95, 1),
+	censor_yin_suhe = boss("龍印血蓮", "Lotus Under Dragon Seal", "rage", 1.7, 2),
+	chamberlain_gao = boss("睡蓮敬酒", "Sleeping Lotus Toast", "stun", 1.6, 1),
+	sworn_blade_gu_canghai = boss("封天誓斬", "Oath That Seals Heaven", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
