@@ -6,7 +6,7 @@
 	every other character a key into that sprite's palette. `render` draws the grid with plain Frames (runs
 	of one colour are merged), so no asset id or EditableImage is needed.
 
-	HeroSpriteAssets.CreateSpriteLabel returns one of these for a hero id listed here, so every hero view
+	HeroSpriteAssets.CreateHeroFigure returns one of these for a hero id listed here, so every hero view
 	(Heroes panel, Summoning Hall, arena) shows it without knowing the difference. An uploaded sprite can
 	replace one later: register the id in HeroSpriteAssets.Sprites and delete its entry here.
 ]]

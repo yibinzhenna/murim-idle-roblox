@@ -1376,6 +1376,8 @@ local function renderSlots()
 	end
 end
 
+local MAX_BOND_SLIPS = 4
+
 local function renderActiveBonds()
 	clear(bondPills)
 	local ids: { string } = {}
@@ -1392,7 +1394,13 @@ local function renderActiveBonds()
 		}, "parchment", "soft")
 		return
 	end
+	-- The box holds four slips (two rows). A fifth bond (two sects, two styles and a sworn bond) folds the
+	-- last slip into a pointer to the Bonds list, which shows every one.
+	local shown = if #active > MAX_BOND_SLIPS then MAX_BOND_SLIPS - 1 else #active
 	for order, bond in active do
+		if order > shown then
+			break
+		end
 		local slip = frame(bondPills, { BackgroundColor3 = C.Paper, LayoutOrder = order })
 		corner(slip, 3)
 		stroke(slip, C.ParchmentDim, 1.5, 0)
@@ -1422,6 +1430,25 @@ local function renderActiveBonds()
 			TextSize = TS.Small,
 			TextWrapped = false,
 		}, "parchment", "accent")
+	end
+	if #active > shown then
+		local more = frame(bondPills, { Name = "MoreBonds", BackgroundColor3 = C.Paper, LayoutOrder = shown + 1 })
+		corner(more, 3)
+		stroke(more, C.ParchmentDim, 1.5, 0)
+		label(more, `+{#active - shown} more bonds awake`, {
+			Position = UDim2.fromOffset(8, 2),
+			Size = UDim2.new(1, -12, 0, 20),
+			FontFace = SERIF_BOLD,
+			TextSize = TS.Caption,
+			TextWrapped = false,
+		}, "parchment")
+		label(more, "Press Bonds to see all", {
+			Position = UDim2.fromOffset(8, 21),
+			Size = UDim2.new(1, -12, 0, 20),
+			FontFace = SANS,
+			TextSize = TS.Small,
+			TextWrapped = false,
+		}, "parchment", "soft")
 	end
 end
 
@@ -2643,11 +2670,19 @@ chestButton.Activated:Connect(function()
 	send(Actions.ClaimArchive)
 end)
 
-local archiveGrid = frame(archiveInner, {
+-- Scrolls on desktop once the roster needs more rows than the panel has room for; on a phone the grid is
+-- laid out at full height and the sheet scrolls instead.
+local archiveGrid = new("ScrollingFrame", {
 	Position = UDim2.fromOffset(14, 60),
 	Size = UDim2.new(1, -28, 0, 380),
 	BackgroundTransparency = 1,
-})
+	BorderSizePixel = 0,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+	ScrollBarThickness = 6,
+	ScrollBarImageColor3 = C.Brass,
+}, archiveInner)
 new("UIGridLayout", {
 	CellSize = UDim2.fromOffset(ARCHIVE_CELL.X, ARCHIVE_CELL.Y),
 	CellPadding = UDim2.fromOffset(ARCHIVE_GAP.X, ARCHIVE_GAP.Y),
