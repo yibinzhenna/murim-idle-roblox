@@ -23,6 +23,8 @@ export type SaveData = {
 	daoSeals: number,
 	-- 破境 record: the highest `highestCleared` a rebirth was ever made from. 0 = never reborn.
 	bestStage: number,
+	-- Which seal rules `daoSeals` is counted under. CURVE_VERSION once converted; anything else = flat rule.
+	curve: number,
 	-- 悟道 Dao Tree ranks bought with Insight, and the respec marker.
 	dao: DaoTreeConfig.SaveData,
 	-- The `highestCleared` this run started from (Rebirth Head Start). 0 = started from the bottom.
@@ -47,7 +49,11 @@ local RebirthConfig = {
 	MAX_SEALS_PER_REBIRTH = 600,
 	-- Compounding bonus per Dao Seal.
 	BONUS_PER_SEAL = 0.05,
-	MAX_DAO_SEALS = 3000,
+	-- 1.05 ^ 330 is just under 1e7: about 108 stages of enemy growth, and small enough that scaled hero stats
+	-- stay far below MAX_SCALED_STAT and an idle chest stays below the Coin ledger's grant limit.
+	MAX_DAO_SEALS = 330,
+	-- Scaled hero stats are clamped to this (BattleConfig.MAX_TEMPLATE_STAT is the hard limit of the battle readers).
+	MAX_SCALED_STAT = 1e14,
 	MAX_COUNT = 1e6,
 	MAX_STAGE = 1e6,
 	-- Seconds between two rebirths of the same player.
@@ -56,7 +62,11 @@ local RebirthConfig = {
 	SCALED_STATS = { "ATK", "HP", "DEF" },
 
 	-- The rules before the compounding curve, kept to read saves written under them (see `sanitize`).
+	-- Saved as `curve`: 2 = the compounding curve.
+	CURVE_VERSION = 2,
 	LEGACY = {
+		BONUS_PER_SEAL = 0.05,
+		MAX_SEALS_PER_REBIRTH = 20,
 		STAGES_PER_BONUS_SEAL = 5,
 		MAX_DAO_SEALS = 200,
 	},
@@ -124,6 +134,12 @@ function RebirthConfig.sealsForRebirth(highestCleared: number, bestStage: number
 	}
 end
 
+-- How many of `gain` seals a player holding `daoSeals` can still take; 0 once the seals are complete.
+function RebirthConfig.sealsGranted(daoSeals: number, gain: number): number
+	local room = RebirthConfig.MAX_DAO_SEALS - readInteger(daoSeals, RebirthConfig.MAX_DAO_SEALS)
+	return math.clamp(math.floor(gain), 0, room)
+end
+
 -- Stage seals only (no record bonus); kept for callers that do not know the record.
 function RebirthConfig.sealsForClear(highestCleared: number): number
 	return RebirthConfig.stageSeals(highestCleared)
@@ -165,7 +181,14 @@ function RebirthConfig.formatBonus(daoSeals: number): string
 end
 
 function RebirthConfig.createDefault(): SaveData
-	return { count = 0, daoSeals = 0, bestStage = 0, dao = DaoTreeConfig.createDefault(), runStart = 0 }
+	return {
+		count = 0,
+		daoSeals = 0,
+		bestStage = 0,
+		curve = RebirthConfig.CURVE_VERSION,
+		dao = DaoTreeConfig.createDefault(),
+		runStart = 0,
+	}
 end
 
 -- The record of a save written before `bestStage` existed. The old rules paid
@@ -175,23 +198,47 @@ function RebirthConfig.estimateLegacyBestStage(count: number, daoSeals: number):
 	if count <= 0 then
 		return 0
 	end
-	local average = daoSeals / count
+	-- No rebirth paid more than LEGACY.MAX_SEALS_PER_REBIRTH.
+	local average = math.min(daoSeals / count, RebirthConfig.LEGACY.MAX_SEALS_PER_REBIRTH)
 	local over = math.max(0, math.floor((average - 1) * RebirthConfig.LEGACY.STAGES_PER_BONUS_SEAL))
 	return math.min(RebirthConfig.REQUIRED_STAGE + over, RebirthConfig.MAX_STAGE)
 end
 
--- Reads any stored `rebirth` value. Missing or invalid keys get safe defaults (no Dao Tree ranks, no head start). Saves from before the
--- compounding curve keep every Dao Seal one for one (1.05 ^ n >= 1 + 0.05 * n, so no save gets weaker), and
--- their missing `bestStage` is estimated from what those rebirths paid.
+-- Dao Seals of a save written under the flat rule, converted once to the compounding curve: the fewest seals
+-- whose multiplier is at least what the save had (1 + LEGACY.BONUS_PER_SEAL per seal), so power is kept, not
+-- multiplied. 0 -> 0, 1 -> 1, 20 -> 15, 200 -> 50.
+function RebirthConfig.convertLegacySeals(legacySeals: number): number
+	local legacy = readInteger(legacySeals, RebirthConfig.LEGACY.MAX_DAO_SEALS)
+	local target = 1 + legacy * RebirthConfig.LEGACY.BONUS_PER_SEAL
+	local seals = 0
+	while seals < RebirthConfig.MAX_DAO_SEALS and RebirthConfig.getMultiplier(seals) < target - 1e-9 do
+		seals += 1
+	end
+	return seals
+end
+
+-- Reads any stored `rebirth` value. Missing or invalid keys get safe defaults (no Dao Tree ranks, no head start). A save whose `curve` is not
+-- CURVE_VERSION was written under the flat rule: its Dao Seals are converted (`convertLegacySeals`) and its
+-- missing `bestStage` is estimated from what those rebirths paid. The result carries CURVE_VERSION, so the
+-- conversion runs once: reading it again changes nothing.
 function RebirthConfig.sanitize(raw: unknown): SaveData
 	local data: { [string]: unknown } = if typeof(raw) == "table" then raw :: any else {}
 	local count = readInteger(data.count, RebirthConfig.MAX_COUNT)
-	local daoSeals = readInteger(data.daoSeals, RebirthConfig.MAX_DAO_SEALS)
+	local converted = isFinite(data.curve) and (data.curve :: number) >= RebirthConfig.CURVE_VERSION
+	local daoSeals: number
+	local legacyBest = 0
+	if converted then
+		daoSeals = readInteger(data.daoSeals, RebirthConfig.MAX_DAO_SEALS)
+	else
+		local legacySeals = readInteger(data.daoSeals, RebirthConfig.LEGACY.MAX_DAO_SEALS)
+		daoSeals = RebirthConfig.convertLegacySeals(legacySeals)
+		legacyBest = RebirthConfig.estimateLegacyBestStage(count, legacySeals)
+	end
 	local bestStage: number
 	if isFinite(data.bestStage) and (data.bestStage :: number) >= 0 then
 		bestStage = readInteger(data.bestStage, RebirthConfig.MAX_STAGE)
 	else
-		bestStage = RebirthConfig.estimateLegacyBestStage(count, math.min(daoSeals, RebirthConfig.LEGACY.MAX_DAO_SEALS))
+		bestStage = legacyBest
 	end
 	-- A record proves a rebirth, and a rebirth proves the required stage.
 	if count <= 0 then
@@ -203,7 +250,14 @@ function RebirthConfig.sanitize(raw: unknown): SaveData
 	dao.respecAt = math.min(dao.respecAt, count)
 	-- A head start is always below the record it was taken from.
 	local runStart = math.min(readInteger(data.runStart, RebirthConfig.MAX_STAGE), math.max(0, bestStage - 1))
-	return { count = count, daoSeals = daoSeals, bestStage = bestStage, dao = dao, runStart = runStart }
+	return {
+		count = count,
+		daoSeals = daoSeals,
+		bestStage = bestStage,
+		curve = RebirthConfig.CURVE_VERSION,
+		dao = dao,
+		runStart = runStart,
+	}
 end
 
 return RebirthConfig

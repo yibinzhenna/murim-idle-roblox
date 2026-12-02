@@ -79,7 +79,8 @@ Techniques.RAGE_MULTIPLIER = 1.3
 Techniques.PHASE_TWO_HP = 0.5
 Techniques.MAX_CHARGE_TURNS = 2
 Techniques.MAX_RESULTS = 10
-Techniques.MAX_AMOUNT = 1e9
+-- Kept level with BattleConfig.MAX_TEMPLATE_STAT so techniques scale as far as basic attacks do.
+Techniques.MAX_AMOUNT = 1e15
 
 Techniques.KINDS = { "strike", "sweep", "heal", "shield", "stun" } :: { Kind }
 
@@ -250,6 +251,18 @@ Techniques.ByBoss = {
 	defender_qi_hei = boss("筆在童手", "The Hand Was the Boy's", "stun", 1.6, 1),
 	the_reflected_matriarch = boss("尚可而已", "Adequate, Never More", "strike", 2.4, 1),
 	lord_qin_guang = boss("鏡不容辯", "The Mirror Needs No Counsel", "sweep", 1.3, 2),
+	-- Storyline Act XVIII. The judge of the bench above rules her three columns for two turns.
+	caller_dian_ming = boss("應名", "Answer to Your Name", "strike", 2.4, 1),
+	paymaster_chou_jin = boss("按頭計酬", "Paid by the Head", "rage", 1.7, 1),
+	engrosser_mo_hao = boss("好墨入冊", "Entered in Good Ink", "stun", 1.6, 1),
+	marshal_gui_ju = boss("不入紀錄", "Off the Record", "strike", 2.4, 1),
+	judge_yin_furong = boss("名用價", "Name, Use, Price", "sweep", 1.3, 2),
+	-- Storyline Act XIX. The Keeper of the Wheel brings it round for two turns.
+	registrar_sheng_ji = boss("奉時而生", "Born When Told", "strike", 2.4, 1),
+	nurse_ru_niang = boss("死則續訂", "Renew on Death", "rage", 1.7, 1),
+	modeller_ni_ren = boss("形似即欠", "Near Enough to Owe", "stun", 1.6, 1),
+	hour_keeper_shi_chen = boss("時辰已書", "The Hour Is Written", "strike", 2.4, 1),
+	keeper_zhuan_lun = boss("落處由我", "Where the Next One Lands", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.

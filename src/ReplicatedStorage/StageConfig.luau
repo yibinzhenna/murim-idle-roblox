@@ -44,6 +44,12 @@ local StageConfig = {
 	CYCLE_SECONDS = 60,
 	IRON_CYCLES_PER_CACHE = 10,
 	MIN_COLLECT_SECONDS = 60,
+	-- The most one chest holds. StoryEconomyBridge.GrantCoins refuses a grant over 1e12, and a refused grant
+	-- leaves the whole chest uncollected, so the chest stops filling at that amount instead.
+	MAX_POT_COINS = 1e12,
+	-- Caches are granted in one call, so this only has to keep the number exact; it is far above 8h of caches
+	-- at the largest Dao Seal multiplier (about 5e8).
+	MAX_POT_IRON_CACHES = 1e12,
 	-- Share of one live idle wave's XP earned per idle cycle.
 	XP_SHARE = 0.25,
 
@@ -90,9 +96,12 @@ function StageConfig.extendPot(
 	local cycles = live / StageConfig.CYCLE_SECONDS * math.max(1, multiplier or 1)
 	return {
 		seconds = pot.seconds + live,
-		coins = pot.coins + cycles * StageConfig.coinsPerCycle(stage),
+		coins = math.min(pot.coins + cycles * StageConfig.coinsPerCycle(stage), StageConfig.MAX_POT_COINS),
 		xp = pot.xp + cycles * StageConfig.xpPerCycle(stage),
-		ironCaches = pot.ironCaches + cycles / StageConfig.IRON_CYCLES_PER_CACHE,
+		ironCaches = math.min(
+			pot.ironCaches + cycles / StageConfig.IRON_CYCLES_PER_CACHE,
+			StageConfig.MAX_POT_IRON_CACHES
+		),
 	}
 end
 
@@ -143,9 +152,9 @@ function StageConfig.sanitizePot(raw: unknown): Pot
 	local data: { [string]: unknown } = if typeof(raw) == "table" then raw :: any else {}
 	return {
 		seconds = readNumber(data.seconds, 0, 0, StageConfig.MAX_IDLE_CAP_SECONDS),
-		coins = readNumber(data.coins, 0, 0, StageConfig.MAX_AMOUNT),
+		coins = readNumber(data.coins, 0, 0, StageConfig.MAX_POT_COINS),
 		xp = readNumber(data.xp, 0, 0, StageConfig.MAX_AMOUNT),
-		ironCaches = readNumber(data.ironCaches, 0, 0, StageConfig.MAX_AMOUNT),
+		ironCaches = readNumber(data.ironCaches, 0, 0, StageConfig.MAX_POT_IRON_CACHES),
 	}
 end
 

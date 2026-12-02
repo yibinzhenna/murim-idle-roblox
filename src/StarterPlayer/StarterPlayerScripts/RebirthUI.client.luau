@@ -371,7 +371,8 @@ local function render()
 	local seals = if s then s.daoSeals else 0
 	local yield = RebirthConfig.sealsForRebirth(cleared, if s then s.bestStage else 0, if s then s.runStart else 0)
 	treeButton.Text = if s and s.insight > 0 then `Dao Tree  ·  {s.insight} Insight to spend` else "Dao Tree"
-	local gain = yield.total
+	local complete = seals >= RebirthConfig.MAX_DAO_SEALS
+	local gain = RebirthConfig.sealsGranted(seals, yield.total)
 	local eligible = s ~= nil and gain > 0
 
 	readyDot.Visible = eligible
@@ -384,13 +385,14 @@ local function render()
 		then `Rebirth: +{gain} Seal{if gain == 1 then "" else "s"}{if yield.record > 0
 			then ` ({yield.record} record)`
 			else ""}  ->  {RebirthConfig.formatBonus(math.min(seals + gain, RebirthConfig.MAX_DAO_SEALS))} bonus`
+		elseif complete then "Your Dao Seals are complete."
 		else `Clear Stage {required} to earn a Rebirth.`
 
 	if not eligible then
 		confirming = false
 		rebirthButton.BackgroundColor3 = TRACK_COLOR
 		rebirthButton.TextColor3 = INK_SOFT
-		rebirthButton.Text = `Requires Stage {required}`
+		rebirthButton.Text = if complete then "Seals complete" else `Requires Stage {required}`
 		rebirthStroke.Transparency = 0.6
 	elseif confirming then
 		rebirthButton.BackgroundColor3 = CINNABAR
@@ -422,7 +424,14 @@ end
 
 rebirthButton.Activated:Connect(function()
 	local s = snapshot
-	if not s or RebirthConfig.sealsForRebirth(currentCleared(), s.bestStage, s.runStart).total <= 0 then
+	if
+		not s
+		or RebirthConfig.sealsGranted(
+				s.daoSeals,
+				RebirthConfig.sealsForRebirth(currentCleared(), s.bestStage, s.runStart).total
+			)
+			<= 0
+	then
 		return
 	end
 	if not confirming then
