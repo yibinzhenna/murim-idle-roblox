@@ -250,6 +250,12 @@ Techniques.ByBoss = {
 	defender_qi_hei = boss("筆在童手", "The Hand Was the Boy's", "stun", 1.6, 1),
 	the_reflected_matriarch = boss("尚可而已", "Adequate, Never More", "strike", 2.4, 1),
 	lord_qin_guang = boss("鏡不容辯", "The Mirror Needs No Counsel", "sweep", 1.3, 2),
+	-- Storyline Act XVIII. The judge of the bench above rules her three columns for two turns.
+	caller_dian_ming = boss("應名", "Answer to Your Name", "strike", 2.4, 1),
+	paymaster_chou_jin = boss("按頭計酬", "Paid by the Head", "rage", 1.7, 1),
+	engrosser_mo_hao = boss("好墨入冊", "Entered in Good Ink", "stun", 1.6, 1),
+	marshal_gui_ju = boss("不入紀錄", "Off the Record", "strike", 2.4, 1),
+	judge_yin_furong = boss("名用價", "Name, Use, Price", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
