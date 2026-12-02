@@ -349,7 +349,8 @@ local function render()
 	local required = if s then s.requiredStage else RebirthConfig.REQUIRED_STAGE
 	local cleared = currentCleared()
 	local seals = if s then s.daoSeals else 0
-	local gain = RebirthConfig.sealsForClear(cleared)
+	local yield = RebirthConfig.sealsForRebirth(cleared, if s then s.bestStage else 0)
+	local gain = yield.total
 	local eligible = s ~= nil and gain > 0
 
 	readyDot.Visible = eligible
@@ -359,9 +360,9 @@ local function render()
 	stageLabel.Text = `Highest stage cleared   {math.min(cleared, 1e6)} / {required}`
 	trackFill.Size = UDim2.fromScale(math.clamp(cleared / required, 0, 1), 1)
 	grantLabel.Text = if eligible
-		then `Rebirth now: +{gain} Dao Seal{if gain == 1 then "" else "s"}  ->  {RebirthConfig.formatBonus(
-			math.min(seals + gain, RebirthConfig.MAX_DAO_SEALS)
-		)} bonus`
+		then `Rebirth now: +{gain} Dao Seal{if gain == 1 then "" else "s"}{if yield.record > 0
+			then ` ({yield.record} for a new record)`
+			else ""}  ->  {RebirthConfig.formatBonus(math.min(seals + gain, RebirthConfig.MAX_DAO_SEALS))} bonus`
 		else `Clear Stage {required} to earn a Rebirth.`
 
 	if not eligible then

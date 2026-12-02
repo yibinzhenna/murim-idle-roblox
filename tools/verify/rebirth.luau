@@ -1,0 +1,203 @@
+--[[
+	Headless test of the Sect Rebirth rules (run with Lune from the repo root):
+
+	  lune run tools/verify/rebirth.luau
+
+	RebirthConfig is pure Luau, so it is loaded straight from source. Checks the seal yield (eligibility,
+	growth with the stage, the 破境 record bonus, caps), the compounding multiplier against the enemy growth,
+	and `sanitize`: safe defaults, clamping of every saved key, and the migration of saves written before
+	`bestStage` existed. The live remotes and ProfileSchema.migrate are covered by smoke.luau.
+]]
+
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local process = require("@lune/process")
+
+local function load(path: string): any
+	return luau.load(fs.readFile(`src/ReplicatedStorage/{path}.luau`), { debugName = path })()
+end
+local Config = load("RebirthConfig")
+-- BattleConfig needs the Roblox tree to load; the one number used here is read from its source.
+local STAGE_ENEMY_GROWTH =
+	tonumber(string.match(fs.readFile("src/ReplicatedStorage/BattleConfig.luau"), "STAGE_ENEMY_GROWTH = ([%d%.]+)"))
+
+local failures: { string } = {}
+local checks = 0
+local function check(condition: any, message: string)
+	checks += 1
+	if not condition then
+		table.insert(failures, message)
+	end
+end
+local function equal(actual: any, expected: any, what: string)
+	check(actual == expected, `{what}: got {tostring(actual)}, expected {tostring(expected)}`)
+end
+local function finite(value: any): boolean
+	return type(value) == "number" and value == value and math.abs(value) ~= math.huge
+end
+
+-- Yield: nothing below the gate, never shrinking, faster than the old linear rule, capped.
+local REQUIRED = Config.REQUIRED_STAGE
+equal(Config.stageSeals(REQUIRED - 1), 0, "stage seals below the required stage")
+equal(Config.stageSeals(REQUIRED), Config.BASE_SEALS, "stage seals at the required stage")
+local previous, previousStep = 0, 0
+for stage = REQUIRED, 400 do
+	local seals = Config.stageSeals(stage)
+	check(seals >= previous, `stage seals drop at stage {stage}`)
+	check(seals == math.floor(seals) and seals <= Config.MAX_SEALS_PER_REBIRTH, `stage seals at stage {stage}: {seals}`)
+	check(seals >= math.min(1 + (stage - REQUIRED) // 5, 20), `stage {stage} pays less than the old linear rule`)
+	previous = seals
+end
+for _, stage in { 30, 60, 90, 120 } do
+	local step = Config.stageSeals(stage) - Config.stageSeals(stage - 30)
+	check(step > previousStep, `30 stages up to {stage} add {step} seals, not more than the 30 before`)
+	previousStep = step
+end
+check(Config.stageSeals(90) > 20, "stage 90 pays no more than the old 20-seal cap")
+equal(Config.stageSeals(1e9), Config.MAX_SEALS_PER_REBIRTH, "stage seals at an absurd stage")
+for _, bad in { 0 / 0, math.huge, -math.huge, -5, "30", {}, false } do
+	local ok, seals = pcall(Config.stageSeals, bad)
+	check(ok and (seals == 0 or seals == Config.MAX_SEALS_PER_REBIRTH), `stageSeals({tostring(bad)}) is not safe`)
+	local okYield, yield = pcall(Config.sealsForRebirth, bad, bad)
+	check(okYield and finite(yield.total) and yield.total >= 0, `sealsForRebirth({tostring(bad)}) is not safe`)
+end
+
+-- 破境 record: paid once per stage beyond the record, never for ground already covered.
+equal(Config.recordSeals(REQUIRED, 0), 0, "record seals at the required stage on a first rebirth")
+equal(Config.recordSeals(40, 0), (40 - REQUIRED) * Config.RECORD_SEALS_PER_STAGE, "record seals, first rebirth at 40")
+equal(Config.recordSeals(40, 40), 0, "record seals at the record")
+equal(Config.recordSeals(39, 40), 0, "record seals below the record")
+equal(Config.recordSeals(45, 40), 5 * Config.RECORD_SEALS_PER_STAGE, "record seals 5 stages past the record")
+equal(Config.recordSeals(REQUIRED - 1, 0), 0, "record seals below the required stage")
+do
+	-- Splitting a climb into several rebirths never pays more record seals than one rebirth at the top.
+	local oneGo = Config.recordSeals(90, 0)
+	local split = Config.recordSeals(30, 0) + Config.recordSeals(60, 30) + Config.recordSeals(90, 60)
+	equal(split, oneGo, "record seals of 10 -> 30 -> 60 -> 90 against 10 -> 90")
+	local yield = Config.sealsForRebirth(60, 40)
+	equal(yield.total, yield.stage + yield.record, "yield total")
+	equal(yield.stage, Config.stageSeals(60), "yield stage share")
+	equal(Config.sealsForRebirth(REQUIRED - 1, 0).total, 0, "yield below the required stage")
+	equal(Config.sealsForRebirth(1e9, 0).total, Config.MAX_SEALS_PER_REBIRTH, "yield cap")
+end
+
+-- Next milestone: the first later stage that pays more.
+for _, stage in { 0, 5, REQUIRED, 33, 60, 89 } do
+	local nextStage = Config.nextSealStage(stage)
+	check(
+		nextStage ~= nil and nextStage > stage and Config.stageSeals(nextStage) > Config.stageSeals(stage),
+		`nextSealStage({stage}) = {tostring(nextStage)} does not pay more`
+	)
+	if nextStage then
+		check(
+			nextStage - 1 <= stage
+				or Config.stageSeals(nextStage - 1) == Config.stageSeals(math.max(stage, REQUIRED - 1)),
+			`nextSealStage({stage}) skips an earlier milestone`
+		)
+	end
+end
+equal(Config.nextSealStage(1e9), nil, "next milestone at the cap")
+
+-- Multiplier: compounding, never below the old flat rule, finite at the cap, and keeping pace with enemies.
+equal(Config.getMultiplier(0), 1, "multiplier with no seals")
+for seals = 0, Config.LEGACY.MAX_DAO_SEALS do
+	check(
+		Config.getMultiplier(seals) >= 1 + seals * 0.05 - 1e-9,
+		`{seals} seals are weaker than under the flat +5% rule`
+	)
+end
+check(finite(Config.getMultiplier(Config.MAX_DAO_SEALS)), "multiplier at the seal cap is not finite")
+equal(Config.getMultiplier(1e12), Config.getMultiplier(Config.MAX_DAO_SEALS), "multiplier past the seal cap")
+equal(Config.getMultiplier(0 / 0), 1, "multiplier of NaN seals")
+equal(Config.getMultiplier(-4), 1, "multiplier of negative seals")
+do
+	local growth = STAGE_ENEMY_GROWTH :: number
+	check(type(growth) == "number" and growth > 1, "BattleConfig.STAGE_ENEMY_GROWTH is missing")
+	-- A first rebirth from stage 90 must be worth at least 20 stages of enemy growth, not the +535% of old.
+	local stages = math.log(Config.getMultiplier(Config.sealsForRebirth(90, 0).total)) / math.log(growth)
+	check(stages >= 20, `a first rebirth from stage 90 offsets only {string.format("%.1f", stages)} stages`)
+	-- ...and no single rebirth may trivialise the climb that earned it.
+	for _, stage in { 30, 60, 90, 150 } do
+		local worth = math.log(Config.getMultiplier(Config.sealsForRebirth(stage, 0).total)) / math.log(growth)
+		check(worth < stage, `a first rebirth from stage {stage} offsets {string.format("%.1f", worth)} stages`)
+	end
+end
+for _, seals in { 0, 1, 3, 14, 15, 60, 95, 200, 300, Config.MAX_DAO_SEALS } do
+	local text = Config.formatBonus(seals)
+	check(
+		string.match(text, "^%+%d+%%$") or string.match(text, "^x%d+%.?%d*$") or string.match(text, "^x%d%.%de%d+$"),
+		`formatBonus({seals}) reads "{text}"`
+	)
+	check(#text <= 9, `formatBonus({seals}) is too long for its label: "{text}"`)
+end
+
+-- Save data: defaults, clamping, and the legacy migration.
+local function sanitized(raw: any, count: number, seals: number, best: number, what: string)
+	local save = Config.sanitize(raw)
+	equal(save.count, count, `{what}: count`)
+	equal(save.daoSeals, seals, `{what}: daoSeals`)
+	equal(save.bestStage, best, `{what}: bestStage`)
+	local keys = 0
+	for _ in save do
+		keys += 1
+	end
+	equal(keys, 3, `{what}: saved key count`)
+	local again = Config.sanitize(save)
+	check(
+		again.count == save.count and again.daoSeals == save.daoSeals and again.bestStage == save.bestStage,
+		`{what}: sanitize is not stable when run twice`
+	)
+end
+do
+	local default = Config.createDefault()
+	sanitized(default, 0, 0, 0, "default save")
+end
+for _, raw in { false, 7, "save", {}, { count = "3" }, { 1, 2, 3 } } do
+	sanitized(raw, 0, 0, 0, `missing or malformed save ({typeof(raw)})`)
+end
+sanitized(nil, 0, 0, 0, "nil save")
+-- Legacy saves ({ count, daoSeals }): seals kept one for one; record estimated from the average payout.
+sanitized({ count = 1, daoSeals = 1 }, 1, 1, REQUIRED, "legacy, one rebirth at the gate")
+sanitized({ count = 4, daoSeals = 12 }, 4, 12, 20, "legacy, 3 seals a rebirth")
+sanitized({ count = 10, daoSeals = 200 }, 10, 200, 105, "legacy, at both old caps")
+sanitized({ count = 1000, daoSeals = 200 }, 1000, 200, REQUIRED, "legacy, capped seals over many rebirths")
+sanitized({ count = 0, daoSeals = 9 }, 0, 9, 0, "legacy, seals without a rebirth")
+sanitized({ count = 3, daoSeals = 0 }, 3, 0, REQUIRED, "legacy, rebirths without seals")
+do
+	-- The estimate never credits a record the old rules could not have paid for.
+	for count = 1, 12 do
+		for seals = count, count * 20 do
+			local best = Config.sanitize({ count = count, daoSeals = seals }).bestStage
+			check(
+				1 + (best - REQUIRED) // 5 <= math.max(1, seals / count),
+				`legacy {count} rebirths / {seals} seals: record {best} pays more than the average rebirth did`
+			)
+		end
+	end
+end
+-- Current saves and hostile values.
+sanitized({ count = 3, daoSeals = 90, bestStage = 61 }, 3, 90, 61, "current save")
+sanitized({ count = 3, daoSeals = 90, bestStage = 0 }, 3, 90, REQUIRED, "reborn with a zero record")
+sanitized({ count = 0, daoSeals = 0, bestStage = 80 }, 0, 0, 0, "record without a rebirth")
+sanitized({ count = 2.9, daoSeals = 7.9, bestStage = 33.9 }, 2, 7, 33, "fractional values")
+sanitized({ count = -1, daoSeals = -1, bestStage = -1 }, 0, 0, 0, "negative values")
+sanitized(
+	{ count = 1e12, daoSeals = 1e12, bestStage = 1e12 },
+	Config.MAX_COUNT,
+	Config.MAX_DAO_SEALS,
+	Config.MAX_STAGE,
+	"oversized values"
+)
+sanitized({ count = 2, daoSeals = math.huge, bestStage = math.huge }, 2, 0, REQUIRED, "infinite values")
+sanitized({ count = 2, daoSeals = 0 / 0, bestStage = 0 / 0 }, 2, 0, REQUIRED, "NaN values")
+sanitized({ count = 2, daoSeals = 30, bestStage = "55" }, 2, 30, 80, "bestStage of the wrong type")
+sanitized({ count = 2, daoSeals = 5, bestStage = 40, cheat = 1e9 }, 2, 5, 40, "unknown extra key")
+
+if #failures > 0 then
+	for _, message in failures do
+		print(`FAIL  {message}`)
+	end
+	print(`sect rebirth: {#failures} of {checks} checks failed`)
+	process.exit(1)
+end
+print(`sect rebirth: {checks} checks passed`)

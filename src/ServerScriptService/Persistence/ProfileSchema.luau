@@ -227,6 +227,7 @@ function ProfileSchema.migrate(raw: unknown): (Profile, boolean)
 		-- Optional Daily Bounties key added without a version bump; missing data starts a fresh board.
 		bounties = BountyConfig.sanitize(data.bounties),
 		-- Optional Sect Rebirth key added without a version bump; missing data starts at 0 rebirths / 0 Dao Seals.
+		-- `bestStage` was added later: saves without it keep their seals and get an estimated record.
 		rebirth = RebirthConfig.sanitize(data.rebirth),
 		-- Optional Archive of Deeds key added without a version bump; missing data starts with no deeds sealed.
 		archive = ArchiveConfig.sanitize(data.archive),

@@ -362,14 +362,14 @@ define("Rebirth", function(): Entry
 			`You lose stage progress, squad level and XP, uncollected idle spoils, and any Coins above {num(
 				Economy.STARTING_COINS
 			)}. You keep your heroes, gear and Gems.`,
-			`Each Dao Seal adds +{percent(RebirthConfig.BONUS_PER_SEAL)} to your heroes' {listing(
-				RebirthConfig.SCALED_STATS
-			)}, and to idle spoils, for good.`,
-			`A rebirth gives {num(RebirthConfig.BASE_SEALS)} seal, plus 1 more for every {num(
-				RebirthConfig.STAGES_PER_BONUS_SEAL
-			)} stages cleared past Stage {num(RebirthConfig.REQUIRED_STAGE)} (at most {num(
-				RebirthConfig.MAX_SEALS_PER_REBIRTH
-			)} at a time, {num(RebirthConfig.MAX_DAO_SEALS)} in all).`,
+			`Each Dao Seal multiplies your heroes' {listing(RebirthConfig.SCALED_STATS)}, and idle spoils, by +{percent(
+				RebirthConfig.BONUS_PER_SEAL
+			)}, for good. Seals stack on each other, so they keep growing.`,
+			`The further you climb, the more seals a rebirth gives: {num(RebirthConfig.stageSeals(30))} at Stage 30, {num(
+				RebirthConfig.stageSeals(60)
+			)} at Stage 60, {num(RebirthConfig.stageSeals(90))} at Stage 90. Record bonus: each stage past your best ever adds {num(
+				RebirthConfig.RECORD_SEALS_PER_STAGE
+			)} more, once.`,
 		},
 		tip = "Collect your idle spoils before you rebirth, or they are lost.",
 	}
