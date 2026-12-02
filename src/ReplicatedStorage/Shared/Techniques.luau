@@ -275,6 +275,12 @@ Techniques.ByBoss = {
 	clerk_lu_shi = boss("據實入冊", "Entered Where It Lies", "stun", 1.6, 1),
 	harbourmaster_gui_xu = boss("測深入冊", "Sounded and Entered", "strike", 2.4, 1),
 	azure_dragon_at_high_water = boss("萬川歸海", "All Rivers Return", "sweep", 1.3, 2),
+	-- Storyline Act XXII. The White Tiger closes its hand over two turns.
+	pacer_xun_jie = boss("立足為據", "Stood On, Therefore Held", "strike", 2.4, 1),
+	chamberlain_qi_zi = boss("棄子", "The Piece Given Up", "rage", 1.7, 1),
+	sleepless_wu_mian = boss("一瞬", "One Blink", "stun", 1.6, 1),
+	roadclearer_qing_dao = boss("清道", "Make Way", "strike", 2.4, 1),
+	white_tiger_in_possession = boss("握者有之", "What Is Held Is Owned", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
