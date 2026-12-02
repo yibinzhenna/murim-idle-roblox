@@ -65,7 +65,7 @@ local function buildSnapshot(player: Player, save: SaveData): RebirthRemotes.Sna
 		sealsOnRebirth = RebirthConfig.sealsGranted(save.daoSeals, yield.total),
 		recordSeals = yield.record,
 		runStart = save.runStart,
-		restartStage = DaoTreeConfig.headStartStage(save.dao.ranks, math.max(save.bestStage, cleared)),
+		restartStage = RebirthConfig.restartStage(save.dao.ranks, save.bestStage, cleared),
 		insight = DaoTreeConfig.insight(save.daoSeals, save.dao.ranks),
 		ranks = table.clone(save.dao.ranks),
 		canRespec = (DaoTreeConfig.canRespec(save.dao, save.count)),
@@ -131,7 +131,8 @@ local function rebirth(player: Player, save: SaveData)
 
 	busy[player] = true
 	-- Stage reset is the step that can refuse (story battle running); nothing has changed if it does.
-	local restart = DaoTreeConfig.headStartStage(save.dao.ranks, math.max(save.bestStage, fromStage))
+	-- Never above `fromStage`: `runStart` must be the stage this run really starts from.
+	local restart = RebirthConfig.restartStage(save.dao.ranks, save.bestStage, fromStage)
 	local ok, reason = StageService.resetForRebirth(player, restart)
 	if not ok then
 		busy[player] = nil

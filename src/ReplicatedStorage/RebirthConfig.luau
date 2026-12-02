@@ -114,6 +114,14 @@ function RebirthConfig.recordSeals(highestCleared: number, bestStage: number): n
 	return math.min(seals, RebirthConfig.MAX_SEALS_PER_REBIRTH)
 end
 
+-- The stage a rebirth made from `fromStage` restarts at (saved as `runStart`): the Rebirth Head Start share
+-- of the record this rebirth leaves, but never above the stage the player actually reached this run.
+function RebirthConfig.restartStage(ranks: DaoTreeConfig.Ranks, bestStage: number, fromStage: number): number
+	local from = clearedStage(fromStage)
+	local record = math.max(clearedStage(bestStage), from)
+	return math.min(DaoTreeConfig.headStartStage(ranks, record), from)
+end
+
 -- The first stage a run that started at `runStart` may rebirth from: REQUIRED_STAGE stages into the run, so a
 -- head start can not be rebirthed from again after a stage or two.
 function RebirthConfig.rebirthStage(runStart: number?): number

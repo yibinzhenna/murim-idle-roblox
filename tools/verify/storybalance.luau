@@ -270,7 +270,8 @@ local function rebirthReport(maxHours: number)
 				best = math.max(best, cleared)
 				rebirths += 1
 				multiplier = curve.multiplier(total)
-				runStart = if curve.restart then curve.restart(total, best) else 0
+				-- RebirthConfig.restartStage: never above the stage this rebirth was made from.
+				runStart = if curve.restart then math.min(curve.restart(total, best), cleared) else 0
 				cleared, level, xp, wave = runStart, 1, 0, 1
 				seconds += CEREMONY_SECONDS
 				lastClear = seconds

@@ -283,6 +283,62 @@ for best = 0, 300 do
 		)
 	end
 end
+-- A rebirth from below the head start share restarts where the player was, not above it: record 100 with the
+-- full node (50%) and a rebirth from stage 20 restarts at 20, so the next rebirth needs stage 30, not 60.
+do
+	local fullHead = { dao_heart = 1, past_life = 5 }
+	equal(Rebirth.restartStage(fullHead, 100, 20), 20, "restart stage of a rebirth from 20 under a record of 100")
+	equal(Rebirth.rebirthStage(Rebirth.restartStage(fullHead, 100, 20)), 30, "next rebirth stage after that")
+	equal(Rebirth.restartStage(fullHead, 100, 80), 50, "restart stage of a rebirth from 80 under a record of 100")
+	equal(Rebirth.restartStage(fullHead, 100, 50), 50, "restart stage of a rebirth from exactly the share")
+	equal(Rebirth.restartStage(fullHead, 100, 120), 60, "restart stage of a rebirth that sets a record of 120")
+	equal(Rebirth.restartStage(fullHead, 0, 10), 5, "restart stage of a first rebirth from 10")
+	equal(Rebirth.restartStage({}, 100, 80), 0, "restart stage without the node")
+	for _, bad in { 0 / 0, math.huge, -3, "20" } do
+		local ok, stage = pcall(Rebirth.restartStage, fullHead, 100, bad)
+		check(ok and stage == 0, `restartStage from {tostring(bad)} is not 0`)
+	end
+	for best = 0, 200, 7 do
+		for from = 10, 220, 3 do
+			for rank = 0, 5 do
+				local ranks = { dao_heart = 1, past_life = rank }
+				local start = Rebirth.restartStage(ranks, best, from)
+				check(
+					start >= 0 and start <= from,
+					`record {best}, from {from}, rank {rank}: restarts at {start}, above the run`
+				)
+				check(
+					start <= Tree.headStartStage(ranks, math.max(best, from)),
+					`record {best}, from {from}: restarts above the share`
+				)
+				-- The save keeps exactly this value: sanitize must not move it.
+				local saved = Rebirth.sanitize({
+					count = 1,
+					daoSeals = 300,
+					bestStage = math.max(best, from),
+					curve = Rebirth.CURVE_VERSION,
+					dao = { ranks = ranks },
+					runStart = start,
+				})
+				check(
+					saved.runStart == math.min(start, math.max(0, math.max(best, from) - 1)),
+					`record {best}, from {from}: runStart {start} loads as {saved.runStart}`
+				)
+			end
+		end
+	end
+	local service = fs.readFile("src/ServerScriptService/Rebirth/RebirthService.luau")
+	check(
+		string.find(
+			service,
+			"local restart = RebirthConfig.restartStage(save.dao.ranks, save.bestStage, fromStage)",
+			1,
+			true
+		) ~= nil,
+		"RebirthService does not clamp the head start to the stage the rebirth was made from"
+	)
+end
+
 -- Skipped stages pay nothing, the next rebirth needs REQUIRED_STAGE stages past the head start, and a head
 -- start never pays more than a run from the bottom.
 local REQUIRED = Rebirth.REQUIRED_STAGE
