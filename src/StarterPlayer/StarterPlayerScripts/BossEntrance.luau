@@ -3,7 +3,7 @@
 -- Boss entrance for Storyline boss stages: the screen dims, a crimson-lacquer nameplate slams down with the
 -- boss's hanzi epithet, name and title under their pixel sprite, and the arena gives one small shake.
 -- Each act's final boss adds a flourish of their own: blood-lotus petals for Bai Wuchen, drifting bamboo
--- leaves for Yan Wuying, violet poison mist for Tang Ruo. About two seconds; a tap anywhere skips it.
+-- leaves for Yan Wuying, violet poison mist for Tang Ruo, an opening blood lotus for Yin Furong. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -48,6 +48,9 @@ local LEAF_COLORS = { Color3.fromRGB(74, 150, 108), Color3.fromRGB(150, 214, 168
 local MIST_PUFFS = 6
 local MIST_SECONDS = 1.4
 local MIST_COLORS = { Color3.fromRGB(124, 74, 156), Color3.fromRGB(190, 150, 214) }
+local LOTUS_PETALS = 9
+local LOTUS_SECONDS = 1.5
+local LOTUS_COLORS = { Color3.fromRGB(132, 26, 38), Color3.fromRGB(196, 70, 78) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -282,11 +285,26 @@ local function poisonMist(ui: Refs, still: boolean)
 	end
 end
 
+-- One blood lotus opens behind the plate: long petals fan up and outward from its top edge and fade.
+local function lotusBloom(ui: Refs, still: boolean)
+	local heart = Vector2.new(STAGE_SIZE.X / 2, PLATE_TOP + 10)
+	for index = 1, LOTUS_PETALS do
+		local angle = math.pi * (0.1 + 0.8 * (index - 1) / (LOTUS_PETALS - 1))
+		local direction = Vector2.new(-math.cos(angle), -math.sin(angle))
+		local rest = heart + direction * (150 + (index % 2) * 40)
+		local start = if still then rest else heart + direction * 50
+		local color = LOTUS_COLORS[index % #LOTUS_COLORS + 1]
+		-- Each petal points along its own ray.
+		drift(ui, "Lotus", Vector2.new(30, 96), color, 0.3, start, rest, 90 - math.deg(angle), 0, LOTUS_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
 	yan_wuying = leafDrift,
 	matriarch_tang_ruo = poisonMist,
+	matriarch_yin_furong = lotusBloom,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.
