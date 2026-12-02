@@ -256,6 +256,12 @@ Techniques.ByBoss = {
 	engrosser_mo_hao = boss("好墨入冊", "Entered in Good Ink", "stun", 1.6, 1),
 	marshal_gui_ju = boss("不入紀錄", "Off the Record", "strike", 2.4, 1),
 	judge_yin_furong = boss("名用價", "Name, Use, Price", "sweep", 1.3, 2),
+	-- Storyline Act XIX. The Keeper of the Wheel brings it round for two turns.
+	registrar_sheng_ji = boss("奉時而生", "Born When Told", "strike", 2.4, 1),
+	nurse_ru_niang = boss("死則續訂", "Renew on Death", "rage", 1.7, 1),
+	modeller_ni_ren = boss("形似即欠", "Near Enough to Owe", "stun", 1.6, 1),
+	hour_keeper_shi_chen = boss("時辰已書", "The Hour Is Written", "strike", 2.4, 1),
+	keeper_zhuan_lun = boss("落處由我", "Where the Next One Lands", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.

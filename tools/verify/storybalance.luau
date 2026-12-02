@@ -114,7 +114,9 @@ local last = tonumber(process.args[2]) or StorylineConfig.STAGE_COUNT
 print(`starter squad, {SEEDS} seeded fights per cell, round cap {BattleConfig.STORY_ROUND_CAP}`)
 print("stage  rec.power  boss                       level for 50% (squad power, win%)   -1 level   +1 level")
 local level = 1
+local flat: { number } = {}
 for stage = first, last do
+	local before = level
 	-- Win rate rises with level, so walk up from the level the stage before needed.
 	local rate = wins(stage, level)
 	while rate < 0.5 and level < 200 do
@@ -135,4 +137,14 @@ for stage = first, last do
 			wins(stage, level + 1) * 100
 		)
 	)
+	-- The first stage of the range starts the walk at level 1, so it has no stage before it to compare with.
+	if stage > first and level == before then
+		table.insert(flat, stage)
+	end
+end
+-- A stage that needs no more levels than the one before it is a free clear: worth retuning its boss.
+if #flat == 0 then
+	print("0-level stages: none")
+else
+	print(`0-level stages: {table.concat(flat, ", ")}`)
 end
