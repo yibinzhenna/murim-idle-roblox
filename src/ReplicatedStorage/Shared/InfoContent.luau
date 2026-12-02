@@ -244,7 +244,7 @@ define("Storyline", function(): Entry
 		title = "Storyline",
 		what = "The tale of your sect, told one battle at a time.",
 		how = {
-			`{num(count)} stages in {num(#acts)} acts: {listing(acts)}.`,
+			`{num(count)} stages in {num(#acts)} acts, from {acts[1]} to {acts[#acts]}.`,
 			"Stages are fought in order by your Heroes team. Clear a whole act to open the next.",
 			`The first win on a stage pays a reward, once. Stage 1 pays {pay(StorylineConfig.Stages[1])}; Stage {num(
 				count
