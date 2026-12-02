@@ -430,6 +430,17 @@ syncRemote.OnClientEvent:Connect(function(payload: unknown, notice: unknown)
 		end
 	end
 	if data then
+		-- A refusal's shortfall is only true for the herb counts it was made against.
+		local before = snapshot
+		if not message and next(shortHerbs) and before then
+			for herbId in shortHerbs do
+				if data.herbs[herbId] ~= before.herbs[herbId] then
+					shortHerbs = {}
+					FurnaceFX.setStatus(furnace, IDLE_HINT, nil)
+					break
+				end
+			end
+		end
 		snapshot = data
 		snapshotClock = os.clock()
 	end
