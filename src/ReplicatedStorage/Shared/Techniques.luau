@@ -244,6 +244,12 @@ Techniques.ByBoss = {
 	registrar_ku_fang = boss("隊不動", "The Queue Does Not Move", "stun", 1.6, 1),
 	prior_wang_chuan = boss("無案可審", "No Case to Answer", "strike", 2.4, 1),
 	mother_wu_you = boss("無可問", "Nothing to Ask About", "sweep", 1.3, 2),
+	-- Storyline Act XVII. The Keeper of the Mirror turns it on the whole squad over two turns.
+	polisher_mo_jing = boss("定睛", "Hold Still and Look", "strike", 2.4, 1),
+	ice_sister_po_bing = boss("破冰", "Break the Surface", "rage", 1.7, 1),
+	defender_qi_hei = boss("筆在童手", "The Hand Was the Boy's", "stun", 1.6, 1),
+	the_reflected_matriarch = boss("尚可而已", "Adequate, Never More", "strike", 2.4, 1),
+	lord_qin_guang = boss("鏡不容辯", "The Mirror Needs No Counsel", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.

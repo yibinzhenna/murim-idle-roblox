@@ -10,7 +10,8 @@
 -- embers falling for the Vermilion envoy, a rank of blades standing up for the White Tiger's marshal,
 -- shell plates settling for the Black Tortoise's pillar, bidding paddles going up for the Blood Lotus's
 -- auctioneer, verdict slips coming down for the judge of the lower bench,
--- drops of soup falling to a still waterline for the Mother of the Rooms. About two seconds; a tap anywhere skips it.
+-- drops of soup falling to a still waterline for the Mother of the Rooms, mirror shards closing into one pane
+-- for the Keeper of the Mirror. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -94,6 +95,9 @@ local VERDICT_COLORS = { Color3.fromRGB(236, 224, 196), Color3.fromRGB(176, 36, 
 local DROPS = 14
 local DROP_SECONDS = 1.8
 local DROP_COLORS = { Color3.fromRGB(196, 226, 214), Color3.fromRGB(236, 224, 196) }
+local SHARDS = 16
+local SHARD_SECONDS = 1.9
+local SHARD_COLORS = { Color3.fromRGB(226, 234, 240), Color3.fromRGB(172, 188, 204) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -508,6 +512,20 @@ local function fallingDrops(ui: Refs, still: boolean)
 	end
 end
 
+-- The Mirror uncovered: sixteen shards come in from all sides, turning, and close into one four-by-four pane.
+local function mirrorPane(ui: Refs, still: boolean)
+	local heart = Vector2.new(STAGE_SIZE.X / 2, STAGE_SIZE.Y / 2 - 20)
+	for index = 1, SHARDS do
+		local column = (index - 1) % 4
+		local row = math.floor((index - 1) / 4)
+		local rest = heart + Vector2.new((column - 1.5) * 60, (row - 1.5) * 60)
+		local start = if still then rest else heart + (rest - heart) * 3.2
+		local turn = if still then 0 else (index % 5 - 2) * 35
+		local color = SHARD_COLORS[(column + row) % 2 + 1]
+		drift(ui, "Shard", Vector2.new(54, 54), color, 0.2, start, rest, turn, -turn, SHARD_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -526,6 +544,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	lotus_auctioneer_hong_lian = raisedPaddles,
 	judge_lu_of_the_lower_bench = fallingVerdicts,
 	mother_wu_you = fallingDrops,
+	lord_qin_guang = mirrorPane,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.
