@@ -5,7 +5,7 @@
 -- Each act's final boss adds a flourish of their own: blood-lotus petals for Bai Wuchen, drifting bamboo
 -- leaves for Yan Wuying, violet poison mist for Tang Ruo, an opening blood lotus for Yin Furong,
 -- falling seal talismans for Gu Canghai, nine bronze bells for Regent Long Zhenhai,
--- two wings of crane feathers for Ximen Guhe. About two seconds; a tap anywhere skips it.
+-- two wings of crane feathers for Ximen Guhe, black roots cracking up from the floor for Gui Yuan. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -62,6 +62,9 @@ local BELL_COLORS = { Color3.fromRGB(196, 150, 72), Color3.fromRGB(138, 100, 48)
 local FEATHERS = 14
 local FEATHER_SECONDS = 1.5
 local FEATHER_COLORS = { Color3.fromRGB(244, 244, 240), Color3.fromRGB(196, 204, 216) }
+local ROOTS = 12
+local ROOT_SECONDS = 1.6
+local ROOT_COLORS = { Color3.fromRGB(34, 26, 46), Color3.fromRGB(74, 50, 110) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -353,6 +356,20 @@ local function craneWings(ui: Refs, still: boolean)
 	end
 end
 
+-- Black roots crack up from the floor either side of the boss, tallest nearest, leaning inward, and fade.
+local function blackRoots(ui: Refs, still: boolean)
+	for index = 1, ROOTS do
+		local side = if index % 2 == 0 then 1 else -1
+		local rank = math.ceil(index / 2)
+		local height = 250 - rank * 26
+		local rest = Vector2.new(STAGE_SIZE.X / 2 + side * (110 + rank * 52), STAGE_SIZE.Y - height / 2)
+		local start = if still then rest else rest + Vector2.new(0, height)
+		local color = ROOT_COLORS[rank % #ROOT_COLORS + 1]
+		local lean = -side * (6 + (rank % 3) * 5)
+		drift(ui, "Root", Vector2.new(16 - rank, height), color, 0.05, start, rest, lean, 0, ROOT_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -362,6 +379,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	sworn_blade_gu_canghai = sealTalismans,
 	regent_long_zhenhai = nineBells,
 	astronomer_ximen_guhe = craneWings,
+	steward_gui_yuan = blackRoots,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.

@@ -190,6 +190,12 @@ Techniques.ByBoss = {
 	first_sword_leng_qiushuang = boss("鶴唳九霄", "Crane Cries to Heaven", "rage", 1.7, 1),
 	abbot_xuanji = boss("寒潭凝雪", "Still Pool Freezes", "stun", 1.6, 1),
 	astronomer_ximen_guhe = boss("星墜鶴起", "Stars Fall, Crane Rises", "sweep", 1.3, 2),
+	-- Storyline Act VIII. The Steward gathers for two turns.
+	reeve_ge_laosan = boss("滅燈棍", "Lamps Out", "strike", 2.4, 1),
+	registrar_mu_shouzhuo = boss("一筆勾銷", "Struck From the Ledger", "sweep", 0.95, 1),
+	bailiff_hei_sang = boss("追債鎖魂", "Chains for the Debtor", "rage", 1.7, 1),
+	notary_kuang_wen = boss("畫押為憑", "Signed and Witnessed", "stun", 1.6, 1),
+	steward_gui_yuan = boss("萬根歸墟", "Ten Thousand Roots Return", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
