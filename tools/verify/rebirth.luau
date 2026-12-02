@@ -18,8 +18,8 @@ local function load(path: string): any
 end
 local Config = load("RebirthConfig")
 -- BattleConfig needs the Roblox tree to load; the one number used here is read from its source.
-local STAGE_ENEMY_GROWTH =
-	tonumber(string.match(fs.readFile("src/ReplicatedStorage/BattleConfig.luau"), "STAGE_ENEMY_GROWTH = ([%d%.]+)"))
+local battleSource = fs.readFile("src/ReplicatedStorage/BattleConfig.luau")
+local STAGE_ENEMY_GROWTH = tonumber(string.match(battleSource, "STAGE_ENEMY_GROWTH = ([%d%.]+)"))
 
 local failures: { string } = {}
 local checks = 0
@@ -107,6 +107,39 @@ for seals = 0, Config.LEGACY.MAX_DAO_SEALS do
 	)
 end
 check(finite(Config.getMultiplier(Config.MAX_DAO_SEALS)), "multiplier at the seal cap is not finite")
+do
+	-- The battle readers (AutoBattleService, StorylineService) drop a hero whose stat reaches
+	-- BattleConfig.MAX_TEMPLATE_STAT, so scaled stats must be clamped below it, and both readers must use it.
+	local limit = tonumber(string.match(battleSource, "MAX_TEMPLATE_STAT = ([%d%.e]+)"))
+	check(limit ~= nil and Config.MAX_SCALED_STAT < (limit :: number), "MAX_SCALED_STAT is not below MAX_TEMPLATE_STAT")
+	check(Config.getMultiplier(Config.MAX_DAO_SEALS) <= 1e7, "the multiplier at the seal cap is over 1e7")
+	-- The strongest hero stat before seals that still fits at the seal cap.
+	check(
+		Config.MAX_SCALED_STAT / Config.getMultiplier(Config.MAX_DAO_SEALS) >= 1e7,
+		"a 1e7 hero stat no longer fits under MAX_SCALED_STAT at the seal cap"
+	)
+	for _, path in
+		{
+			"src/ServerScriptService/AutoBattleService.server.luau",
+			"src/ServerScriptService/Storyline/StorylineService.server.luau",
+		}
+	do
+		local source = fs.readFile(path)
+		check(
+			string.find(source, "value < BattleConfig.MAX_TEMPLATE_STAT", 1, true) ~= nil,
+			`{path} does not read lineup stats up to BattleConfig.MAX_TEMPLATE_STAT`
+		)
+	end
+	check(
+		string.find(
+			fs.readFile("src/ServerScriptService/Rebirth/RebirthBonus.luau"),
+			"RebirthConfig.MAX_SCALED_STAT",
+			1,
+			true
+		) ~= nil,
+		"RebirthBonus.applyToTeam does not clamp scaled stats"
+	)
+end
 equal(Config.getMultiplier(1e12), Config.getMultiplier(Config.MAX_DAO_SEALS), "multiplier past the seal cap")
 equal(Config.getMultiplier(0 / 0), 1, "multiplier of NaN seals")
 equal(Config.getMultiplier(-4), 1, "multiplier of negative seals")
@@ -123,6 +156,7 @@ do
 	end
 end
 for _, seals in { 0, 1, 3, 14, 15, 60, 95, 200, 300, Config.MAX_DAO_SEALS } do
+	check(Config.MAX_DAO_SEALS >= Config.LEGACY.MAX_DAO_SEALS, "the seal cap is below what legacy saves may hold")
 	local text = Config.formatBonus(seals)
 	check(
 		string.match(text, "^%+%d+%%$") or string.match(text, "^x%d+%.?%d*$") or string.match(text, "^x%d%.%de%d+$"),

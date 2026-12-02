@@ -38,7 +38,11 @@ local RebirthConfig = {
 	MAX_SEALS_PER_REBIRTH = 600,
 	-- Compounding bonus per Dao Seal.
 	BONUS_PER_SEAL = 0.05,
-	MAX_DAO_SEALS = 3000,
+	-- 1.05 ^ 330 is just under 1e7: about 108 stages of enemy growth, and small enough that scaled hero stats
+	-- stay far below MAX_SCALED_STAT and an idle chest stays below the Coin ledger's grant limit.
+	MAX_DAO_SEALS = 330,
+	-- Scaled hero stats are clamped to this (BattleConfig.MAX_TEMPLATE_STAT is the hard limit of the battle readers).
+	MAX_SCALED_STAT = 1e14,
 	MAX_COUNT = 1e6,
 	MAX_STAGE = 1e6,
 	-- Seconds between two rebirths of the same player.
