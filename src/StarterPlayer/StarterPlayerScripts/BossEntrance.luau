@@ -13,7 +13,7 @@
 -- drops of soup falling to a still waterline for the Mother of the Rooms, mirror shards closing into one pane
 -- for the Keeper of the Mirror, a ledger page ruling itself for the judge of the bench above,
 -- the Wheel coming round for its Keeper, court banners let down for the Grand Secretary,
--- the tide rolling in from the east for the Azure Dragon.
+-- the tide rolling in from the east for the Azure Dragon, four claw rakes across the stage for the White Tiger.
 -- About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
@@ -117,6 +117,10 @@ local TIDE_RANKS = 3
 local TIDE_SCALES = 6
 local TIDE_SECONDS = 2.1
 local TIDE_COLORS = { Color3.fromRGB(36, 104, 150), Color3.fromRGB(58, 150, 170), Color3.fromRGB(206, 232, 232) }
+local RAKES = 4
+local CLAWS = 4
+local CLAW_SECONDS = 1.7
+local CLAW_COLORS = { Color3.fromRGB(240, 240, 236), Color3.fromRGB(176, 186, 198) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -611,6 +615,21 @@ local function risingTide(ui: Refs, still: boolean)
 	end
 end
 
+-- The Tiger's hand: four rakes of four claw marks each, drawn down the stage from the west, white over steel.
+local function clawRake(ui: Refs, still: boolean)
+	local spacing = STAGE_SIZE.X / (RAKES + 1)
+	for rake = 1, RAKES do
+		local lean = if rake % 2 == 0 then 24 else 18
+		for claw = 1, CLAWS do
+			local length = 260 - math.abs(claw - 2.5) * 50
+			local rest = Vector2.new(rake * spacing + (claw - 2.5) * 30, STAGE_SIZE.Y / 2 + (rake % 2) * 50)
+			local start = if still then rest else rest - Vector2.new(70, 190)
+			local color = CLAW_COLORS[(rake + claw) % 2 + 1]
+			drift(ui, "Claw", Vector2.new(12, length), color, 0.15, start, rest, lean, 0, CLAW_SECONDS)
+		end
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -634,6 +653,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	keeper_zhuan_lun = turningWheel,
 	grand_secretary_cheng_gui = courtBanners,
 	azure_dragon_at_high_water = risingTide,
+	white_tiger_in_possession = clawRake,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.
