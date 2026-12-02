@@ -11,7 +11,7 @@
 -- shell plates settling for the Black Tortoise's pillar, bidding paddles going up for the Blood Lotus's
 -- auctioneer, verdict slips coming down for the judge of the lower bench,
 -- drops of soup falling to a still waterline for the Mother of the Rooms, mirror shards closing into one pane
--- for the Keeper of the Mirror. About two seconds; a tap anywhere skips it.
+-- for the Keeper of the Mirror, a ledger page ruling itself for the judge of the bench above. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -98,6 +98,10 @@ local DROP_COLORS = { Color3.fromRGB(196, 226, 214), Color3.fromRGB(236, 224, 19
 local SHARDS = 16
 local SHARD_SECONDS = 1.9
 local SHARD_COLORS = { Color3.fromRGB(226, 234, 240), Color3.fromRGB(172, 188, 204) }
+local RULES = 18
+local RULE_SECONDS = 1.8
+local RULE_COLOR = Color3.fromRGB(236, 224, 196)
+local MARGIN_COLOR = Color3.fromRGB(176, 36, 40)
 
 type Refs = {
 	gui: ScreenGui,
@@ -526,6 +530,23 @@ local function mirrorPane(ui: Refs, still: boolean)
 	end
 end
 
+-- A ledger page ruling itself: cream lines draw in from the left, row under row, then two red column rules drop.
+local function ruledPage(ui: Refs, still: boolean)
+	local left = STAGE_SIZE.X * 0.2
+	local width = STAGE_SIZE.X * 0.6
+	local rows = RULES - 2
+	for index = 1, rows do
+		local rest = Vector2.new(left + width / 2, 120 + index * 22)
+		local start = if still then rest else rest - Vector2.new(140 + (index % 3) * 40, 0)
+		drift(ui, "Rule", Vector2.new(width, 3), RULE_COLOR, 0.35, start, rest, 0, 0, RULE_SECONDS)
+	end
+	for column = 1, 2 do
+		local rest = Vector2.new(left + width * column / 3, 120 + (rows + 1) * 11)
+		local start = if still then rest else rest - Vector2.new(0, 120)
+		drift(ui, "Rule", Vector2.new(3, rows * 22), MARGIN_COLOR, 0.2, start, rest, 0, 0, RULE_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -545,6 +566,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	judge_lu_of_the_lower_bench = fallingVerdicts,
 	mother_wu_you = fallingDrops,
 	lord_qin_guang = mirrorPane,
+	judge_yin_furong = ruledPage,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.
