@@ -156,6 +156,11 @@ Techniques.ByBoss = {
 	lotus_alchemist_tang_wan = boss("枯蓮散", "Withering Lotus", "stun", 1.6, 1),
 	envoy_xue_ling = boss("血契槍", "Crimson Bargain", "rage", 1.6, 1),
 	matriarch_tang_ruo = boss("千蓮輓歌", "Thousand Lotus Requiem", "sweep", 1.2, 2),
+	-- Storyline Act IV (Bai Wuchen returns with his Act I technique)
+	ferryman_hei = boss("沉舟槳", "Sinking Oar", "strike", 2.4, 1),
+	ledger_keeper_qiu = boss("朱筆判", "Red Ink Verdict", "stun", 1.6, 1),
+	jailer_sha = boss("鐵蓮鎖", "Iron Lotus Chain", "sweep", 0.95, 1),
+	matriarch_yin_furong = boss("血蓮盛放", "Blood Lotus in Full Bloom", "sweep", 1.25, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.

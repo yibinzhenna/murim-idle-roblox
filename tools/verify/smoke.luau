@@ -3230,6 +3230,157 @@ do
 			fail(where, "Act I must end on the Regent's hunt for the reborn dragon")
 		end
 
+		-- Act IV "Blood Lotus Rising": same stage count as Act III, gated behind it, a step up in power but not
+		-- a wall, the rival at the bridge, a quiet Mei Lan memory before the finale, and the Regent's seal.
+		where = "story act iv"
+		local actThree, actFour = config.getAct(3), config.getAct(4)
+		local techniquesModule: any = nil
+		asClient(function()
+			techniquesModule = requireModule(METHODS.FindFirstChild(shared, "Techniques"))
+		end)
+		if not actFour or config.Acts[#config.Acts] ~= actFour then
+			fail(where, "Act IV is not the last registered act")
+		else
+			local first, last = actFour.firstStage, actFour.lastStage
+			if first ~= actThree.lastStage + 1 or last ~= config.STAGE_COUNT then
+				fail(where, `Act IV covers stages {first}-{last} of {config.STAGE_COUNT}`)
+			elseif last - first ~= actThree.lastStage - actThree.firstStage then
+				fail(where, "Act IV does not have Act III's stage count")
+			end
+			local function progress(highest: number)
+				return { highestStage = highest, seenEpisodes = {} }
+			end
+			if config.isActUnlocked(progress(first - 2), 4) or config.isStageUnlocked(progress(first - 2), first) then
+				fail(where, "Act IV opens before Act III's finale is cleared")
+			elseif not config.isStageUnlocked(progress(first - 1), first) then
+				fail(where, "clearing Act III does not open Act IV's first stage")
+			elseif
+				config.isStageUnlocked(progress(first - 1), first + 1) or config.isStageUnlocked(progress(0), last)
+			then
+				fail(where, "an Act IV stage opens before the one before it is cleared")
+			elseif config.sanitize({ highestStage = 999 }).highestStage ~= last then
+				fail(where, "saved progress is not clamped to the last stage")
+			elseif
+				config.sanitize({ highestStage = last, seenEpisodes = { bl_ep4 = true } }).seenEpisodes.bl_ep4 ~= true
+			then
+				fail(where, "an Act IV episode cannot be marked seen")
+			end
+			local episodes = {}
+			for _, episode in config.Episodes do
+				if episode.actNumber == 4 then
+					table.insert(episodes, episode)
+					for _, line in episode.opening do
+						checkLine(episode.id, line)
+					end
+				end
+			end
+			local nextStage = first
+			for _, episode in episodes do
+				if episode.firstStage ~= nextStage or episode.lastStage < episode.firstStage then
+					fail(where, `episode {episode.id} does not continue from stage {nextStage}`)
+				end
+				nextStage = episode.lastStage + 1
+			end
+			if nextStage ~= last + 1 then
+				fail(where, `Act IV episodes cover stages up to {nextStage - 1}, expected {last}`)
+			end
+			-- The memory scene: the finale's own episode, spoken by Mei Lan and Tianyu only, with no boss in it.
+			local memory = config.getEpisodeForStage(last)
+			local meiLines = 0
+			for _, line in memory.opening do
+				if line.side == "enemy" then
+					fail(where, "the Mei Lan memory scene has an enemy speaker")
+				elseif line.portrait == "mei_lan" then
+					meiLines += 1
+				end
+			end
+			if memory.firstStage ~= last or meiLines < 3 then
+				fail(where, `the finale does not open on a Mei Lan memory ({meiLines} lines of hers)`)
+			end
+			for index = actThree.firstStage, actThree.lastStage do
+				local power = config.recommendedPower(index)
+				table.insert(
+					measurements,
+					string.format("%-34s rec. power %d", `{where}: Act III stage {index}`, power)
+				)
+			end
+			local previousPower = config.recommendedPower(first - 1)
+			for index = first, last do
+				local stage = config.getStage(index)
+				local source = `stage {index}`
+				for _, line in stage.intro do
+					checkLine(source, line)
+				end
+				checkLine(source, stage.victory)
+				checkLine(source, stage.defeat)
+				for _, line in stage.outro do
+					checkLine(source, line)
+				end
+				if config.getVersusLine(stage).side ~= "ally" then
+					fail(where, `{source}: no ally line for the VS card`)
+				end
+				local technique = techniquesModule.ByBoss[stage.boss.id]
+				if not technique or technique.english ~= stage.boss.skill then
+					fail(where, `{source}: {stage.boss.id} has no ByBoss technique named "{stage.boss.skill}"`)
+				end
+				if #stage.minions ~= #config.getStage(index - 5).minions then
+					fail(where, `{source}: squad size differs from Act III's stage {index - 5}`)
+				end
+				local rewards, before = stage.rewards, config.getStage(index - 5).rewards
+				if rewards.edicts < before.edicts or rewards.coins <= before.coins or rewards.gems <= before.gems then
+					fail(where, `{source}: first-clear rewards do not step up from Act III`)
+				elseif rewards.edicts > 8 or rewards.coins > 3 * before.coins or rewards.gems > 3 * before.gems then
+					fail(where, `{source}: first-clear rewards jump too far past Act III`)
+				end
+				-- Each stage asks for more power than the last, by no more than Act III's steepest step.
+				local power = config.recommendedPower(index)
+				local step = power / previousPower
+				if step <= 1 or step > 1.35 then
+					fail(where, string.format("%s: recommended power steps x%.2f from the stage before", source, step))
+				end
+				previousPower = power
+				table.insert(
+					measurements,
+					string.format("%-34s rec. power %d (x%.2f)", `{where}: stage {index}`, power, step)
+				)
+			end
+			local heroRoster: any = nil
+			asClient(function()
+				heroRoster = requireModule(findPath(game, "ReplicatedStorage/HeroRoster"))
+			end)
+			local freeUnits = 0
+			for index = first, last do
+				local shards = config.getStage(index).rewards.shards
+				if shards then
+					freeUnits += 1
+					local hero = heroRoster.getHero(shards.heroId)
+					if not hero or hero.rarity == "Mythic" then
+						fail(where, `stage {index} grants {shards.heroId}, which is unknown or top rarity`)
+					end
+				end
+			end
+			if freeUnits > 1 then
+				fail(where, `Act IV grants {freeUnits} free units, at most one is allowed`)
+			end
+			if config.getStage(first + 2).boss.id ~= "bai_wuchen" then
+				fail(where, "the mid-act rival duel is not Bai Wuchen's")
+			end
+			local finalBoss = config.getStage(last).boss
+			local ultimate = techniquesModule.ByBoss[finalBoss.id]
+			if finalBoss.id ~= "matriarch_yin_furong" then
+				fail(where, `the Act IV finale boss is {finalBoss.id}`)
+			elseif not ultimate or ultimate.chargeTurns ~= 2 then
+				fail(where, "the Matriarch's technique is not a two-turn telegraph")
+			end
+			local cliffhanger = ""
+			for _, line in config.getStage(last).outro do
+				cliffhanger ..= line.text
+			end
+			if not string.find(cliffhanger, "seal", 1, true) or not string.find(cliffhanger, "Regent", 1, true) then
+				fail(where, "Act IV must end on the Regent's seal")
+			end
+		end
+
 		where = "story dialogue"
 		local dialogueModule = METHODS.FindFirstChild(playerScripts, "StorylineDialogue")
 		local bully = config.getStage(4)
@@ -3350,16 +3501,25 @@ do
 		end)
 		-- Every Storyline boss, in every act, wears its own sprite: keyed by its boss id, shared with no other
 		-- boss, never an uploaded hero sprite, and spoken with in dialogue under that same face.
+		-- A boss still waiting for pixel art (a sprite gap) must have an ink silhouette under its own id instead.
+		-- A boss who returns in a later act (Bai Wuchen) keeps the one sprite.
 		local bossCount = 0
+		local counted: { [string]: boolean } = {}
+		local spriteGaps = {}
 		for index = 1, #config.Stages do
 			local stage = config.getStage(index)
 			local boss = stage.boss
-			bossCount += 1
+			if sprites.has(boss.id) and not counted[boss.id] then
+				bossCount += 1
+			elseif not sprites.has(boss.id) and not counted[boss.id] then
+				table.insert(spriteGaps, boss.id)
+			end
+			counted[boss.id] = true
 			if type(boss.hanzi) ~= "string" or boss.hanzi == "" then
 				fail(where, `{boss.id} has no hanzi epithet`)
 			end
-			if not sprites.has(boss.id) then
-				fail(where, `{boss.id} has no BossSprites entry of its own`)
+			if not sprites.has(boss.id) and config.Portraits[boss.id] == nil then
+				fail(where, `{boss.id} has neither a BossSprites entry nor a silhouette portrait of its own`)
 			elseif boss.portrait ~= boss.id or boss.sprite ~= boss.id then
 				fail(where, `{boss.id} points at "{boss.portrait}" / "{boss.sprite}" instead of its own sprite`)
 			end
@@ -3381,6 +3541,7 @@ do
 		if spriteCount ~= bossCount then
 			fail(where, `{spriteCount} boss sprites for {bossCount} Storyline bosses: a sprite is shared or unused`)
 		end
+		table.insert(notes, `boss sprite gaps (ink silhouette fallback): {table.concat(spriteGaps, ", ")}`)
 		for key, sprite in sprites.Sprites do
 			if #sprite.rows ~= sprites.HEIGHT then
 				fail(where, `{key} sprite has {#sprite.rows} rows, expected {sprites.HEIGHT}`)
@@ -3397,7 +3558,7 @@ do
 			end
 		end
 		-- Each act's final boss lands with a flourish of their own.
-		for actNumber, piece in { "Petal", "Leaf", "Mist" } do
+		for actNumber, piece in { "Petal", "Leaf", "Mist", "Lotus" } do
 			local finalBoss = config.getStage(config.getAct(actNumber).lastStage).boss
 			local finished: boolean? = nil
 			spawnIn(clientCtx, function()
@@ -3656,7 +3817,7 @@ do
 			end
 		end
 
-		-- 2. The client, on an act finale. The server will not fight stage 10 on a new save, so the remotes
+		-- 2. The client, on an act finale. The server will not fight a finale on a new save, so the remotes
 		-- are muted and the harness plays the server: a snapshot with the finale open, then its fight.
 		skipScenes()
 		for _, remote in S[S[start].parent].children do
@@ -3665,7 +3826,8 @@ do
 		for _, remote in S[S[storySync].parent].children do
 			mutedRemotes[remote] = true
 		end
-		local act = config.getAct(1)
+		-- The newest act's finale (Act IV).
+		local act = config.Acts[#config.Acts]
 		local finale = act.lastStage
 		local stage = config.getStage(finale)
 		local seen = {}

@@ -205,11 +205,15 @@ end
 
 -- Boss table -----------------------------------------------------------------------------------------------
 
--- Every Story boss in the stage data: the arena's story stages and Storyline Acts I-III. Each has an entry
--- whose English name is the boss's `skill`.
+-- Every Story boss in the stage data: the arena's story stages and Storyline Acts I-IV. Each has an entry
+-- whose English name is the boss's `skill`. A boss who returns in a later act (Bai Wuchen) counts once.
 local bossCount = 0
+local bossSeen: { [string]: boolean } = {}
 local function bossEntry(id: string, skill: string)
-	bossCount += 1
+	if not bossSeen[id] then
+		bossSeen[id] = true
+		bossCount += 1
+	end
 	local technique = Techniques.get(id, true)
 	check(technique ~= nil, `story boss {id} has no technique`)
 	check(technique == nil or technique.english == skill, `{id}: english name differs from its skill "{skill}"`)
@@ -219,7 +223,7 @@ for stage = 1, BattleConfig.STORY_STAGE_COUNT do
 	bossEntry(story.boss.id, story.skill)
 end
 check(bossCount == 15, `{bossCount} arena story bosses were read`)
-for _, name in { "StorylineActI", "StorylineConfig", "StorylineActIII" } do
+for _, name in { "StorylineActI", "StorylineConfig", "StorylineActIII", "StorylineActIV" } do
 	local source = fs.readFile(`src/ReplicatedStorage/Shared/{name}.luau`)
 	-- boss( id, name, title, sprite, faction, weapon, skill, ...
 	local pattern = 'boss%(\n%s*"([%w_]+)",\n[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*\n%s*"([^"]+)",'
@@ -227,7 +231,7 @@ for _, name in { "StorylineActI", "StorylineConfig", "StorylineActIII" } do
 		bossEntry(id, skill)
 	end
 end
-check(bossCount == 35, `{bossCount} story bosses were read from the stage data, expected 35`)
+check(bossCount == 39, `{bossCount} story bosses were read from the stage data, expected 39`)
 local bossKinds: { [string]: boolean } = { strike = true, sweep = true, stun = true, rage = true }
 local bossRows = 0
 for id, technique in Techniques.ByBoss do

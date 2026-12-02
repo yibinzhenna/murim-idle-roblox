@@ -1,6 +1,7 @@
 --!strict
 
 -- Code-authored pixel-art sprites for the Storyline bosses, one entry per boss id (Acts I-III).
+-- Act IV's new bosses have none yet and fall back to StorylineConfig.Portraits; Bai Wuchen reuses his.
 -- Each sprite is a 40x48 grid drawn facing right, like the uploaded hero sprites: one character per pixel,
 -- "." is transparent and every other character is a key into that sprite's palette. `render` draws the grid
 -- with plain Frames (runs of one colour are merged), so no asset id or EditableImage is needed.
