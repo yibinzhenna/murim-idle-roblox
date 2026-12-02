@@ -3172,6 +3172,14 @@ do
 			fail(where, "the herb bed that is short is not marked")
 		end
 
+		-- Herbs that ripen afterwards make the refusal stale: the mark and the message go.
+		snapshot.herbs.jade_lotus += 1
+		reply(nil)
+		if S[bed].attrs.HerbState ~= "ready" or status.Text == refusal then
+			fail(where, "a herb bed stayed marked short after its herbs grew")
+		end
+		reply({ ok = false, text = refusal, reason = "herbs", missing = { jade_lotus = 3 } })
+
 		-- ReduceMotion: the pill, stamp and card only. No herbs fly, nothing crackles or flashes.
 		METHODS.SetAttribute(player, "ReduceMotion", true)
 		reply(refined("qi_gathering_pill", "common", "wen", { dew_grass = 10 }))
