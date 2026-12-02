@@ -25,6 +25,7 @@ local PillConfig = require(script.Parent.PillConfig)
 local Realms = require(script.Parent.Realms)
 local DaoTreeConfig = require(ReplicatedStorage.DaoTreeConfig)
 local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
+local RebirthPreview = require(ReplicatedStorage.RebirthPreview)
 local SectConfig = require(script.Parent.SectConfig)
 local StorylineConfig = require(script.Parent.StorylineConfig)
 local StageConfig = require(ReplicatedStorage.StageConfig)
@@ -389,7 +390,7 @@ define("Rebirth", function(): Entry
 				RebirthConfig.RECORD_SEALS_PER_STAGE
 			)} more, once.`,
 		},
-		tip = "Collect your idle spoils before you rebirth, or they are lost.",
+		tip = `The scroll says when it is a good time: a rebirth that lifts your bonus x{RebirthPreview.GOOD_BONUS_FACTOR} or more. Collect your idle spoils first.`,
 	}
 end)
 

@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 
 local Economy = require(ReplicatedStorage.Shared.Economy)
 local RebirthConfig = require(ReplicatedStorage.RebirthConfig)
+local RebirthPreview = require(ReplicatedStorage:WaitForChild("RebirthPreview"))
 local RebirthRemotes = require(ReplicatedStorage.RebirthRemotes)
 local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
@@ -19,6 +20,8 @@ local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
+
+local RebirthCinematicFX = require(script.Parent:WaitForChild("RebirthCinematicFX"))
 
 type Snapshot = RebirthRemotes.Snapshot
 
@@ -49,7 +52,7 @@ local NOTICE_SECONDS = 3
 local CONFIRM_SECONDS = 5
 
 -- Above Sect/Codex, left of BountyUI's narrow-screen fallback slot at (1,-24,1,-136).
-local SCROLL_SIZE = Vector2.new(460, 580)
+local SCROLL_SIZE = Vector2.new(460, 690)
 
 local snapshot: Snapshot? = nil
 local isOpen = false
@@ -258,16 +261,47 @@ local track = frame(body, UDim2.new(1, -32, 0, 8), UDim2.fromOffset(16, 214), TR
 corner(track, 4)
 local trackFill = frame(track, UDim2.fromScale(0, 1), UDim2.new(), GOLD)
 corner(trackFill, 4)
-local grantLabel = label(body, "", {
-	Position = UDim2.fromOffset(16, 230),
-	Size = UDim2.new(1, -32, 0, 18),
+-- Preview: what a rebirth now pays, the record share, the next stage that pays more, where the next life
+-- starts, and a cue for whether now is a good time. All of it comes from Shared RebirthPreview.
+local PREVIEW_TOP = 236
+local PREVIEW_ROW = 22
+local preview = frame(body, UDim2.new(1, -32, 0, 126), UDim2.fromOffset(16, PREVIEW_TOP), ROW_COLOR)
+preview.Name = "Preview"
+corner(preview, 6)
+stroke(preview, GOLD, 0.45)
+local previewValues: { [string]: TextLabel } = {}
+for index, id in RebirthPreview.ROW_ORDER do
+	local y = 8 + (index - 1) * PREVIEW_ROW
+	local name = label(preview, "", {
+		Name = `Label_{id}`,
+		Position = UDim2.fromOffset(12, y),
+		Size = UDim2.new(0.42, -12, 0, 20),
+		TextColor3 = INK_SOFT,
+		TextSize = 15,
+	})
+	name.Text = ""
+	previewValues[id] = label(preview, "", {
+		Name = `Value_{id}`,
+		Position = UDim2.new(0.42, 0, 0, y),
+		Size = UDim2.new(0.58, -12, 0, 20),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextSize = 15,
+		FontFace = Faces.Body,
+	})
+end
+local cueLabel = label(preview, "", {
+	Name = "Cue",
+	Position = UDim2.fromOffset(12, 8 + #RebirthPreview.ROW_ORDER * PREVIEW_ROW + 2),
+	Size = UDim2.new(1, -24, 0, 22),
+	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = CINNABAR,
 	TextSize = 16,
+	FontFace = Faces.Title,
 })
 
 -- Resets / Keeps columns.
 local function listCard(x: UDim, title: string, lines: { string }, accent: Color3)
-	local card = frame(body, UDim2.new(0.5, -22, 0, 150), UDim2.new(x, UDim.new(0, 260)), ROW_COLOR)
+	local card = frame(body, UDim2.new(0.5, -22, 0, 150), UDim2.new(x, UDim.new(0, 372)), ROW_COLOR)
 	corner(card, 6)
 	stroke(card, accent, 0.4)
 	label(card, title, {
@@ -307,7 +341,7 @@ Viewport.adapt(
 	{ Size = UDim2.fromOffset(220, 40) },
 	{ Size = UDim2.fromOffset(220, Viewport.TOUCH_MIN) }
 )
-rebirthButton.Position = UDim2.new(0.5, 0, 0, 424)
+rebirthButton.Position = UDim2.new(0.5, 0, 0, 536)
 rebirthButton.FontFace = Faces.Button
 rebirthButton.TextSize = 18
 rebirthButton.Parent = body
@@ -316,7 +350,7 @@ local rebirthStroke = stroke(rebirthButton, GOLD, 0.2, 1.5)
 MurimFrame.button(rebirthButton, { textStroke = true })
 
 local footnote = label(body, "Collect your idle spoils first; they are forfeited on rebirth.", {
-	Position = UDim2.fromOffset(16, 470),
+	Position = UDim2.fromOffset(16, 584),
 	Size = UDim2.new(1, -32, 0, 16),
 	TextXAlignment = Enum.TextXAlignment.Center,
 	TextColor3 = INK_SOFT,
@@ -330,7 +364,7 @@ treeButton.Name = "OpenDaoTree"
 treeButton.AutoButtonColor = false
 treeButton.AnchorPoint = Vector2.new(0.5, 0)
 Viewport.adapt(treeButton, { Size = UDim2.fromOffset(300, 40) }, { Size = UDim2.fromOffset(300, Viewport.TOUCH_MIN) })
-treeButton.Position = UDim2.new(0.5, 0, 0, 500)
+treeButton.Position = UDim2.new(0.5, 0, 0, 612)
 treeButton.BackgroundColor3 = LACQUER
 treeButton.TextColor3 = PARCHMENT
 treeButton.FontFace = Faces.Button
@@ -369,11 +403,16 @@ local function render()
 	local required = if s then s.requiredStage else RebirthConfig.REQUIRED_STAGE
 	local cleared = currentCleared()
 	local seals = if s then s.daoSeals else 0
-	local yield = RebirthConfig.sealsForRebirth(cleared, if s then s.bestStage else 0, if s then s.runStart else 0)
 	treeButton.Text = if s and s.insight > 0 then `Dao Tree  ·  {s.insight} Insight to spend` else "Dao Tree"
-	local complete = seals >= RebirthConfig.MAX_DAO_SEALS
-	local gain = RebirthConfig.sealsGranted(seals, yield.total)
-	local eligible = s ~= nil and gain > 0
+	local view = RebirthPreview.build({
+		daoSeals = seals,
+		bestStage = if s then s.bestStage else 0,
+		runStart = if s then s.runStart else 0,
+		ranks = if s then s.ranks else {},
+		cleared = cleared,
+	})
+	local complete = view.cue == "complete"
+	local eligible = s ~= nil and view.eligible
 
 	readyDot.Visible = eligible
 	sealsLabel.Text = `Dao Seals  {seals}`
@@ -381,12 +420,16 @@ local function render()
 	countLabel.Text = if s then `Rebirths completed: {s.count}` else ""
 	stageLabel.Text = `Highest stage cleared   {math.min(cleared, 1e6)} / {required}`
 	trackFill.Size = UDim2.fromScale(math.clamp(cleared / required, 0, 1), 1)
-	grantLabel.Text = if eligible
-		then `Rebirth: +{gain} Seal{if gain == 1 then "" else "s"}{if yield.record > 0
-			then ` ({yield.record} record)`
-			else ""}  ->  {RebirthConfig.formatBonus(math.min(seals + gain, RebirthConfig.MAX_DAO_SEALS))} bonus`
-		elseif complete then "Your Dao Seals are complete."
-		else `Clear Stage {required} to earn a Rebirth.`
+	for _, row in view.rows do
+		local value = previewValues[row.id]
+		local name = preview:FindFirstChild(`Label_{row.id}`)
+		if value and name and name:IsA("TextLabel") then
+			name.Text = row.label
+			value.Text = if s then row.value else ""
+		end
+	end
+	cueLabel.Text = if s then view.cueText else ""
+	cueLabel.TextColor3 = if view.cue == "good" then JADE elseif view.cue == "wait" then INK else CINNABAR
 
 	if not eligible then
 		confirming = false
@@ -426,11 +469,13 @@ rebirthButton.Activated:Connect(function()
 	local s = snapshot
 	if
 		not s
-		or RebirthConfig.sealsGranted(
-				s.daoSeals,
-				RebirthConfig.sealsForRebirth(currentCleared(), s.bestStage, s.runStart).total
-			)
-			<= 0
+		or not RebirthPreview.build({
+			daoSeals = s.daoSeals,
+			bestStage = s.bestStage,
+			runStart = s.runStart,
+			ranks = s.ranks,
+			cleared = currentCleared(),
+		}).eligible
 	then
 		return
 	end
@@ -471,13 +516,19 @@ local function setOpen(open: boolean)
 	end
 end
 
-syncRemote.OnClientEvent:Connect(function(newSnapshot: Snapshot, notice: RebirthRemotes.Notice?)
-	snapshot = newSnapshot
-	render()
-	if notice and isOpen then
-		showNotice(notice)
+syncRemote.OnClientEvent:Connect(
+	function(newSnapshot: Snapshot, notice: RebirthRemotes.Notice?, summary: RebirthRemotes.Summary?)
+		snapshot = newSnapshot
+		render()
+		-- 輪迴: the server granted a rebirth; play the ceremony for it (display only).
+		if summary then
+			RebirthCinematicFX.play(summary, newSnapshot.runStart)
+		end
+		if notice and isOpen then
+			showNotice(notice)
+		end
 	end
-end)
+)
 
 player:GetAttributeChangedSignal(STAGE_ATTRIBUTE):Connect(render)
 

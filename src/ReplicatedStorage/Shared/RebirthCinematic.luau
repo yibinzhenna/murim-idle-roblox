@@ -1,0 +1,202 @@
+--!strict
+
+--[[
+	Sect Rebirth ceremony (輪迴): the timeline, as data. Pure Luau (no Roblox APIs), so
+	tools/verify/rebirthcinematic.luau runs it headless; StarterPlayerScripts/RebirthCinematicFX draws what
+	it describes.
+
+	Display only. The input is the summary the server sent after it granted a rebirth; nothing here is sent
+	anywhere or changes what was granted.
+
+	  build(input)            { beats = { { t, kind, params } }, duration, skipAfter, seals, lines, ... }
+	  countAt(spec, t)        the Dao Seal count on screen at `t` seconds (rises from the old total to the new)
+	  luminanceTimes(spec)    when the screen brightens (flash beats), for the 3 Hz check
+
+	Full motion (about 5.2s): darken -> ink wash -> the wheel turns and slows -> the seal count rises ->
+	(a new record: a flash and the record line) -> a flash and the 輪迴 seal -> plaque -> fade.
+	ReduceMotion (about 3.6s): darken -> seal -> plaque with the final count -> fade. No wheel turn, ink
+	bloom, flash or counting.
+]]
+
+local RebirthCinematic = {}
+
+export type BeatKind = "darken" | "ink" | "wheel" | "count" | "flash" | "record" | "seal" | "plaque" | "fade"
+
+export type Beat = { t: number, kind: BeatKind, params: { [string]: any } }
+
+export type Input = {
+	sealsGained: number,
+	recordSeals: number,
+	-- Lifetime Dao Seals after this rebirth.
+	daoSeals: number,
+	-- Rebirths completed, this one included.
+	count: number,
+	fromStage: number,
+	newRecord: boolean,
+	-- `highestCleared` the new life starts with; the arena opens on the stage after it.
+	restartStage: number,
+	reduceMotion: boolean,
+	phone: boolean,
+}
+
+export type Spec = {
+	beats: { Beat },
+	duration: number,
+	-- A tap before this many seconds is ignored.
+	skipAfter: number,
+	reduceMotion: boolean,
+	seal: { hanzi: string, english: string, size: number },
+	text: { count: number, line: number },
+	seals: { from: number, to: number, gained: number, record: number },
+	newRecord: boolean,
+	lines: { string },
+}
+
+RebirthCinematic.SEAL_HANZI = "輪迴"
+RebirthCinematic.SEAL_ENGLISH = "Rebirth"
+-- Photosensitivity: the screen never brightens more often than this.
+RebirthCinematic.MAX_FLASH_HZ = 3
+RebirthCinematic.MAX_FLASH_ALPHA = 0.5
+RebirthCinematic.SKIP_AFTER = 1
+RebirthCinematic.MIN_SECONDS = 3
+RebirthCinematic.MAX_SECONDS = 6
+RebirthCinematic.MIN_TEXT_PIXELS = 15
+RebirthCinematic.MIN_HANZI_PIXELS = 26
+RebirthCinematic.MAX_SEALS = 1e6
+RebirthCinematic.MAX_STAGE = 1e6
+
+RebirthCinematic.SEAL_SIZE = { desktop = 96, phone = 56 }
+RebirthCinematic.COUNT_SIZE = { desktop = 34, phone = 24 }
+RebirthCinematic.LINE_SIZE = { desktop = 20, phone = 16 }
+
+local FADE_SECONDS = 0.6
+local COUNT_START = 0.9
+local COUNT_SECONDS = 1.8
+
+local function finite(value: any): boolean
+	return type(value) == "number" and value == value and math.abs(value) ~= math.huge
+end
+
+local function whole(value: any, maxValue: number): number
+	if not finite(value) then
+		return 0
+	end
+	return math.floor(math.clamp(value, 0, maxValue))
+end
+
+-- "1st", "2nd", "3rd", "11th", "22nd".
+function RebirthCinematic.ordinal(value: any): string
+	local n = whole(value, 1e9)
+	local tens = n % 100
+	local suffix = "th"
+	if tens < 11 or tens > 13 then
+		local ones = n % 10
+		suffix = if ones == 1 then "st" elseif ones == 2 then "nd" elseif ones == 3 then "rd" else "th"
+	end
+	return `{n}{suffix}`
+end
+
+function RebirthCinematic.build(input: Input): Spec
+	local phone = input.phone == true
+	local still = input.reduceMotion == true
+	local size = if phone then "phone" else "desktop"
+
+	local to = whole(input.daoSeals, RebirthCinematic.MAX_SEALS)
+	local gained = math.min(whole(input.sealsGained, RebirthCinematic.MAX_SEALS), to)
+	local record = math.min(whole(input.recordSeals, RebirthCinematic.MAX_SEALS), gained)
+	local from = to - gained
+	local newRecord = input.newRecord == true and record > 0
+	local fromStage = whole(input.fromStage, RebirthCinematic.MAX_STAGE)
+	local restart = whole(input.restartStage, RebirthCinematic.MAX_STAGE)
+
+	local beats: { Beat } = {}
+	local function beat(t: number, kind: BeatKind, params: { [string]: any }?)
+		table.insert(beats, { t = t, kind = kind, params = params or {} })
+	end
+
+	local duration: number
+	if still then
+		beat(0, "darken", { seconds = 0.8 })
+		beat(0.5, "seal", { seconds = 0.6, slam = false })
+		beat(0.5, "count", { from = to, to = to, seconds = 0 })
+		beat(1.0, "plaque", { seconds = 0.5 })
+		beat(3.0, "fade", { seconds = FADE_SECONDS })
+		duration = 3.0 + FADE_SECONDS
+	else
+		beat(0, "darken", { seconds = 0.5 })
+		beat(0.2, "ink", { seconds = 1.2 })
+		beat(0.4, "wheel", { seconds = 2.6, turns = 1.5 })
+		beat(COUNT_START, "count", { from = from, to = to, seconds = COUNT_SECONDS })
+		if newRecord then
+			beat(1.5, "flash", { alpha = 0.3, seconds = 0.25 })
+			beat(1.5, "record", { seconds = 0.4 })
+		end
+		beat(3.0, "flash", { alpha = RebirthCinematic.MAX_FLASH_ALPHA, seconds = 0.3 })
+		beat(3.0, "seal", { seconds = 0.3, slam = true })
+		beat(3.3, "plaque", { seconds = 0.4 })
+		beat(4.6, "fade", { seconds = FADE_SECONDS })
+		duration = 4.6 + FADE_SECONDS
+	end
+	table.sort(beats, function(a: Beat, b: Beat): boolean
+		return a.t < b.t
+	end)
+
+	local lines = {
+		`The {RebirthCinematic.ordinal(input.count)} life begins`,
+		`+{gained} Dao Seal{if gained == 1 then "" else "s"}`,
+	}
+	if newRecord then
+		table.insert(lines, `New record: Stage {fromStage} (+{record})`)
+	end
+	table.insert(lines, `You wake at Stage {restart + 1}`)
+
+	return {
+		beats = beats,
+		duration = duration,
+		skipAfter = RebirthCinematic.SKIP_AFTER,
+		reduceMotion = still,
+		seal = {
+			hanzi = RebirthCinematic.SEAL_HANZI,
+			english = RebirthCinematic.SEAL_ENGLISH,
+			size = RebirthCinematic.SEAL_SIZE[size],
+		},
+		text = { count = RebirthCinematic.COUNT_SIZE[size], line = RebirthCinematic.LINE_SIZE[size] },
+		seals = { from = from, to = to, gained = gained, record = record },
+		newRecord = newRecord,
+		lines = lines,
+	}
+end
+
+-- The seal count shown `t` seconds in: the old total until the count beat, then rising (fast, then settling)
+-- to the new total, which it reaches exactly and never passes.
+function RebirthCinematic.countAt(spec: Spec, t: number): number
+	local from, to = spec.seals.from, spec.seals.to
+	for _, entry in spec.beats do
+		if entry.kind == "count" then
+			local seconds = entry.params.seconds
+			if not finite(t) or t < entry.t then
+				return if seconds > 0 then from else to
+			end
+			if seconds <= 0 or t >= entry.t + seconds then
+				return to
+			end
+			local alpha = (t - entry.t) / seconds
+			local eased = 1 - (1 - alpha) ^ 3
+			return math.min(to, from + math.floor((to - from) * eased))
+		end
+	end
+	return to
+end
+
+-- Times at which the whole screen brightens.
+function RebirthCinematic.luminanceTimes(spec: Spec): { number }
+	local times: { number } = {}
+	for _, entry in spec.beats do
+		if entry.kind == "flash" then
+			table.insert(times, entry.t)
+		end
+	end
+	return times
+end
+
+return RebirthCinematic
