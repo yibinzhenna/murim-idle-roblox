@@ -442,6 +442,7 @@ local function build(): Refs
 	MurimFrame.textOn(nameLabel, "dark")
 
 	local banner = text(stage, {
+		Name = "Banner",
 		Size = UDim2.fromOffset(560, 40),
 		Position = UDim2.fromOffset((STAGE_SIZE.X - 560) / 2, boxTop - PORTRAIT - 44),
 		BackgroundTransparency = 0,

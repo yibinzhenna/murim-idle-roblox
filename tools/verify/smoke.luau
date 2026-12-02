@@ -1023,6 +1023,10 @@ end
 -- Remotes whose server -> client traffic is dropped while a synthetic scenario owns them (see "combat fx").
 local mutedRemotes: { [any]: boolean } = {}
 local liveTechniqueId: string? = nil
+-- Storyline stages fought in the arena: the server's own BattleStart / BattleEnd / StorylineResult.
+local liveStoryStart: any = nil
+local liveStoryEnd: any = nil
+local liveStoryResult: any = nil
 
 function METHODS.FireClient(inst, player, ...)
 	if cur().side ~= "server" then
@@ -1037,6 +1041,15 @@ function METHODS.FireClient(inst, player, ...)
 		if sent.action.kind == "technique" and type(sent.energy) == "table" then
 			liveTechniqueId = liveTechniqueId or sent.action.techniqueId
 		end
+	end
+	if type(sent) == "table" and sent.storyline == true then
+		if S[inst].name == "BattleStart" then
+			liveStoryStart, liveStoryEnd = sent, nil
+		elseif S[inst].name == "BattleEnd" then
+			liveStoryEnd = sent
+		end
+	elseif S[inst].name == "StorylineResult" then
+		liveStoryResult = sent
 	end
 	if mutedRemotes[inst] then
 		return
@@ -3513,6 +3526,293 @@ end
 
 -- Audio gate: the arena has been fighting all along; it opens only once the opening scene is done and
 -- Elder Shen's welcome scroll (onboarding step 0) is answered. Runs last because it moves both inputs.
+-- 7b. Storyline stages are fought on screen, in the arena.
+phase("storyline arena")
+do
+	local where = "storyline arena"
+	local config: any, techniques: any, entrance: any, dialogue: any = nil, nil, nil, nil
+	asClient(function()
+		config = requireModule(findPath(game, "ReplicatedStorage/Shared/StorylineConfig"))
+		techniques = requireModule(findPath(game, "ReplicatedStorage/Shared/Techniques"))
+		entrance = requireModule(METHODS.FindFirstChild(playerScripts, "BossEntrance"))
+		dialogue = requireModule(METHODS.FindFirstChild(playerScripts, "StorylineDialogue"))
+	end)
+	local storyAction, storySync = remoteNamed("StorylineAction"), remoteNamed("StorylineSync")
+	local storyResult = remoteNamed("StorylineResult")
+	local start, action, finish = remoteNamed("BattleStart"), remoteNamed("BattleAction"), remoteNamed("BattleEnd")
+	local function skipScenes()
+		for _ = 1, 40 do
+			if entrance.isPlaying() then
+				press(findPath(playerGui, "BossEntrance/SkipCatcher"))
+			elseif dialogue.isPlaying() then
+				local skipButton = findPath(playerGui, "StorylineSkip/SkipPlaque")
+				if skipButton then
+					holdInput(skipButton, "InputBegan")
+					ltask.wait(0.15)
+					holdInput(skipButton, "InputEnded")
+				end
+			else
+				break
+			end
+			ltask.wait(0.1)
+		end
+	end
+	if not (config and techniques and entrance and dialogue and storyAction and storySync and storyResult) then
+		fail(where, "Storyline modules or remotes not found")
+	elseif not (start and action and finish) then
+		fail(where, "battle remotes not found")
+	else
+		local gateBefore = S[player].attrs[INTRO_FINISHED]
+		METHODS.SetAttribute(player, INTRO_FINISHED, true)
+
+		-- 1. The real server. A new save has only stage 1 open, so that is the stage it is asked to fight:
+		-- the fight must arrive on the arena's own remotes, and the Storyline result only after it ends.
+		skipScenes()
+		waitUntil(12, function()
+			return liveStoryStart == nil or liveStoryEnd ~= nil
+		end)
+		liveStoryStart, liveStoryEnd, liveStoryResult = nil, nil, nil
+		local firstBoss = config.getStage(1).boss.id
+		local resultBeforeEnd = false
+		local began = false
+		for _ = 1, 4 do
+			asClient(function()
+				storyAction:FireServer("Challenge", 1)
+			end)
+			began = waitUntil(3, function()
+				resultBeforeEnd = resultBeforeEnd or (liveStoryResult ~= nil and liveStoryEnd == nil)
+				return liveStoryStart ~= nil
+			end) and true or false
+			if began then
+				break
+			end
+		end
+		if not began then
+			fail(where, "challenging Storyline stage 1 sent no BattleStart for it")
+		else
+			local sent = liveStoryStart
+			local boss = type(sent.enemies) == "table" and sent.enemies[1]
+			if sent.mode ~= "story" or sent.stage ~= 1 then
+				fail(where, `Storyline BattleStart has mode {sent.mode}, stage {sent.stage}`)
+			elseif not boss or boss.isBoss ~= true or boss.techniqueId ~= firstBoss then
+				fail(where, `Storyline BattleStart boss has techniqueId {boss and boss.techniqueId}, not {firstBoss}`)
+			elseif not techniques.ByBoss[boss.techniqueId] then
+				fail(where, `{boss.techniqueId} has no Techniques.ByBoss entry`)
+			elseif sent.reward.gold ~= 0 or sent.reward.xp ~= 0 then
+				fail(where, "a Storyline fight must not carry arena rewards")
+			end
+			local ended = waitUntil(20, function()
+				resultBeforeEnd = resultBeforeEnd or (liveStoryResult ~= nil and liveStoryEnd == nil)
+				return liveStoryEnd ~= nil and liveStoryResult ~= nil
+			end)
+			if not ended then
+				fail(where, "the Storyline fight sent no BattleEnd and StorylineResult")
+			elseif resultBeforeEnd then
+				fail(where, "StorylineResult arrived before the fight's BattleEnd")
+			elseif liveStoryResult.stage ~= 1 or liveStoryResult.outcome ~= liveStoryEnd.result then
+				fail(
+					where,
+					`StorylineResult says {liveStoryResult.outcome}, the fight's BattleEnd says {liveStoryEnd.result}`
+				)
+			elseif liveStoryResult.firstClear and liveStoryResult.outcome ~= "victory" then
+				fail(where, "only a victory may be a first clear")
+			elseif (liveStoryResult.rewards ~= nil) ~= liveStoryResult.firstClear then
+				fail(where, "rewards must come with the first clear only")
+			elseif liveStoryEnd.rewards ~= nil or liveStoryEnd.levelUp ~= nil then
+				fail(where, "a Storyline BattleEnd must not grant arena rewards")
+			end
+		end
+
+		-- 2. The client, on an act finale. The server will not fight stage 10 on a new save, so the remotes
+		-- are muted and the harness plays the server: a snapshot with the finale open, then its fight.
+		skipScenes()
+		for _, remote in S[S[start].parent].children do
+			mutedRemotes[remote] = true
+		end
+		for _, remote in S[S[storySync].parent].children do
+			mutedRemotes[remote] = true
+		end
+		local act = config.getAct(1)
+		local finale = act.lastStage
+		local stage = config.getStage(finale)
+		local seen = {}
+		for _, episode in config.Episodes do
+			seen[episode.id] = true
+		end
+		local snapshot = { highestStage = finale - 1, seenEpisodes = seen, teamPower = 1 }
+		toClient(storySync, snapshot)
+		asClient(function()
+			METHODS.SetAttribute(player, "ActivePanel", "Storyline")
+		end)
+		ltask.wait(SETTLE)
+		toClient(storySync, snapshot)
+		local storyGui = METHODS.FindFirstChild(playerGui, "StorylineScroll")
+		local row = storyGui and METHODS.FindFirstChild(storyGui, `Stage{finale}`, true)
+		local button = row and METHODS.FindFirstChild(row, "Challenge")
+		if not button then
+			fail(where, `no Challenge button for finale stage {finale}`)
+		else
+			spawnIn(clientCtx, function()
+				fireIfExists(button, "Activated", nil, 1)
+			end)
+			local card = waitUntil(2, function()
+				local gui = METHODS.FindFirstChild(playerGui, "BossEntrance")
+				return if gui and gui.Enabled and S[gui].attrs.FinaleAct == act.number then gui else nil
+			end)
+			local cardHanzi = card and findPath(card, "Stage/NamePlate/Hanzi")
+			if not card then
+				fail(where, "the act finale showed no intro card")
+			elseif
+				not string.find(cardHanzi.Text, act.glyph, 1, true)
+				or not string.find(cardHanzi.Text, stage.boss.hanzi, 1, true)
+			then
+				fail(where, `finale card reads "{cardHanzi.Text}", without the act hanzi and boss epithet`)
+			else
+				measureText(where, "finale card hanzi", cardHanzi, 26)
+				measureText(where, "finale card act", findPath(card, "Stage/NamePlate/BossName"), 15)
+				measureText(where, "finale card boss", findPath(card, "Stage/NamePlate/BossTitle"), 15)
+				if card.IgnoreGuiInset or card.ScreenInsets == roblox.Enum.ScreenInsets.None then
+					fail(where, "the finale card ignores the safe-area insets")
+				end
+				-- A tap in the first second does nothing; a tap after it skips the card.
+				asClient(function()
+					fireIfExists(findPath(card, "SkipCatcher"), "Activated", nil, 1)
+				end)
+				ltask.wait(0.5 / TIME_SCALE)
+				if S[card].attrs.FinaleAct ~= act.number then
+					fail(where, "the finale card was skipped inside its first second")
+				end
+				ltask.wait(1 / TIME_SCALE)
+				asClient(function()
+					fireIfExists(findPath(card, "SkipCatcher"), "Activated", nil, 1)
+				end)
+				if not waitUntil(1, function()
+					return S[card].attrs.FinaleAct == nil
+				end) then
+					fail(where, "a tap after the first second did not skip the finale card")
+				end
+			end
+			-- The boss entrance and the stage intro, then the panel steps aside for the arena.
+			ltask.wait(0.05)
+			skipScenes()
+			if
+				not waitUntil(3, function()
+					return activePanel() == nil and not dialogue.isPlaying() and not entrance.isPlaying()
+				end)
+			then
+				fail(where, `the Storyline panel stayed open over the fight (panel {activePanel()})`)
+			end
+			local bossId = stage.boss.id
+			local technique = techniques.ByBoss[bossId]
+			local id = 930001
+			local function fighter(uid: string, side: string, hp: number, isBoss: boolean)
+				return {
+					uid = uid,
+					name = if isBoss then stage.boss.name else "Lin Mei",
+					faction = if isBoss then "Bandit" else "MountHua",
+					weapon = "sword",
+					side = side,
+					slot = 1,
+					hp = hp,
+					maxHp = hp,
+					isBoss = isBoss,
+					energy = 0.5,
+					techniqueId = if isBoss then bossId else nil,
+				}
+			end
+			toClient(start, {
+				id = id,
+				mode = "story",
+				stage = finale,
+				stageName = stage.name,
+				wave = 1,
+				wavesPerStage = 1,
+				roundCap = 15,
+				allies = { fighter("a1", "ally", 500, false) },
+				enemies = { fighter("e1", "enemy", 900, true) },
+				reward = { gold = 0, gems = 0, scrolls = 0, xp = 0 },
+				storyline = true,
+			})
+			toClient(action, {
+				id = id,
+				round = 1,
+				action = {
+					actor = "e1",
+					kind = "charge",
+					hits = {},
+					techniqueId = bossId,
+					charging = technique.chargeTurns,
+					phase = 1,
+				},
+				fx = { faction = "Bandit", heroId = "", weapon = "sword", crit = false, ultimate = false },
+				energy = { a1 = 0.5, e1 = 1 },
+				charging = { e1 = technique.chargeTurns },
+			})
+			local field = findPath(playerGui, "MurimArena/Root/Field")
+				or METHODS.FindFirstChild(METHODS.FindFirstChild(playerGui, "MurimArena"), "Field", true)
+			local plaque = field and findPath(field, "CombatFeel/ChargePlaque")
+			if
+				not plaque
+				or not waitUntil(2, function()
+					return plaque.Visible and findPath(plaque, "Hanzi").Text == technique.hanzi
+				end)
+			then
+				fail(where, `the charge plaque did not show {bossId}'s technique in the Storyline fight`)
+			elseif findPath(plaque, "English").Text ~= technique.english then
+				fail(where, `the charge plaque reads "{findPath(plaque, "English").Text}"`)
+			end
+			if activePanel() ~= nil then
+				fail(where, `panel {activePanel()} is open over the Storyline fight`)
+			end
+			toClient(finish, {
+				id = id,
+				mode = "story",
+				stage = finale,
+				result = "victory",
+				firstClear = false,
+				storyline = true,
+			})
+			if plaque and not waitUntil(2, function()
+				return not plaque.Visible
+			end) then
+				fail(where, "the charge plaque outlasted the Storyline fight")
+			end
+			if dialogue.isPlaying() or activePanel() ~= nil then
+				fail(where, "the Story scene came back before the server's result")
+			end
+			toClient(storyResult, {
+				stage = finale,
+				outcome = "victory",
+				firstClear = true,
+				rounds = 6,
+				rewards = stage.rewards,
+			})
+			local banner = findPath(playerGui, "StorylineDialogue/Stage/Banner")
+			if not waitUntil(2, function()
+				return dialogue.isPlaying() and banner and banner.Visible
+			end) then
+				fail(where, "BattleEnd and the result did not hand back to the Story victory scene")
+			elseif not string.find(banner.Text, "Victory · ", 1, true) then
+				fail(where, `the victory scene shows "{banner.Text}", without the first-clear rewards`)
+			elseif activePanel() ~= "Storyline" then
+				fail(where, `after the fight the open panel is {activePanel()}, not Storyline`)
+			end
+			skipScenes()
+		end
+		asClient(function()
+			METHODS.SetAttribute(player, "ActivePanel", "Battle")
+		end)
+		for remote in mutedRemotes do
+			mutedRemotes[remote] = nil
+		end
+		asClient(function()
+			storyAction:FireServer("Sync")
+		end)
+		METHODS.SetAttribute(player, INTRO_FINISHED, gateBefore)
+		ltask.wait(SETTLE)
+	end
+end
+
 phase("audio gate")
 do
 	local where = "audio gate"

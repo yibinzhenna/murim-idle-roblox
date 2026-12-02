@@ -1,8 +1,9 @@
 --!strict
 
 -- Server-authoritative Storyline (Act I: Hidden Dragon, Act II: Shadow Bamboo Valley, Act III: Tang Clan Citadel).
--- Stage battles are resolved here with the BattleConfig combat rules, using the arena squad (Player attributes `MurimLineup` and
--- `BattleSquadLevel`, both written by the server). First clears grant Recruitment Edicts through
+-- Stage battles are fought in the arena: this service builds the stage's enemy squad and hands it to
+-- ServerStorage.ArenaBattleBridge.RunStoryline (AutoBattleService), which streams the fight to the client with
+-- the BattleConfig combat rules and the arena squad, and returns the outcome. Progress and rewards are decided here. First clears grant Recruitment Edicts through
 -- ServerStorage.SummoningBridge.GrantEdicts and hero shards through HeroLineupBridge.GrantSummons;
 -- Act II/III first clears pay Coins/Gems through StoryEconomyBridge and Spirit Iron through GearService.
 -- Each act's stages are rejected until every stage of the previous act is cleared (StorylineConfig.isActUnlocked).
@@ -35,14 +36,10 @@ local Actions = StorylineRemotes.Actions
 local states: { [Player]: Progress } = {}
 local lastAction: { [Player]: number } = {}
 local lastChallenge: { [Player]: number } = {}
-local rng = Random.new()
+local fighting: { [Player]: boolean } = {}
 local actionRemote: RemoteEvent
 local syncRemote: RemoteEvent
 local resultRemote: RemoteEvent
-
-local function random(): number
-	return rng:NextNumber()
-end
 
 local function createRemotes()
 	local folder = ReplicatedStorage:FindFirstChild(StorylineRemotes.FOLDER_NAME)
@@ -175,19 +172,22 @@ local function teamPower(player: Player): number
 	return total
 end
 
-local function simulate(allies: { Unit }, enemies: { Unit }): (StorylineRemotes.Outcome, number)
-	local battle = BattleConfig.newBattle(allies, enemies)
-	for round = 1, BattleConfig.STORY_ROUND_CAP do
-		battle.round = round
-		for _, actor in BattleConfig.turnOrder(battle) do
-			BattleConfig.act(battle, actor, random)
-			local outcome = BattleConfig.outcome(battle)
-			if outcome then
-				return outcome :: StorylineRemotes.Outcome, round
-			end
-		end
+-- Fights the stage in the player's arena and yields until it ends. Nil when it could not be fought (the
+-- arena service is missing, the player left, or a Storyline fight is already queued).
+local function fight(player: Player, stageIndex: number, stageName: string): (StorylineRemotes.Outcome?, number)
+	local bridge = ServerStorage:FindFirstChild("ArenaBattleBridge")
+	local run = if bridge then bridge:FindFirstChild("RunStoryline") else nil
+	if not (run and run:IsA("BindableFunction")) then
+		warn("[StorylineService] ArenaBattleBridge.RunStoryline missing; stage not fought")
+		return nil, 0
 	end
-	return "timeout", BattleConfig.STORY_ROUND_CAP
+	local ok, outcome, rounds = pcall(function(): (unknown, unknown)
+		return run:Invoke(player, stageIndex, stageName, buildEnemies(stageIndex))
+	end)
+	if ok and (outcome == "victory" or outcome == "defeat" or outcome == "timeout") and type(rounds) == "number" then
+		return outcome :: StorylineRemotes.Outcome, rounds
+	end
+	return nil, 0
 end
 
 -- Rewards ----------------------------------------------------------------------------------------
@@ -269,9 +269,17 @@ local function onChallenge(player: Player, state: Progress, stageIndex: unknown)
 		return
 	end
 	lastChallenge[player] = now
+	if fighting[player] then
+		return
+	end
 
 	local stage = StorylineConfig.getStage(stageIndex) :: StorylineConfig.Stage
-	local outcome: StorylineRemotes.Outcome, rounds: number = simulate(buildAllies(player), buildEnemies(stageIndex))
+	fighting[player] = true
+	local outcome, rounds = fight(player, stageIndex, stage.name)
+	fighting[player] = nil
+	if not outcome or states[player] ~= state then
+		return
+	end
 	local firstClear = outcome == "victory" and stageIndex > state.highestStage
 	if outcome == "victory" then
 		BountyProgress.record(player, "boss")
@@ -283,7 +291,7 @@ local function onChallenge(player: Player, state: Progress, stageIndex: unknown)
 
 	local result: StorylineRemotes.Result = {
 		stage = stageIndex,
-		outcome = outcome,
+		outcome = outcome :: StorylineRemotes.Outcome,
 		firstClear = firstClear,
 		rounds = rounds,
 		rewards = if firstClear then stage.rewards else nil,
@@ -357,6 +365,7 @@ local function onPlayerRemoving(player: Player)
 	states[player] = nil
 	lastAction[player] = nil
 	lastChallenge[player] = nil
+	fighting[player] = nil
 end
 
 createRemotes()

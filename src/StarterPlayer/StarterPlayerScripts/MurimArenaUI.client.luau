@@ -1981,7 +1981,7 @@ local function onStart(payload: BattleRemotes.StartPayload)
 	setHeader(payload.mode)
 	roundText.Text = `Round 1/{payload.roundCap}`
 	vsStageText.Text = `Stage {payload.stage} · {payload.stageName}`
-	rewardText.Text = `+{formatNumber(payload.reward.gold)}`
+	rewardText.Text = if payload.storyline then "" else `+{formatNumber(payload.reward.gold)}`
 	refreshBars()
 
 	local intro = payload.intro
@@ -2165,7 +2165,13 @@ local function onEnd(payload: BattleRemotes.EndPayload)
 		setCharging(view, 0)
 	end
 	local rewards = payload.rewards
-	if payload.mode == "story" then
+	if payload.storyline then
+		-- A Storyline stage: StorylineUI follows with its own dialogue and rewards.
+		if payload.result == "victory" then
+			AudioConfig.cue("boss_clear")
+			CombatFeelFX.stamp("stage")
+		end
+	elseif payload.mode == "story" then
 		if payload.result == "victory" and rewards then
 			AudioConfig.cue("boss_clear")
 			CombatFeelFX.stamp("stage")
