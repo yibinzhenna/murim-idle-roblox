@@ -13,7 +13,7 @@
 -- stages 51-55 (data in StorylineActX), unlocked once Act IX is cleared. Act XI "A Bid in Vermilion": stages 56-60
 -- (data in StorylineActXI), unlocked once Act X is cleared. Act XII "What Steel Remembers": stages 61-65
 -- (data in StorylineActXII), unlocked once Act XI is cleared. Act XIII "The Ground That Walks": stages 66-70
--- (data in StorylineActXII), unlocked once Act XI is cleared. Stage indexes are global so
+-- (data in StorylineActXIII), unlocked once Act XII is cleared. Stage indexes are global so
 -- progress stays a single `highestStage`. Pure data + helpers shared by StorylineService (authoritative) and StorylineUI (display only).
 -- Saved as the optional profile key `storyline` (see `sanitize`).
 
