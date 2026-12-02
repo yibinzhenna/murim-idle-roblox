@@ -7,7 +7,7 @@
 -- falling seal talismans for Gu Canghai, nine bronze bells for Regent Long Zhenhai,
 -- two wings of crane feathers for Ximen Guhe, black roots cracking up from the floor for Gui Yuan,
 -- spirit money falling for Long Taizu, a coil of scales rising for the Azure Dragon,
--- embers falling for the Vermilion envoy. About two seconds; a tap anywhere skips it.
+-- embers falling for the Vermilion envoy, a rank of blades standing up for the White Tiger's marshal. About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -76,6 +76,9 @@ local SCALE_COLORS = { Color3.fromRGB(110, 200, 190), Color3.fromRGB(40, 100, 17
 local EMBERS = 16
 local EMBER_SECONDS = 1.8
 local EMBER_COLORS = { Color3.fromRGB(250, 140, 40), Color3.fromRGB(214, 56, 36), Color3.fromRGB(250, 210, 100) }
+local BLADES = 18
+local BLADE_SECONDS = 1.8
+local BLADE_COLORS = { Color3.fromRGB(226, 230, 236), Color3.fromRGB(150, 158, 172) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -418,6 +421,20 @@ local function emberFall(ui: Refs, still: boolean)
 	end
 end
 
+-- The city's steel standing on its points: two ranks of thin blades rising from the floor behind the boss.
+local function standingBlades(ui: Refs, still: boolean)
+	local spacing = STAGE_SIZE.X / (BLADES / 2 + 1)
+	for index = 1, BLADES do
+		local rank = index % 2
+		local column = math.ceil(index / 2)
+		local height = 70 + (index % 3) * 22
+		local rest = Vector2.new(column * spacing + rank * spacing / 2, STAGE_SIZE.Y - 60 - rank * 90 - height / 2)
+		local start = if still then rest else rest + Vector2.new(0, 110)
+		local lean = (index % 5 - 2) * 3
+		drift(ui, "Blade", Vector2.new(8, height), BLADE_COLORS[rank + 1], 0.1, start, rest, lean, 0, BLADE_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -431,6 +448,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	first_emperor_long_taizu = spiritMoney,
 	azure_dragon_landlord = dragonCoil,
 	vermilion_envoy_dan_zhu = emberFall,
+	white_tiger_marshal_geng = standingBlades,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.

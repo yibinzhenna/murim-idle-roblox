@@ -214,6 +214,12 @@ Techniques.ByBoss = {
 	counsel_yan_zhuo = boss("誘供", "Leading the Witness", "stun", 1.6, 1),
 	scribe_zhu_bi = boss("朱筆入冊", "Entered in Red", "strike", 2.4, 1),
 	vermilion_envoy_dan_zhu = boss("九百長夏", "Nine Hundred Summers", "sweep", 1.3, 2),
+	-- Storyline Act XII. The White Tiger's marshal gathers for two turns.
+	usher_han_lu = boss("告示已達", "Notice Is Served", "strike", 2.4, 1),
+	armourer_tie_ren = boss("萬刃歸籍", "Every Edge Returns", "sweep", 0.95, 1),
+	provost_qiu_sha = boss("見證成權", "Witnessed, Therefore Lawful", "stun", 1.6, 1),
+	bailiff_ding_the_nailer = boss("釘影留人", "Pinned Where It Falls", "rage", 1.7, 1),
+	white_tiger_marshal_geng = boss("西方據有", "The West Takes Possession", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
