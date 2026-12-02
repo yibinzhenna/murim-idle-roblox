@@ -320,7 +320,7 @@ type FigureSpec = { faction: string, weapon: string, isBoss: boolean, role: stri
 
 -- Uploaded pixel-art sprite standing on a soft ground shadow; nil when no sprite applies.
 local function buildSpriteFigure(parent: Instance, spec: FigureSpec, flip: boolean): CanvasGroup?
-	local sprite = HeroSpriteAssets.CreateSpriteLabel(spec.id or spec.name, spec.faction, {
+	local sprite = HeroSpriteAssets.CreateHeroFigure(spec.id or spec.name, spec.faction, {
 		flipX = flip,
 		size = UDim2.fromOffset(FIG_H, FIG_H),
 		position = UDim2.new(0.5, 0, 1, -4),

@@ -395,8 +395,12 @@ define("Rebirth", function(): Entry
 end)
 
 define("Heroes", function(): Entry
-	local steps: { [string]: { string } } = { Faction = {}, Trait = {} }
+	local steps: { [string]: { string } } = { Faction = {}, Trait = {}, Sworn = {} }
+	local sworn: BondConfig.Bond? = nil
 	for _, bond in BondConfig.Bonds do
+		if bond.kind == "Sworn" then
+			sworn = sworn or bond
+		end
 		for _, tier in bond.tiers do
 			local count = num(tier.count)
 			if not table.find(steps[bond.kind], count) then
@@ -406,21 +410,30 @@ define("Heroes", function(): Entry
 	end
 	local example = BondConfig.Bonds[1]
 	local low, high = example.tiers[1], example.tiers[#example.tiers]
+	local how = {
+		`Your team holds {num(HeroRoster.TEAM_SIZE)} heroes.`,
+		`Heroes of one sect or one fighting style wake a bond: sect bonds at {listing(steps.Faction)} heroes, style bonds at {listing(
+			steps.Trait
+		)}.`,
+		`{example.name}: {bonusText(low.bonus)} with {num(low.count)} heroes, or {bonusText(high.bonus)} with {num(
+			high.count
+		)}. Only a bond's highest step counts, but different bonds add together.`,
+		`A hero at their level cap can Ascend for Coins, up to {num(HeroUpgradeConfig.MAX_ASCENSION)} times. Each time lifts the cap by {num(
+			HeroUpgradeConfig.ASCEND_LEVEL_BONUS
+		)} levels and ATK, HP and DEF by {percent(HeroUpgradeConfig.ASCEND_STAT_BONUS)}.`,
+	}
+	if sworn and sworn.heroes then
+		local names = {}
+		for _, heroId in sworn.heroes do
+			local hero = HeroRoster.getHero(heroId)
+			table.insert(names, if hero then hero.name else heroId)
+		end
+		how[2] ..= ` Sworn bond: {table.concat(steps.Sworn, " or ")} of {listing(names)}.`
+	end
 	return {
 		title = "Heroes",
 		what = "Your roster. Choose who fights for you in the arena and the story.",
-		how = {
-			`Your team holds {num(HeroRoster.TEAM_SIZE)} heroes.`,
-			`Heroes of one sect or one fighting style wake a bond: sect bonds at {listing(steps.Faction)} heroes, style bonds at {listing(
-				steps.Trait
-			)}.`,
-			`{example.name}: {bonusText(low.bonus)} with {num(low.count)} heroes, or {bonusText(high.bonus)} with {num(
-				high.count
-			)}. Only a bond's highest step counts, but different bonds add together.`,
-			`A hero at their level cap can Ascend for Coins, up to {num(HeroUpgradeConfig.MAX_ASCENSION)} times. Each time lifts the cap by {num(
-				HeroUpgradeConfig.ASCEND_LEVEL_BONUS
-			)} levels and ATK, HP and DEF by {percent(HeroUpgradeConfig.ASCEND_STAT_BONUS)}.`,
-		},
+		how = how,
 		tip = "Press Bonds to see how close each bond is to waking.",
 	}
 end)

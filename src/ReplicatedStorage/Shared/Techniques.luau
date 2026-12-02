@@ -28,6 +28,8 @@ export type Technique = {
 	-- Multiplier: of a basic attack's damage (strike / sweep / stun), of the caster's ATK (heal / shield).
 	power: number,
 	energyCost: number,
+	-- Heal only: the cast also wards each ally with a shield of this multiple of the caster's ATK.
+	shield: number?,
 	-- Bosses only: turns spent gathering force before the technique lands (1..2).
 	chargeTurns: number?,
 }
@@ -84,8 +86,15 @@ Techniques.MAX_AMOUNT = 1e15
 
 Techniques.KINDS = { "strike", "sweep", "heal", "shield", "stun" } :: { Kind }
 
-local function define(hanzi: string, english: string, kind: Kind, power: number, energyCost: number): Technique
-	return { hanzi = hanzi, english = english, kind = kind, power = power, energyCost = energyCost }
+local function define(
+	hanzi: string,
+	english: string,
+	kind: Kind,
+	power: number,
+	energyCost: number,
+	shield: number?
+): Technique
+	return { hanzi = hanzi, english = english, kind = kind, power = power, energyCost = energyCost, shield = shield }
 end
 
 -- Names match HeroRoster.techniqueHanzi / techniqueName for roster heroes (checked by the verifier).
@@ -110,10 +119,20 @@ Techniques.ByHero = {
 	xue_ying = define("赤月斬", "Crimson Crescent", "strike", 2.1, 100),
 	mo_gu = define("白骨牢", "Bone Cage", "stun", 1.1, 90),
 	xue_mo = define("血海掌", "Sea of Blood Palm", "sweep", 0.75, 100),
+	-- Arc IV heroes. Mei Lan's heal also leaves a jade ward (the last argument, a multiple of her ATK).
+	mei_lan = define("玉瓣護心", "Jade Petals Guard the Heart", "heal", 0.8, 100, 0.5),
+	ah_yu = define("據實", "As It Is", "stun", 1.15, 90),
+	wuchen = define("還蓮掌", "Lotus Returned", "strike", 2.05, 100),
 	-- Starter squad heroes outside the roster
 	iron_monk = define("金鐘罩", "Golden Bell Guard", "shield", 1.1, 90),
 	jade_archer = define("穿雲箭", "Cloud-Piercing Arrow", "strike", 2, 100),
 } :: { [string]: Technique }
+
+-- Heroes who cannot be stunned at all: BattleConfig starts them steadfast (抗) for the whole battle.
+-- Ah Yu is a witness of record; he cannot shut his eyes.
+Techniques.Unblinking = { ah_yu = true } :: { [string]: boolean }
+-- Steadfast actions an unblinking unit starts with: more than any battle has.
+Techniques.UNBLINKING_GUARD = 1e9
 
 local function boss(hanzi: string, english: string, kind: Kind, power: number, chargeTurns: number): Technique
 	return {
@@ -348,13 +367,21 @@ function Techniques.resolve(
 			end
 		end
 	elseif kind == "heal" or kind == "shield" then
-		local amount = math.clamp(math.floor(math.max(0, caster.atk) * technique.power), 1, Techniques.MAX_AMOUNT)
+		local atk = math.max(0, caster.atk)
+		local amount = math.clamp(math.floor(atk * technique.power), 1, Techniques.MAX_AMOUNT)
+		local ward = technique.shield
 		for _, ally in allies do
 			if ally.hp > 0 then
 				table.insert(
 					results,
 					if kind == "heal"
-						then { targetId = ally.uid, heal = amount }
+						then {
+							targetId = ally.uid,
+							heal = amount,
+							shield = if ward and ward > 0
+								then math.clamp(math.floor(atk * ward), 1, Techniques.MAX_AMOUNT)
+								else nil,
+						}
 						else { targetId = ally.uid, shield = amount }
 				)
 			end

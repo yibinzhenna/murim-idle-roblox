@@ -1,0 +1,345 @@
+--!strict
+
+--[[
+	Code-authored pixel-art sprites for roster heroes that have no uploaded sprite (the Arc IV heroes), in
+	the BossSprites format: a 40x48 grid drawn facing right, one character per pixel, "." transparent and
+	every other character a key into that sprite's palette. `render` draws the grid with plain Frames (runs
+	of one colour are merged), so no asset id or EditableImage is needed.
+
+	HeroSpriteAssets.CreateSpriteLabel returns one of these for a hero id listed here, so every hero view
+	(Heroes panel, Summoning Hall, arena) shows it without knowing the difference. An uploaded sprite can
+	replace one later: register the id in HeroSpriteAssets.Sprites and delete its entry here.
+]]
+
+local HeroPixelSprites = {}
+
+export type Sprite = {
+	-- Faint glow drawn behind the figure.
+	aura: Color3?,
+	palette: { [string]: Color3 },
+	rows: { string },
+}
+
+export type RenderOptions = {
+	-- Mirror the sprite so it faces left.
+	flipX: boolean?,
+	zIndex: number?,
+	-- Every pixel in this one colour (the Archive's locked silhouette); no aura.
+	tint: Color3?,
+	transparency: number?,
+}
+
+HeroPixelSprites.WIDTH = 40
+HeroPixelSprites.HEIGHT = 48
+
+HeroPixelSprites.Sprites = {
+	-- Mei Lan 梅蘭: jade guard coat over white, blade at the hip, jade petals off the open palm.
+	mei_lan = {
+		aura = Color3.fromRGB(150, 214, 176),
+		palette = {
+			J = Color3.fromRGB(48, 108, 84),
+			P = Color3.fromRGB(214, 240, 224),
+			W = Color3.fromRGB(206, 202, 190),
+			c = Color3.fromRGB(170, 58, 62),
+			d = Color3.fromRGB(206, 170, 146),
+			g = Color3.fromRGB(214, 176, 96),
+			h = Color3.fromRGB(30, 26, 30),
+			j = Color3.fromRGB(74, 150, 116),
+			k = Color3.fromRGB(26, 20, 22),
+			n = Color3.fromRGB(40, 36, 44),
+			p = Color3.fromRGB(150, 214, 176),
+			s = Color3.fromRGB(240, 214, 190),
+			w = Color3.fromRGB(240, 236, 224),
+		},
+		rows = {
+			"...........kkkkkkkk.....................",
+			"..........kppphhhhhk....................",
+			"...........kkkpppppkkkk.................",
+			".............khhhhhpppgk................",
+			"............khhhhhhhhhhk................",
+			"...........khhhhhhhhhhhk................",
+			"..........khhhhhhhhhhhhhk...............",
+			"..........khhhhsssshssshk...............",
+			"..........khhhhsssssssssk...............",
+			".........khhhhhsshhsshhshk..............",
+			".........khhhhhssshssshsk.........pP....",
+			".........khhhhhsssssssssk...............",
+			".........khhhhhsssssssshk......p........",
+			".........khhhhssssssdssk.............pP.",
+			".........khhhhhsssssssk...............p.",
+			".........khhhhhhhdddhkkkk.......kkk.....",
+			".........khhjjjjwdddjJwJJkkk...ksssk....",
+			"........kJJJJjjjjwjjjwJJjjjjk..kssssk...",
+			"........kJJJJjjjjwjjjwJJJjjjjkkksssk....",
+			"........kJJJJjjjjjwjwJJJJjjjjjjjsssk..p.",
+			".....p..kJJJJjjjjjwjwJJJJkjjjjwwwwk.....",
+			".....Pp.kJJJJjjjjjjwjJJJJkjjjjwwwwk.....",
+			".......kJJJJjjjjjjjjjJJJJJkjjjjjjjk.pP..",
+			".......kJJJJjjjjjjjjjJJJJJkkkkkkkk...p..",
+			".......kJJJJjjjjjjjjjJJJJJk.............",
+			".......kJJJJjjjjjjjjjJJJJJk.............",
+			".......ksssJjjjjjjjjjJJJJJk.............",
+			".......ksgggcccccggccccccck......pP.....",
+			"........kgggcccccggccccccck.......p.....",
+			"........khnnwwwwwwwccwWWWWk.............",
+			"........knnwwwwWwwwccwWjWWk.............",
+			"........knnwwwwWwwwccwWjWWWk............",
+			".......knnwwwwwWwwwccwWjWWWk............",
+			"......knnkwwwwWwwwwccwWWjWWk............",
+			"......knnkwwwwWwwwwccwWWjWWk............",
+			".....knnkkwwwwWwwwwccwWWjWWk............",
+			".....knnkwwwwwWwwwwwwwWWjWWWk...........",
+			"....knnkkwwwwwWwwwwwwwWWjWWWk...........",
+			"...knnk.kwwwwwWwwwwwwwWWjWWWk...........",
+			"...knnk.kwwwwwWwwwwwwwWWjWWWk...........",
+			"..knnk..kwwwwWwwwwwwwwWWWjWWk...........",
+			".kgkk..kwwwwwWwwwwwwwwWWWjWWWk..........",
+			"..k....kwwwwwWwwwwwwwwWWWjWWWk..........",
+			".......kjjjjjjjjjjjjjjjjjjjjjk..........",
+			"........kkkkknnnnnknnnnnnkkkk...........",
+			"............knnnnnknnnnnnk..............",
+			".............kkkkk.kkkkkk...............",
+			"........................................",
+		},
+	},
+	-- Ah Yu 阿語: slate scholar's robe, eyes wide open, the log held to his chest and a brush in hand.
+	ah_yu = {
+		aura = Color3.fromRGB(190, 200, 224),
+		palette = {
+			B = Color3.fromRGB(68, 84, 110),
+			O = Color3.fromRGB(104, 68, 40),
+			b = Color3.fromRGB(98, 118, 146),
+			d = Color3.fromRGB(200, 164, 140),
+			h = Color3.fromRGB(34, 28, 30),
+			k = Color3.fromRGB(24, 20, 24),
+			n = Color3.fromRGB(38, 36, 46),
+			o = Color3.fromRGB(150, 102, 60),
+			s = Color3.fromRGB(236, 208, 182),
+			w = Color3.fromRGB(246, 244, 236),
+			y = Color3.fromRGB(232, 214, 160),
+		},
+		rows = {
+			"...............khhhhk...................",
+			"...............khhhhk...................",
+			"..............kyyyyyyk..................",
+			".............kkkhhhhkkk.................",
+			"............khhhhhhhhhhk................",
+			"...........khhhhhhhhhhhk................",
+			"...........khhssssssssshk...............",
+			"...........khhdssssssssk................",
+			"..........khhhdsshhsshhsk...............",
+			"..........khhhdsswhsswhsk....k..........",
+			"..........khhhdsswhsswhsk...khk.........",
+			"...........khhdsssssssssk...khk.........",
+			"...........khddssssssssk....khk.........",
+			"............khssssssdssk....kOk.........",
+			".............khsssssssk.....kOk.........",
+			"............kkkkhdddkkkkk..kOk..........",
+			"...........kbbbbwdddbbwBBk.kOk..........",
+			".........kkkbbbbwbbbbbwBBkkkOk..........",
+			"........kBBBBBbbbwbbbwBbbbbbOk..........",
+			"........kBBBBBbbbbwbwbBbbbbbOk..........",
+			"........kBBBBBBOOoooooooobbbOk..........",
+			"........kBBBBBBOOoooooooobbOk...........",
+			".........kBBBBBOOoyyyyyoobbOk...........",
+			".........kBBBBBOOoooooooobbOk...........",
+			".........kBBBsssOoyyyyoosssbk...........",
+			".........kBBBsssOooooooosssbk...........",
+			"..........kbbsssOooooooosssk............",
+			"..........knnnnOOoooooooonk.............",
+			"..........knnnnnnnnnnnnnnnk.............",
+			"..........kbbbbbbbbbbbBBBBk.............",
+			"..........kbbbbbBbbbbbBBBBk.............",
+			".........kbbbbbbBbbbbbBBBBBk............",
+			".........kbbbbbbBbbbbbBBBBBk............",
+			".........kbbbbbbBbbbbbBBBBBk............",
+			".........kbbbbbBbbbbbbBBBBBk............",
+			".........kbbbbbBbbbbbbBBBBBk............",
+			".........kbbbbbBbbbbbbBBBBBk............",
+			".........kbbbbbBbbbbbbBBBBBk............",
+			".........kbbbbbBbbbbbbBBBBBk............",
+			".........kbbbbBbbbbbbbBBBBBk............",
+			"........kbbbbbBbbbbbbbBBBBBBk...........",
+			"........kbbbbbBbbbbbbbBBBBBBk...........",
+			"........kbbbbbBbbbbbbbBBBBBBk...........",
+			"........kBBBBBBBBBBBBBBBBBBBk...........",
+			".........kkkknnnnnknnnnnnkkk............",
+			"............knnnnnknnnnnnk..............",
+			".............kkkkk.kkkkkk...............",
+			"........................................",
+		},
+	},
+	-- Bai Wuchen 白無塵: white robe lined in crimson, chalk tablet in the off hand, lotus palm thrust out.
+	wuchen = {
+		aura = Color3.fromRGB(190, 60, 80),
+		palette = {
+			C = Color3.fromRGB(118, 20, 34),
+			W = Color3.fromRGB(208, 200, 200),
+			c = Color3.fromRGB(176, 34, 44),
+			d = Color3.fromRGB(214, 182, 166),
+			g = Color3.fromRGB(214, 176, 96),
+			h = Color3.fromRGB(28, 22, 30),
+			k = Color3.fromRGB(30, 16, 20),
+			n = Color3.fromRGB(46, 40, 48),
+			p = Color3.fromRGB(226, 92, 100),
+			s = Color3.fromRGB(244, 224, 206),
+			w = Color3.fromRGB(246, 242, 234),
+		},
+		rows = {
+			"........................................",
+			"................k.......................",
+			".............kkkhkkk....................",
+			"............khcccccckk..................",
+			"...........khhhhhhhhhhk.................",
+			"..........khhhhhhhhhhhk.................",
+			".........khhhhssssshsshk................",
+			".........khhhhsssssssshk................",
+			".........khhhhsssssssssk................",
+			"........khhhhhsshhsshhshk...............",
+			"........khhhhhssshssshsk................",
+			"........khhhhhsssssssssk................",
+			"........khhhhhsssssssshk................",
+			"........khhhhhsssssdssk.................",
+			"........khhhhhsssssssk..............p...",
+			"........khhhhhhhdddhkkkk........kk......",
+			".......khhhwwwwcdddwwcWWkkk....kssk..p..",
+			".......kWWWWwwwwcwwwcWWwwwwkkkkksssk....",
+			".......kWWWWwwwwcwwwcWWwwwwwwwccsssk..p.",
+			".......kWWWWwwwwcwwwcWWwwwwwwwccssskCpCp",
+			".......kWWWWwwwwwcwcwWWwwwwwwwccsssk..p.",
+			".......kWWWWwwwwwwcwwWWwwwwwwwccsssk....",
+			".......kWWWWwwwwwwcwwWWWWkkkkkkkssk..p..",
+			".......kWWWWwwwwwwwwwWWWWk......kk......",
+			".......kWWWWwwwwwwwwwWWWWk..........p...",
+			".......kWWWWwwwwwwwwwWWWWk..............",
+			".......kWWWWwwwwwwwwwWWWWk..............",
+			".....kkkWsssccccggccccccck..............",
+			"....knnnnsssccccggccccccck..............",
+			"....knnnnnnnwwwccwwwwWWWWk..............",
+			"....knwwwwnnwWwccwwwWWWWWk..............",
+			"....knnnnnnnwWwccwwwWWWWWk..............",
+			"....knwwwnnnWwwccwwwWWWWWWk.............",
+			"....knnnnnnnWwwccwwwwWWWWWk.............",
+			"....knnnnnnnWwwccwwwwWWWWWk.............",
+			".....kkkkwwwWwwccwwwwWWWWWk.............",
+			".......kwwwwWwwccwwwwWWWWWk.............",
+			".......kwwwWwwwwwwwwcWWWWWk.............",
+			".......kwwwWwwwwwwwcccWWWWk.............",
+			".......kwwwWwwwwwwwwCWWWWWk.............",
+			".......kwwWwwwwwwwwwwWWWWWWk............",
+			"......kwwwWwwwwwwwwwwWWWWWWk............",
+			"......kwwwWwwwwwwwwwwWWWWWWk............",
+			"......kcccccccccccccccccccck............",
+			".......kkkkknnnnnknnnnnnkkk.............",
+			"...........knnnnnknnnnnnk...............",
+			"............kkkkk.kkkkkk................",
+			"........................................",
+		},
+	},
+} :: { [string]: Sprite }
+
+type Run = { x: number, y: number, w: number, h: number, color: Color3 }
+
+local runCache: { [string]: { Run } } = {}
+
+-- Horizontal runs of one colour, merged downwards while the next row repeats the same run.
+local function runsOf(key: string, sprite: Sprite): { Run }
+	local cached = runCache[key]
+	if cached then
+		return cached
+	end
+	local runs: { Run } = {}
+	local open: { [string]: Run } = {}
+	for y, row in sprite.rows do
+		local seen: { [string]: Run } = {}
+		local x = 1
+		while x <= #row do
+			local char = string.sub(row, x, x)
+			local stop = x
+			while string.sub(row, stop + 1, stop + 1) == char do
+				stop += 1
+			end
+			local color = sprite.palette[char]
+			if color then
+				local id = `{x}:{stop}:{char}`
+				local run = open[id] or { x = x - 1, y = y - 1, w = stop - x + 1, h = 0, color = color }
+				if run.h == 0 then
+					table.insert(runs, run)
+				end
+				run.h += 1
+				seen[id] = run
+			end
+			x = stop + 1
+		end
+		open = seen
+	end
+	runCache[key] = runs
+	return runs
+end
+
+-- Lookups take a hero id only ("mei_lan"), never a display name, so story dialogue portraits are untouched.
+function HeroPixelSprites.has(key: string?): boolean
+	return key ~= nil and HeroPixelSprites.Sprites[key] ~= nil
+end
+
+-- Draws the sprite standing on the bottom edge of `parent`, as large as fits. Returns nil for unknown keys.
+function HeroPixelSprites.render(key: string, parent: Instance?, options: RenderOptions?): Frame?
+	local sprite = HeroPixelSprites.Sprites[key]
+	if not sprite then
+		return nil
+	end
+	local width, height = HeroPixelSprites.WIDTH, HeroPixelSprites.HEIGHT
+	local zIndex = if options and options.zIndex then options.zIndex else 1
+	local flip = options ~= nil and options.flipX == true
+	local tint = if options then options.tint else nil
+	local transparency = if options and options.transparency then options.transparency else 0
+
+	local figure = Instance.new("Frame")
+	figure.Name = "HeroPixelSprite"
+	figure.AnchorPoint = Vector2.new(0.5, 1)
+	figure.Position = UDim2.fromScale(0.5, 1)
+	figure.Size = UDim2.fromScale(1, 1)
+	figure.BackgroundTransparency = 1
+	figure.BorderSizePixel = 0
+	figure.ZIndex = zIndex
+	figure:SetAttribute("SpriteKey", key)
+	local ratio = Instance.new("UIAspectRatioConstraint")
+	ratio.AspectRatio = width / height
+	ratio.Parent = figure
+
+	if sprite.aura and not tint then
+		for ring = 1, 3 do
+			local glow = Instance.new("Frame")
+			glow.Name = "Aura"
+			glow.AnchorPoint = Vector2.new(0.5, 0.5)
+			glow.Position = UDim2.fromScale(0.5, 0.55)
+			glow.Size = UDim2.fromScale(1.3 - ring * 0.22, (1.3 - ring * 0.22) * width / height)
+			glow.BackgroundColor3 = sprite.aura
+			glow.BackgroundTransparency = 0.9
+			glow.BorderSizePixel = 0
+			glow.ZIndex = zIndex
+			local round = Instance.new("UICorner")
+			round.CornerRadius = UDim.new(0.5, 0)
+			round.Parent = glow
+			glow.Parent = figure
+		end
+	end
+
+	for _, run in runsOf(key, sprite) do
+		local pixel = Instance.new("Frame")
+		local x = if flip then width - run.x - run.w else run.x
+		pixel.Position = UDim2.fromScale(x / width, run.y / height)
+		-- One extra screen pixel hides the seams that rounding leaves between neighbouring runs.
+		pixel.Size = UDim2.new(run.w / width, 1, run.h / height, 1)
+		pixel.BackgroundColor3 = tint or run.color
+		pixel.BackgroundTransparency = transparency
+		pixel.BorderSizePixel = 0
+		pixel.ZIndex = zIndex
+		pixel.Parent = figure
+	end
+
+	figure.Parent = parent
+	return figure
+end
+
+return HeroPixelSprites

@@ -1,0 +1,477 @@
+--[[
+	Headless check of the hero roster and everything that hangs off a hero id (run with Lune from the repo
+	root):
+
+	  lune run tools/verify/heroes.luau          checks
+	  lune run tools/verify/heroes.luau --odds   also print the summon chance of every hero
+
+	Roster: 19 heroes, unique ids, valid faction / rarity / style, three passives at the display thresholds.
+	Each hero has a technique (names match), a sprite (uploaded, or drawn by Shared/HeroPixelSprites) and
+	bond traits that a bond actually counts. Summoning: the tier rates are unchanged and sum to 100, every
+	hero is in its own tier's pool with an equal share, and a long run of summons lands on those shares.
+	Arc IV: Mei Lan (Legendary, heal + ward), Ah Yu (Epic, stun, cannot be stunned), Bai Wuchen (Epic, strike),
+	the Witness and Keeper bond, and no hero id written into ProfileSchema.
+]]
+
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local process = require("@lune/process")
+
+local ROOT = "src/ReplicatedStorage"
+
+-- Loads a ModuleScript from src, resolving `script.Parent.X.Y` requires by file path.
+local loaded: { [string]: any } = {}
+local function node(path: string): any
+	return setmetatable({ __path = path }, {
+		__index = function(_, key: string): any
+			if key == "Parent" then
+				return node((string.gsub(path, "/[^/]+$", "")))
+			end
+			return node(`{path}/{key}`)
+		end,
+	})
+end
+local Color3 = {
+	fromRGB = function(r: number, g: number, b: number): any
+		return { R = r / 255, G = g / 255, B = b / 255 }
+	end,
+}
+local function load(path: string): any
+	if loaded[path] == nil then
+		loaded[path] = luau.load(fs.readFile(`{path}.luau`), {
+			debugName = path,
+			environment = {
+				script = node(path),
+				Color3 = Color3,
+				require = function(target: any): any
+					return load(target.__path)
+				end,
+			},
+		})()
+	end
+	return loaded[path]
+end
+
+local HeroRoster = load(`{ROOT}/HeroRoster`)
+local BondConfig = load(`{ROOT}/BondConfig`)
+local Techniques = load(`{ROOT}/Shared/Techniques`)
+local SummoningConfig = load(`{ROOT}/Shared/SummoningConfig`)
+local HeroPixelSprites = load(`{ROOT}/Shared/HeroPixelSprites`)
+local HeroSpriteAssets = load(`{ROOT}/HeroSpriteAssets`)
+local BattleConfig = load(`{ROOT}/BattleConfig`)
+
+local failures: { string } = {}
+local checks = 0
+local function check(condition: any, message: string)
+	checks += 1
+	if not condition then
+		table.insert(failures, message)
+	end
+end
+local function equal(actual: any, expected: any, what: string)
+	check(actual == expected, `{what}: got {tostring(actual)}, expected {tostring(expected)}`)
+end
+
+-- Roster ------------------------------------------------------------------------------------------
+local ROSTER_SIZE = 19
+local POOLS = { Rare = 4, Epic = 6, Legendary = 5, Mythic = 4 }
+local WEAPONS = { Jian = 1, Spear = 1, Guandao = 1, Fan = 1, Needles = 1, Saber = 1, Staff = 1, Claw = 1, Chain = 1 }
+local HEADGEAR = { Topknot = 1, Crown = 1, Hood = 1, Veil = 1, BambooHat = 1, LongHair = 1, Helm = 1, Bun = 1 }
+
+equal(#HeroRoster.Heroes, ROSTER_SIZE, "roster size")
+local seen: { [string]: boolean } = {}
+local pools: { [string]: { string } } = {}
+for _, hero in HeroRoster.Heroes do
+	local id = hero.id
+	check(type(id) == "string" and string.match(id, "^[%l_]+$") ~= nil, `hero id "{tostring(id)}" is not snake_case`)
+	check(not seen[id], `hero id {id} appears twice`)
+	seen[id] = true
+	check(HeroRoster.getHero(id) == hero and HeroRoster.isHero(id), `{id}: getHero / isHero`)
+	check(#hero.name >= 3 and #hero.chineseName >= 6 and #hero.title >= 3, `{id}: name, hanzi name or title missing`)
+	check(HeroRoster.Factions[hero.faction] ~= nil, `{id}: unknown faction {hero.faction}`)
+	check(HeroRoster.Rarities[hero.rarity] ~= nil, `{id}: unknown rarity {hero.rarity}`)
+	check(HeroRoster.Styles[hero.style] ~= nil, `{id}: unknown style {hero.style}`)
+	check(string.find(hero.roles, " / ", 1, true) ~= nil, `{id}: roles "{hero.roles}" is not "Weapon / Role"`)
+	for _, stat in HeroRoster.STAT_ORDER do
+		local value = hero.base[stat]
+		check(type(value) == "number" and value > 0 and value < 5000, `{id}: base {stat} {tostring(value)}`)
+	end
+	equal(#hero.passives, 3, `{id}: passives`)
+	for index, threshold in { 25, 100, 200 } do
+		local passive = hero.passives[index]
+		check(passive and passive.unlockLevel == threshold, `{id}: passive {index} does not unlock at Lv {threshold}`)
+		check(passive and #passive.name >= 3 and #passive.description >= 3, `{id}: passive {index} has no text`)
+	end
+	check(WEAPONS[hero.visual.weapon] ~= nil, `{id}: unknown weapon shape {hero.visual.weapon}`)
+	check(HEADGEAR[hero.visual.headgear] ~= nil, `{id}: unknown headgear {hero.visual.headgear}`)
+	local stats = HeroRoster.computeStats(id, 1, 1)
+	check(stats.ATK > 0 and stats.HP > 0 and HeroRoster.computeCP(stats) > 0, `{id}: stats at Lv 1`)
+	pools[hero.rarity] = pools[hero.rarity] or {}
+	table.insert(pools[hero.rarity], id)
+
+	-- Technique: one per hero, same names as the roster shows.
+	local technique = Techniques.get(id)
+	check(technique ~= nil, `{id} has no technique`)
+	if technique then
+		equal(technique.hanzi, hero.techniqueHanzi, `{id}: technique hanzi`)
+		equal(technique.english, hero.techniqueName, `{id}: technique name`)
+		equal(hero.active.name, hero.techniqueName, `{id}: active skill name`)
+		check(table.find(Techniques.KINDS, technique.kind) ~= nil, `{id}: technique kind {technique.kind}`)
+		check(technique.power > 0 and technique.power <= 2.5, `{id}: technique power {technique.power}`)
+		check(technique.energyCost >= 80 and technique.energyCost <= Techniques.ENERGY_CAP, `{id}: energy cost`)
+		check(technique.chargeTurns == nil, `{id}: a hero technique gathers force`)
+		check(technique.shield == nil or technique.kind == "heal", `{id}: a ward on a {technique.kind}`)
+	end
+	check(Techniques.ByBoss[id] == nil, `{id} is also a boss id`)
+
+	-- Sprite: its own upload, its own pixel sprite, or (the older heroes) its faction's representative.
+	local exact = HeroSpriteAssets.GetExactKey(id) ~= nil
+	local pixel = HeroPixelSprites.has(id)
+	check(exact or pixel or HeroSpriteAssets.HasSprite(id, hero.faction), `{id} has no sprite`)
+	check(not (exact and pixel), `{id} has both an uploaded and a pixel sprite`)
+
+	-- Bonds: the hero's faction and style each feed exactly one bond.
+	local feeds = { Faction = 0, Trait = 0 }
+	for _, bond in BondConfig.Bonds do
+		if
+			(bond.kind == "Faction" and bond.key == hero.faction) or (bond.kind == "Trait" and bond.key == hero.style)
+		then
+			feeds[bond.kind] += 1
+		end
+	end
+	equal(feeds.Faction, 1, `{id}: faction bonds`)
+	equal(feeds.Trait, 1, `{id}: style bonds`)
+end
+for _, id in HeroRoster.STARTERS do
+	check(seen[id], `starter {id} is not in the roster`)
+end
+
+-- Pixel sprites -------------------------------------------------------------------------------------
+local pixelSprites = 0
+for key, sprite in HeroPixelSprites.Sprites do
+	pixelSprites += 1
+	check(seen[key], `pixel sprite {key} is not a roster hero`)
+	equal(#sprite.rows, HeroPixelSprites.HEIGHT, `{key}: rows`)
+	local used: { [string]: boolean } = {}
+	local opaque, runs = 0, 0
+	local left, right, top, bottom = math.huge, 0, math.huge, 0
+	for y, row in sprite.rows do
+		equal(#row, HeroPixelSprites.WIDTH, `{key}: width of row {y}`)
+		local previous = "."
+		for x = 1, #row do
+			local char = string.sub(row, x, x)
+			if char ~= "." then
+				check(sprite.palette[char] ~= nil, `{key}: "{char}" at {x},{y} is not in the palette`)
+				used[char] = true
+				opaque += 1
+				left, right, top, bottom = math.min(left, x), math.max(right, x), math.min(top, y), math.max(bottom, y)
+				if char ~= previous then
+					runs += 1
+				end
+			end
+			previous = char
+		end
+	end
+	for char in sprite.palette do
+		check(#char == 1 and used[char], `{key}: palette colour "{char}" is never drawn`)
+	end
+	check(opaque >= 500, `{key}: only {opaque} pixels drawn`)
+	-- A figure, not a speck: most of the height, standing on the ground, inside the grid.
+	check(bottom - top + 1 >= 40 and bottom >= HeroPixelSprites.HEIGHT - 2, `{key}: figure spans rows {top}..{bottom}`)
+	check(right - left + 1 >= 20, `{key}: figure spans columns {left}..{right}`)
+	-- Each run is one Frame at most; a hero card must stay cheap to build.
+	check(runs <= 700, `{key}: {runs} runs to draw`)
+	check(sprite.aura ~= nil, `{key}: no aura colour`)
+end
+equal(pixelSprites, 3, "pixel sprites")
+check(not HeroPixelSprites.has("Mei Lan") and not HeroPixelSprites.has(nil), "pixel sprites answer to a display name")
+for _, path in { `{ROOT}/Shared/HeroPixelSprites.luau`, `{ROOT}/HeroRoster.luau`, `{ROOT}/BondConfig.luau` } do
+	check(string.find(fs.readFile(path), "rbxassetid", 1, true) == nil, `{path} names an asset id`)
+end
+
+-- Arc IV heroes ---------------------------------------------------------------------------------------
+do
+	local mei, yu, bai = HeroRoster.getHero("mei_lan"), HeroRoster.getHero("ah_yu"), HeroRoster.getHero("wuchen")
+	check(mei and yu and bai, "an Arc IV hero is missing")
+	if mei and yu and bai then
+		equal(mei.rarity, "Legendary", "Mei Lan rarity")
+		equal(mei.chineseName, "梅蘭", "Mei Lan hanzi")
+		equal(yu.rarity, "Epic", "Ah Yu rarity")
+		equal(yu.chineseName, "阿語", "Ah Yu hanzi")
+		check(bai.rarity == "Epic" or bai.rarity == "Rare", `Bai Wuchen rarity {bai.rarity}`)
+		equal(bai.faction, "Blood", "Bai Wuchen faction")
+		equal(string.match(mei.roles, "/ (%a+)$"), "Support", "Mei Lan role")
+		local heal, stun, strike = Techniques.get("mei_lan"), Techniques.get("ah_yu"), Techniques.get("wuchen")
+		check(heal.kind == "heal" and heal.shield and heal.shield > 0, "Mei Lan's technique is not heal + ward")
+		equal(stun.kind, "stun", "Ah Yu technique kind")
+		equal(stun.hanzi, "據實", "Ah Yu technique hanzi")
+		check(strike.kind == "strike" or strike.kind == "sweep", "Bai Wuchen is not a damage dealer")
+		for _, id in { "mei_lan", "ah_yu", "wuchen" } do
+			check(HeroPixelSprites.has(id), `{id} has no pixel sprite`)
+		end
+		-- Not stronger than the rarity above: base stats under every Mythic's total.
+		local function total(hero: any): number
+			local stats = HeroRoster.computeStats(hero.id, 100, 1)
+			return HeroRoster.computeCP(stats)
+		end
+		for _, hero in HeroRoster.Heroes do
+			if hero.rarity == "Mythic" then
+				check(total(mei) < total(hero), `Mei Lan out-powers the Mythic {hero.id}`)
+			end
+			if hero.rarity == "Legendary" and hero.id ~= "mei_lan" then
+				check(total(yu) < total(hero) and total(bai) < total(hero), `an Arc IV Epic out-powers {hero.id}`)
+			end
+		end
+	end
+
+	-- Mei Lan's cast: every living ally healed and warded, the fallen left alone, amounts from her ATK.
+	local function fighter(uid: string, hp: number): any
+		return { uid = uid, hp = hp, maxHp = 1000, atk = 200, def = 50 }
+	end
+	local allies = { fighter("a1", 400), fighter("a2", 0), fighter("a3", 1000) }
+	local technique = Techniques.get("mei_lan")
+	local results = Techniques.resolve(technique, allies[1], allies, { fighter("e1", 500) }, function()
+		return 0.5
+	end)
+	equal(#results, 2, "Mei Lan cast: results")
+	for _, result in results do
+		check(result.targetId ~= "a2", "Mei Lan's cast reached a fallen ally")
+		equal(result.heal, math.floor(200 * technique.power), "Mei Lan cast: heal")
+		equal(result.shield, math.floor(200 * technique.shield), "Mei Lan cast: ward")
+		check(result.damage == nil and result.stunTurns == nil, "Mei Lan's cast hurts someone")
+	end
+	check(technique.power + technique.shield <= 1.4, "Mei Lan's heal + ward is worth more than 140% ATK a cast")
+	local clean = Techniques.sanitizeResults(results)
+	check(#clean == 2 and clean[1].heal == results[1].heal and clean[1].shield == results[1].shield, "sanitized cast")
+	-- The other heals are unchanged: no ward.
+	local plain = Techniques.resolve(Techniques.get("elder_shen"), allies[1], allies, {}, function()
+		return 0.5
+	end)
+	check(plain[1].heal ~= nil and plain[1].shield == nil, "Elder Shen's heal gained a ward")
+
+	-- Ah Yu cannot be stunned, in the arena and in the story sims (both build units with BattleConfig).
+	equal(Techniques.Unblinking.ah_yu, true, "Ah Yu unblinking")
+	local squad = {}
+	for slot, template in BattleConfig.StarterSquad do
+		squad[slot] = table.clone(template)
+	end
+	squad[2].id = "ah_yu"
+	local unblinking = 0
+	for id in Techniques.Unblinking do
+		unblinking += 1
+		check(seen[id], `unblinking {id} is not a roster hero`)
+	end
+	equal(unblinking, 1, "unblinking heroes")
+	for _, stage in { 3, 7, 12 } do
+		-- Stages whose bosses stun (Ash Bell Strike, Frost Palm, Soul Lantern).
+		local state = 12345 + stage
+		local function random(): number
+			state = (state * 1103515245 + 12345) % 2147483648
+			return state / 2147483648
+		end
+		local battle = BattleConfig.newBattle(BattleConfig.buildSquad(squad, 30), BattleConfig.buildStoryEnemies(stage))
+		local yuUnit: any = nil
+		for _, unit in battle.units do
+			if unit.side == "ally" then
+				check((unit.id == "ah_yu") == (unit.stunGuard > 0), `{unit.id} starts with stunGuard {unit.stunGuard}`)
+				if unit.id == "ah_yu" then
+					yuUnit = unit
+				end
+			else
+				equal(unit.stunGuard, 0, `enemy {unit.id} stunGuard`)
+			end
+		end
+		local stuns = 0
+		for _ = 1, 40 do
+			for _, actor in BattleConfig.turnOrder(battle) do
+				local action = BattleConfig.act(battle, actor, random)
+				for _, result in if action and action.results then action.results else {} do
+					if result.stunTurns then
+						stuns += 1
+						check(result.targetId ~= yuUnit.uid, `Ah Yu was stunned at story stage {stage}`)
+					end
+				end
+				check(yuUnit.stun == 0, `Ah Yu lost a turn at story stage {stage}`)
+				check(yuUnit.hp <= 0 or yuUnit.stunGuard > 1e8, "Ah Yu's guard ran out")
+			end
+			if BattleConfig.outcome(battle) then
+				break
+			end
+		end
+	end
+end
+
+-- Bonds -------------------------------------------------------------------------------------------
+do
+	local ids: { [string]: boolean } = {}
+	local sworn = 0
+	for _, bond in BondConfig.Bonds do
+		check(not ids[bond.id], `bond id {bond.id} appears twice`)
+		ids[bond.id] = true
+		check(#bond.hanzi >= 3 and #bond.name >= 3, `{bond.id}: name or hanzi missing`)
+		local previous = 1
+		for _, tier in bond.tiers do
+			check(
+				tier.count > previous and tier.count <= HeroRoster.TEAM_SIZE,
+				`{bond.id}: tier at {tier.count} heroes`
+			)
+			previous = tier.count
+			for stat, value in tier.bonus do
+				check(table.find(HeroRoster.STAT_ORDER, stat) ~= nil, `{bond.id}: unknown stat {stat}`)
+				check(value > 0 and value <= 0.25, `{bond.id}: bonus {stat} {value}`)
+			end
+		end
+		if bond.kind == "Faction" then
+			check(HeroRoster.Factions[bond.key] ~= nil, `{bond.id}: unknown faction {bond.key}`)
+			check(bond.heroes == nil, `{bond.id}: a faction bond names heroes`)
+		elseif bond.kind == "Trait" then
+			check(HeroRoster.Styles[bond.key] ~= nil, `{bond.id}: unknown style {bond.key}`)
+			check(bond.heroes == nil, `{bond.id}: a style bond names heroes`)
+		else
+			equal(bond.kind, "Sworn", `{bond.id}: kind`)
+			sworn += 1
+			local named: { [string]: boolean } = {}
+			for _, heroId in bond.heroes or {} do
+				check(seen[heroId] and not named[heroId], `{bond.id}: hero {heroId} unknown or named twice`)
+				named[heroId] = true
+			end
+			check(bond.heroes and #bond.heroes >= previous, `{bond.id}: top tier needs more heroes than it names`)
+		end
+	end
+	check(sworn <= 1, `{sworn} sworn bonds (at most one new bond)`)
+	equal(#BondConfig.Bonds, 9, "bond count")
+
+	local function active(heroIds: { string }): any
+		for _, bond in BondConfig.evaluate(heroIds) do
+			if bond.id == "witness_and_keeper" then
+				return bond
+			end
+		end
+		return nil
+	end
+	check(active({ "mei_lan" }) == nil, "Witness and Keeper wakes with one hero")
+	check(active({ "mei_lan", "mei_lan", "bai_song" }) == nil, "a hero listed twice counts twice")
+	check(
+		active({ "lin_mei", "elder_yun", "bai_song", "hua_xian" }) == nil,
+		"Witness and Keeper wakes without its heroes"
+	)
+	local two = active({ "ah_yu", "lin_mei", "tang_lian" })
+	check(two and two.count == 2 and two.tierCount == 2 and two.nextCount == 3, "Witness and Keeper at two heroes")
+	local three = active({ "ah_yu", "lin_mei", "mei_lan", "wuchen", "xue_mo" })
+	check(three and three.count == 3 and three.tierCount == 3 and three.nextCount == nil, "Witness and Keeper at three")
+	-- Team maths: the sworn bond adds to the multipliers like any other, and old lineups are unchanged.
+	local function entries(heroIds: { string }): { any }
+		local list = {}
+		for _, id in heroIds do
+			table.insert(list, { heroId = id, level = 50, stars = 1 })
+		end
+		return list
+	end
+	local team = BondConfig.computeTeam(entries({ "ah_yu", "lin_mei", "mei_lan", "wuchen", "xue_mo" }))
+	-- Mount Hua x3 (+12% ATK at 2), Blood x2 (+15% HP), Arcane x3 (+18% ATK, +6% SPD), Sworn x3 (+10% HP, +12% DEF).
+	check(math.abs(team.multipliers.ATK - 1.3) < 1e-9, `Arc IV team ATK multiplier {team.multipliers.ATK}`)
+	check(math.abs(team.multipliers.HP - 1.25) < 1e-9, `Arc IV team HP multiplier {team.multipliers.HP}`)
+	check(math.abs(team.multipliers.DEF - 1.12) < 1e-9, `Arc IV team DEF multiplier {team.multipliers.DEF}`)
+	local old = BondConfig.computeTeam(entries(HeroRoster.STARTERS))
+	for _, bond in old.activeBonds do
+		check(bond.kind ~= "Sworn", "the starter lineup woke a sworn bond")
+	end
+	equal(#BondConfig.getProgress({}), #BondConfig.Bonds, "bond progress rows")
+end
+
+-- Summoning ---------------------------------------------------------------------------------------
+do
+	local RATES = { Rare = 70, Epic = 22, Legendary = 6.5, Mythic = 1.5 }
+	local sum = 0
+	for _, rarityId in HeroRoster.RarityOrder do
+		equal(SummoningConfig.Rates[rarityId], RATES[rarityId], `{rarityId} summon rate`)
+		equal(#(pools[rarityId] or {}), POOLS[rarityId], `{rarityId} pool size`)
+		sum += SummoningConfig.Rates[rarityId]
+	end
+	equal(sum, 100, "summon rates total")
+	for rarityId in SummoningConfig.Rates do
+		check(HeroRoster.Rarities[rarityId] ~= nil, `summon rate for unknown rarity {rarityId}`)
+	end
+
+	-- Single summons with the pity counter at 0, so the plain rates are what is measured.
+	-- Luau's own generator, seeded: a small LCG correlates the rarity roll with the hero pick after it.
+	math.randomseed(20261201)
+	local function random(): number
+		return math.random()
+	end
+	local ROLLS = 400000
+	local byHero: { [string]: number } = {}
+	local byRarity: { [string]: number } = {}
+	for _ = 1, ROLLS do
+		local rolls = SummoningConfig.rollBatch(random, 0, 1)
+		local roll = rolls[1]
+		local hero = HeroRoster.getHero(roll.heroId)
+		check(hero ~= nil and hero.rarity == roll.rarity, `summoned {roll.heroId} as {roll.rarity}`)
+		byHero[roll.heroId] = (byHero[roll.heroId] or 0) + 1
+		byRarity[roll.rarity] = (byRarity[roll.rarity] or 0) + 1
+	end
+	local odds = table.find(process.args, "--odds") ~= nil
+	for _, rarityId in HeroRoster.RarityOrder do
+		local rate = RATES[rarityId] / 100
+		local measured = (byRarity[rarityId] or 0) / ROLLS
+		check(math.abs(measured - rate) <= 0.004, `{rarityId}: {measured * 100}% of summons, rate {rate * 100}%`)
+		local share = rate / POOLS[rarityId]
+		for _, id in pools[rarityId] do
+			local got = (byHero[id] or 0) / ROLLS
+			check(got > 0, `{id} never came out of {ROLLS} summons`)
+			check(
+				math.abs(got - share) <= math.max(0.0015, share * 0.12),
+				`{id}: {got * 100}% of summons, share {share * 100}%`
+			)
+			if odds then
+				print(
+					string.format("odds: %-16s %-10s %6.3f%% (measured %6.3f%%)", id, rarityId, share * 100, got * 100)
+				)
+			end
+		end
+	end
+	-- A 10x still guarantees an Epic or better, and pity a Legendary or better, with the bigger pools.
+	for seed = 1, 300 do
+		math.randomseed(seed)
+		local rolls, pity =
+			SummoningConfig.rollBatch(random, SummoningConfig.PITY_THRESHOLD - 1, SummoningConfig.MULTI_COUNT)
+		check(SummoningConfig.isPityRarity(rolls[1].rarity) and rolls[1].pity, "pity summon below Legendary")
+		check(pity >= 0 and pity < SummoningConfig.PITY_THRESHOLD, "pity counter out of range")
+		local floor = false
+		for _, roll in rolls do
+			floor = floor
+				or HeroRoster.Rarities[roll.rarity].order
+					>= HeroRoster.Rarities[SummoningConfig.MULTI_FLOOR_RARITY].order
+		end
+		check(floor, "a 10x summon with nothing Epic or better")
+	end
+end
+
+-- Saved data: heroes are saved by id, so a new hero needs no new key and none was added.
+do
+	local schema = fs.readFile("src/ServerScriptService/Persistence/ProfileSchema.luau")
+	for id in seen do
+		if id == "mei_lan" or id == "ah_yu" or id == "wuchen" then
+			check(string.find(schema, id, 1, true) == nil, `ProfileSchema names {id}`)
+		end
+	end
+	local save = fs.readFile("src/ServerScriptService/Lineup/LineupSaveData.luau")
+	check(
+		string.find(save, "HeroRoster.isHero", 1, true) ~= nil
+			or string.find(save, "HeroRoster.getHero", 1, true) ~= nil,
+		"LineupSaveData no longer validates hero ids against the roster"
+	)
+end
+
+if #failures > 0 then
+	for index, message in failures do
+		if index <= 40 then
+			print(`FAIL  {message}`)
+		end
+	end
+	print(`heroes: {#failures} of {checks} checks failed`)
+	process.exit(1)
+end
+print(
+	`heroes: {#HeroRoster.Heroes} heroes, {#BondConfig.Bonds} bonds, {pixelSprites} pixel sprites, {checks} checks passed`
+)

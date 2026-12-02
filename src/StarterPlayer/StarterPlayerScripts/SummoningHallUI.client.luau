@@ -759,7 +759,7 @@ local function buildCard(pull: Pull, index: number): CardReveal?
 		LineHeight = 0.95,
 		ZIndex = 35,
 	})
-	local sprite = HeroSpriteAssets.CreateSpriteLabel(hero.id, hero.faction, {
+	local sprite = HeroSpriteAssets.CreateHeroFigure(hero.id, hero.faction, {
 		anchorPoint = Vector2.new(0.5, 0),
 		position = UDim2.new(0.5, 17, 0, 24),
 		size = UDim2.fromOffset(64, 64),
