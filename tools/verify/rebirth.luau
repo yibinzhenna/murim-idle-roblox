@@ -81,6 +81,23 @@ do
 	equal(Config.sealsForRebirth(1e9, 0).total, Config.MAX_SEALS_PER_REBIRTH, "yield cap")
 end
 
+-- At the seal cap a rebirth grants nothing, so it must not be offered (it would only reset the run).
+equal(Config.sealsGranted(0, 25), 25, "seals granted with room")
+equal(Config.sealsGranted(Config.MAX_DAO_SEALS - 4, 25), 4, "seals granted near the cap")
+equal(Config.sealsGranted(Config.MAX_DAO_SEALS, 25), 0, "seals granted at the cap")
+equal(Config.sealsGranted(1e12, 25), 0, "seals granted past the cap")
+equal(Config.sealsGranted(0 / 0, 25), 25, "seals granted for NaN seals")
+equal(Config.sealsGranted(10, -3), 0, "seals granted for a negative gain")
+do
+	local service = fs.readFile("src/ServerScriptService/Rebirth/RebirthService.luau")
+	local refuse = string.find(service, "seals = RebirthConfig.sealsGranted(save.daoSeals, seals)", 1, true)
+	local reset = string.find(service, "StageService.resetForRebirth(player", 1, true)
+	check(
+		refuse ~= nil and reset ~= nil and refuse < reset,
+		"RebirthService resets the run before checking the seal cap"
+	)
+end
+
 -- Next milestone: the first later stage that pays more.
 for _, stage in { 0, 5, REQUIRED, 33, 60, 89 } do
 	local nextStage = Config.nextSealStage(stage)

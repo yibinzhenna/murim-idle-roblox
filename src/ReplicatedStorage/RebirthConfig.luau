@@ -110,6 +110,12 @@ function RebirthConfig.sealsForRebirth(highestCleared: number, bestStage: number
 	}
 end
 
+-- How many of `gain` seals a player holding `daoSeals` can still take; 0 once the seals are complete.
+function RebirthConfig.sealsGranted(daoSeals: number, gain: number): number
+	local room = RebirthConfig.MAX_DAO_SEALS - readInteger(daoSeals, RebirthConfig.MAX_DAO_SEALS)
+	return math.clamp(math.floor(gain), 0, room)
+end
+
 -- Stage seals only (no record bonus); kept for callers that do not know the record.
 function RebirthConfig.sealsForClear(highestCleared: number): number
 	return RebirthConfig.stageSeals(highestCleared)
