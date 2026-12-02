@@ -184,6 +184,12 @@ Techniques.ByBoss = {
 	grand_tutor_pei = boss("焚詔成灰", "Ashes of the Edict", "rage", 1.7, 1),
 	bellmaster_lu_chen = boss("鎮魂鐘", "Soul-Stilling Peal", "stun", 1.6, 1),
 	regent_long_zhenhai = boss("九龍朝闕", "Nine Dragons Bow", "sweep", 1.3, 2),
+	-- Storyline Act VII. The Astronomer gathers for two turns.
+	warden_huo_tieshan = boss("封關槍", "Pass-Sealing Spear", "strike", 2.4, 1),
+	collector_wu_shuang = boss("千里雪債", "Debt Across the Snow", "sweep", 0.95, 1),
+	first_sword_leng_qiushuang = boss("鶴唳九霄", "Crane Cries to Heaven", "rage", 1.7, 1),
+	abbot_xuanji = boss("寒潭凝雪", "Still Pool Freezes", "stun", 1.6, 1),
+	astronomer_ximen_guhe = boss("星墜鶴起", "Stars Fall, Crane Rises", "sweep", 1.3, 2),
 } :: { [string]: Technique }
 
 -- A unit's technique: bosses read `ByBoss`, everyone else `ByHero`.
