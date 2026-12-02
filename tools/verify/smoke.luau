@@ -2948,15 +2948,14 @@ do
 				for _, inst in METHODS.GetDescendants(gui) do
 					if classIsA(S[inst].class, "TextLabel") then
 						local text = inst.Text
-						if
-							string.find(text, `+{yield.total} Seals`, 1, true)
-							and string.find(text, `({yield.record} record)`, 1, true)
-						then
+						if string.find(text, `+{yield.total} Seals`, 1, true) and S[inst].name == "Value_now" then
 							grant = true
-							-- One line of the 460px scroll: longer text is cut off with an ellipsis.
-							if #text > 52 then
-								fail(where, `the rebirth yield line is {#text} characters, over the 52 that fit`)
-							end
+						end
+						if S[inst].name == "Value_record" and text ~= `+{yield.record} (new best: Stage 60)` then
+							fail(where, `the preview's record row reads "{text}"`)
+						end
+						if S[inst].name == "Cue" and not string.find(text, "A good time to rebirth", 1, true) then
+							fail(where, `the preview's cue reads "{text}" for a rebirth that triples the bonus`)
 						end
 						if string.find(text, config.formatBonus(30) .. " Team Power", 1, true) then
 							bonus = true
@@ -3298,6 +3297,184 @@ do
 			mutedRemotes[sync] = nil
 			METHODS.SetAttribute(player, INTRO_FINISHED, gateBefore)
 		end
+	end
+end
+
+-- 4x. 輪迴 rebirth ceremony: plays when a RebirthSync carries a summary, ignores a tap in its first second,
+-- skips after it, ends by itself, shows the seal and the final seal count, stays still with ReduceMotion, and
+-- builds nothing new on a replay. Nothing is sent to the server by any of it.
+phase("rebirth ceremony")
+do
+	local where = "rebirth ceremony"
+	local sync, action = remoteNamed("RebirthSync"), remoteNamed("RebirthAction")
+	if not (sync and action) then
+		fail(where, "the Rebirth remotes are missing")
+	else
+		local gateBefore = S[player].attrs[INTRO_FINISHED]
+		mutedRemotes[sync] = true
+		local sent = 0
+		local watch = signalOf(action, "OnServerEvent"):Connect(function()
+			sent += 1
+		end)
+		local snapshot = {
+			count = 3,
+			daoSeals = 80,
+			bestStage = 60,
+			curve = 2,
+			multiplier = 1,
+			highestCleared = 0,
+			requiredStage = 10,
+			sealsOnRebirth = 0,
+			recordSeals = 0,
+			cooldownSeconds = 0,
+			runStart = 6,
+			restartStage = 6,
+			insight = 80,
+			ranks = {},
+			canRespec = false,
+		}
+		local summary = {
+			sealsGained = 35,
+			recordSeals = 20,
+			fromStage = 60,
+			newRecord = true,
+			count = 3,
+			daoSeals = 80,
+			bestStage = 60,
+		}
+		local function gui(): any
+			return findPath(playerGui, "RebirthCinematic")
+		end
+		local function playing(): boolean
+			local view = gui()
+			return view ~= nil and view.Enabled == true
+		end
+		local function rebirth()
+			signalOf(sync, "OnClientEvent"):fire(
+				copyAcrossBoundary(snapshot),
+				copyAcrossBoundary({ ok = true, text = "Reborn." }),
+				copyAcrossBoundary(summary)
+			)
+			waitUntil(1, playing)
+		end
+		local function tap()
+			local catcher = findPath(playerGui, "RebirthCinematic/Skip")
+			if catcher then
+				asClient(function()
+					fireIfExists(catcher, "Activated", nil, 1)
+				end)
+			end
+		end
+		METHODS.SetAttribute(player, "ReduceMotion", nil)
+
+		-- Before the intro gate opens nothing plays.
+		METHODS.SetAttribute(player, INTRO_FINISHED, nil)
+		rebirth()
+		if playing() then
+			fail(where, "the ceremony played before the intro gate opened")
+		end
+		METHODS.SetAttribute(player, INTRO_FINISHED, true)
+
+		rebirth()
+		tap() -- inside the first second: ignored
+		local view = gui()
+		local seal = view and findPath(view, "Content/SealHanzi")
+		local count = view and findPath(view, "Content/SealCount")
+		local wheel = view and findPath(view, "Content/Wheel")
+		local instances = view and #METHODS.GetDescendants(view)
+		if not playing() then
+			fail(where, "no ceremony appeared for a granted rebirth (or a tap in the first second skipped it)")
+		elseif not (seal and count and wheel) then
+			fail(where, "the ceremony has no SealHanzi, SealCount or Wheel")
+		else
+			if seal.Text ~= "輪迴" or seal.TextSize < 26 then
+				fail(where, `seal hanzi wrong: {seal.Text} at {seal.TextSize}px`)
+			end
+			measureText(where, "seal hanzi", seal, 26)
+			measureText(where, "seal count", count, 15)
+			for _, line in METHODS.GetChildren(findPath(view, "Content")) do
+				if S[line].name == "Line" and line.Visible then
+					measureText(where, `line "{line.Text}"`, line, 15)
+				end
+			end
+			local hint = findPath(view, "Content/SkipHint")
+			if hint then
+				measureText(where, "skip hint", hint, 15)
+			end
+			if tonumber(count.Text) == nil or tonumber(count.Text) > 80 or tonumber(count.Text) < 45 then
+				fail(where, `the seal count starts at {count.Text}, outside 45..80`)
+			end
+			-- The count rises to the new total and the wheel turns.
+			if not waitUntil(4, function()
+				return count.Text == "80"
+			end) then
+				fail(where, `the seal count stopped at {count.Text}, not 80`)
+			end
+			if wheel.Rotation == 0 then
+				fail(where, "the wheel did not turn")
+			end
+			-- After the first second a tap skips.
+			tap()
+			if not waitUntil(1, function()
+				return not playing()
+			end) then
+				fail(where, "the ceremony is still on screen after a tap to skip")
+			end
+			-- Left alone it ends by itself, and a replay builds nothing new.
+			rebirth()
+			if not waitUntil(7, function()
+				return not playing()
+			end) then
+				fail(where, "the ceremony did not end by itself within its six seconds")
+			end
+			rebirth()
+			if #METHODS.GetDescendants(view) ~= instances then
+				fail(where, `a replay changed the Instance count ({instances} -> {#METHODS.GetDescendants(view)})`)
+			end
+			waitUntil(7, function()
+				return not playing()
+			end)
+
+			-- ReduceMotion: the wheel stays still, nothing flashes, the final count is shown at once.
+			METHODS.SetAttribute(player, "ReduceMotion", true)
+			rebirth()
+			local flash = findPath(view, "Content/Flash")
+			local flashed, turned = false, false
+			local stillCount: string? = nil
+			local started = os.clock()
+			while playing() and os.clock() - started < 2 do
+				if flash and flash.BackgroundTransparency < 1 then
+					flashed = true
+				end
+				if wheel.Rotation ~= 0 then
+					turned = true
+				end
+				if count.TextTransparency < 1 and stillCount == nil then
+					stillCount = count.Text
+				end
+				ltask.wait(0.005)
+			end
+			if flashed or turned then
+				fail(where, "ReduceMotion still flashes or turns the wheel")
+			end
+			if stillCount ~= "80" then
+				fail(where, `ReduceMotion shows the count as {tostring(stillCount)} first, not the final 80`)
+			end
+			if playing() then
+				fail(where, "the ReduceMotion ceremony did not end by itself")
+			end
+			METHODS.SetAttribute(player, "ReduceMotion", nil)
+		end
+		if sent ~= 0 then
+			fail(where, `the ceremony sent {sent} remote call(s) to the server`)
+		end
+		watch:Disconnect()
+		mutedRemotes[sync] = nil
+		METHODS.SetAttribute(player, INTRO_FINISHED, gateBefore)
+		asClient(function()
+			action:FireServer("Sync")
+		end)
+		ltask.wait(0.1)
 	end
 end
 
