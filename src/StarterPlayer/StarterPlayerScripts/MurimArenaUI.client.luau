@@ -1979,6 +1979,11 @@ end
 -- Remote wiring -------------------------------------------------------------------------------------
 
 local function onStart(payload: BattleRemotes.StartPayload)
+	-- A Storyline Act fight is one the player just asked for (StorylineUI), so it is watched in the arena
+	-- even when it was started from the sect courtyard.
+	if payload.storyline then
+		player:SetAttribute(SectHubConfig.ATTRIBUTE, false)
+	end
 	if activeDialogue then
 		closeDialogue()
 	end

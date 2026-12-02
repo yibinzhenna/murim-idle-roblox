@@ -4706,6 +4706,7 @@ do
 					techniqueId = if isBoss then bossId else nil,
 				}
 			end
+			METHODS.SetAttribute(player, "InSectHub", true)
 			toClient(start, {
 				id = id,
 				mode = "story",
@@ -4719,6 +4720,10 @@ do
 				reward = { gold = 0, gems = 0, scrolls = 0, xp = 0 },
 				storyline = true,
 			})
+			-- An Act fight is watched in the arena even when it was started from the sect courtyard.
+			if S[player].attrs.InSectHub ~= false then
+				fail(where, "a Storyline fight started in the courtyard did not show the arena")
+			end
 			toClient(action, {
 				id = id,
 				round = 1,
