@@ -22,10 +22,24 @@ export type Snapshot = {
 	realmIndex: number,
 }
 
+-- What the furnace just made, sent with the notice of a successful craft. The Pavilion's refining cinematic
+-- is drawn from this and nothing else; it is never saved.
+export type Refine = {
+	pillId: string,
+	rarity: string, -- the pill's grade: picks the size of the flourish
+	fire: string, -- "wen" | "wu"
+	herbs: { [string]: number }, -- herbId -> herbs consumed
+	coins: number, -- Coins spent
+	held: number, -- pills of this kind now held
+}
+
 export type Notice = {
 	ok: boolean,
 	text: string,
 	effect: string?, -- "craft" | "consume" on success, for a gentle UI flourish
+	refine: Refine?, -- successful craft only
+	reason: string?, -- failed craft only: a value of AlchemyConfig.Reasons
+	missing: { [string]: number }?, -- reason "herbs": herbId -> how many more are needed
 }
 
 local AlchemyConfig = {
@@ -38,6 +52,13 @@ AlchemyConfig.Actions = {
 	Craft = "craft",
 	Consume = "consume",
 	Sync = "sync",
+}
+
+-- Why a craft was refused.
+AlchemyConfig.Reasons = {
+	Herbs = "herbs",
+	Coins = "coins",
+	Full = "full",
 }
 
 function AlchemyConfig.createDefault(): Alchemy

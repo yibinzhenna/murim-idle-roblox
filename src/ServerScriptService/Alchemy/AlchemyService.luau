@@ -134,22 +134,43 @@ local function spendCoins(player: Player, amount: number): boolean
 	return ok and spent
 end
 
-local function hasHerbs(state: State, pill: PillConfig.Pill): boolean
+-- herbId -> how many more whole herbs the recipe needs; empty when the herbs are all there.
+local function missingHerbs(state: State, pill: PillConfig.Pill): { [string]: number }
+	local missing: { [string]: number } = {}
 	for herbId, needed in pill.herbs do
-		if math.floor(state.alchemy.herbs[herbId] or 0) < needed then
-			return false
+		local short = needed - math.floor(state.alchemy.herbs[herbId] or 0)
+		if short > 0 then
+			missing[herbId] = short
 		end
 	end
-	return true
+	return missing
+end
+
+local function describeMissing(missing: { [string]: number }): string
+	local parts: { string } = {}
+	for _, herb in HerbConfig.List do
+		local short = missing[herb.id]
+		if short then
+			table.insert(parts, `{short} more {herb.name}`)
+		end
+	end
+	return table.concat(parts, " and ")
 end
 
 local function craft(player: Player, state: State, pill: PillConfig.Pill): AlchemyConfig.Notice?
 	local alchemy = state.alchemy
+	local Reasons = AlchemyConfig.Reasons
 	if (alchemy.pills[pill.id] or 0) >= PillConfig.MAX_HELD then
-		return { ok = false, text = `Your gourd cannot hold more {pill.name}s.` }
+		return { ok = false, text = `Your gourd cannot hold more {pill.name}s.`, reason = Reasons.Full }
 	end
-	if not hasHerbs(state, pill) then
-		return { ok = false, text = `The furnace needs more herbs for a {pill.name}.` }
+	local missing = missingHerbs(state, pill)
+	if next(missing) then
+		return {
+			ok = false,
+			text = `The furnace needs {describeMissing(missing)}.`,
+			reason = Reasons.Herbs,
+			missing = missing,
+		}
 	end
 
 	state.busy = true
@@ -159,14 +180,28 @@ local function craft(player: Player, state: State, pill: PillConfig.Pill): Alche
 		return nil
 	end
 	if not spent then
-		return { ok = false, text = `Refining a {pill.name} needs {pill.coins} Coins.` }
+		return { ok = false, text = `Refining a {pill.name} needs {pill.coins} Coins.`, reason = Reasons.Coins }
 	end
 	-- Herbs only grow while busy, so the earlier check still holds.
 	for herbId, needed in pill.herbs do
 		alchemy.herbs[herbId] = (alchemy.herbs[herbId] or 0) - needed
 	end
-	alchemy.pills[pill.id] = (alchemy.pills[pill.id] or 0) + 1
-	return { ok = true, text = `A {pill.name} settles from the furnace.`, effect = "craft" }
+	local held = (alchemy.pills[pill.id] or 0) + 1
+	alchemy.pills[pill.id] = held
+	return {
+		ok = true,
+		text = `A {pill.name} settles from the furnace.`,
+		effect = "craft",
+		-- Everything the Pavilion's refining cinematic shows. Reply only: none of it is saved.
+		refine = {
+			pillId = pill.id,
+			rarity = pill.rarity,
+			fire = pill.fire,
+			herbs = table.clone(pill.herbs),
+			coins = pill.coins,
+			held = held,
+		},
+	}
 end
 
 local function consume(state: State, pill: PillConfig.Pill): AlchemyConfig.Notice?

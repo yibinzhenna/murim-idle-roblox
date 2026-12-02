@@ -1,7 +1,14 @@
 --!strict
 
--- Alchemy Pavilion: a quiet parchment panel showing the spirit garden and the pill furnace.
--- Display only: the client sends (action, pillId) and renders whatever the server syncs back.
+--[[
+	Alchemy Pavilion (丹房): a hanging scroll with the living pill furnace on the left (AlchemyFurnaceFX: a
+	bronze 鼎 in a dim alcove, the four herb beds around it) and the pill recipes on the right.
+
+	Display only. The client sends (action, pillId) and renders whatever the server syncs back: herb and
+	pill counts come from the snapshot, and the refining cinematic plays only for the `refine` the server
+	puts in its notice (which pill, its grade and flame, the herbs it consumed). A refusal shows the
+	server's reason on the furnace's status line and marks the herb beds that are short.
+]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,16 +16,18 @@ local TweenService = game:GetService("TweenService")
 
 local AlchemyConfig = require(ReplicatedStorage.Shared.AlchemyConfig)
 local HerbConfig = require(ReplicatedStorage.Shared.HerbConfig)
-local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
-local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
-local PillConfig = require(ReplicatedStorage.Shared.PillConfig)
-local Realms = require(ReplicatedStorage.Shared.Realms)
 local InfoTip = require(ReplicatedStorage.Shared.InfoTip)
+local IntroGate = require(ReplicatedStorage.Shared.IntroGate)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
-local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
-local Viewport = require(ReplicatedStorage.Shared.Viewport)
-local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local OfflineGainsConfig = require(ReplicatedStorage.Shared.OfflineGainsConfig)
 local PanelRouter = require(ReplicatedStorage.Shared.PanelRouter)
+local PhoneSheet = require(ReplicatedStorage.Shared.PhoneSheet)
+local PillConfig = require(ReplicatedStorage.Shared.PillConfig)
+local UITheme = require(ReplicatedStorage.Shared.UITheme)
+local Viewport = require(ReplicatedStorage.Shared.Viewport)
+
+script.Parent:WaitForChild("AlchemyFurnaceFX")
+local FurnaceFX = require(script.Parent.AlchemyFurnaceFX)
 
 type Snapshot = AlchemyConfig.Snapshot
 
@@ -31,73 +40,35 @@ local syncRemote = folder:WaitForChild(AlchemyConfig.SYNC_REMOTE_NAME) :: Remote
 
 local Colors = UITheme.Colors
 local Faces = UITheme.Faces
+local TextSize = UITheme.TextSize
 local Actions = AlchemyConfig.Actions
-local FADE = TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
--- Sits left of the Sect button (Codex is below Sect) so the bottom-right stack stays clear.
-local SHOWN_POSITION = UDim2.new(1, -168, 1, -136)
-local HIDDEN_POSITION = UDim2.new(1, -168, 1, -124)
-local INK = Colors.Lacquer
-local INK_SOFT = Colors.Lacquer:Lerp(Colors.ParchmentDim, 0.35)
-local ROW_COLOR = Colors.Parchment:Lerp(Colors.ParchmentDim, 0.3)
+local FADE = TweenInfo.new(0.35, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+
+local DESIGN = Vector2.new(720, 440)
+local MARGIN = 14
+local HEADER = 44 -- desktop / tablet title plaque; the phone sheet has its own
+local STAGE_WIDTH = FurnaceFX.STAGE_WIDTH
+local ROW_HEIGHT = 92
+local BUTTON = Vector2.new(84, 34)
+local IDLE_HINT = "Choose a pill and refine it. Herbs keep ripening while you are away."
 
 local snapshot: Snapshot? = nil
 local snapshotClock = os.clock()
 local isOpen = false
-local noticeToken = 0
+-- Herb beds the last refused craft was short of; cleared by the next reply.
+local shortHerbs: { [string]: number } = {}
 
-local function corner(parent: GuiObject, radius: number)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, radius)
-	c.Parent = parent
-end
-
-local function stroke(parent: GuiObject, color: Color3, transparency: number): UIStroke
-	local s = Instance.new("UIStroke")
-	s.Color = color
-	s.Transparency = transparency
-	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	s.Parent = parent
-	return s
-end
-
-local function label(parent: Instance, text: string, props: { [string]: any }): TextLabel
+local function label(parent: Instance, name: string, face: Font, size: number): TextLabel
 	local l = Instance.new("TextLabel")
+	l.Name = name
 	l.BackgroundTransparency = 1
+	l.FontFace = face
+	l.TextSize = size
 	l.TextXAlignment = Enum.TextXAlignment.Left
-	l.FontFace = Faces.Serif
-	l.TextColor3 = INK
-	l.TextSize = UITheme.Sizes.BodyText
-	l.Text = text
-	for key, value in props do
-		(l :: any)[key] = value
-	end
+	l.TextTruncate = Enum.TextTruncate.AtEnd
+	l.Text = ""
 	l.Parent = parent
 	return l
-end
-
-local function button(parent: Instance, text: string, primary: boolean, onActivated: () -> ()): TextButton
-	local base = if primary then Colors.JadeDark else ROW_COLOR
-	local b = Instance.new("TextButton")
-	b.AutoButtonColor = false
-	b.BackgroundColor3 = base
-	b.FontFace = Faces.Button
-	b.TextSize = UITheme.Sizes.SmallText
-	b.TextColor3 = if primary then Colors.Parchment else INK
-	b.Text = text
-	b.AnchorPoint = Vector2.new(1, 0.5)
-	b.Size = UDim2.fromOffset(72, 22)
-	b.Parent = parent
-	corner(b, 5)
-	stroke(b, Colors.GoldMuted, if primary then 0.6 else 0.3)
-	local hover = if primary then Colors.Jade:Lerp(Colors.JadeDark, 0.55) else Colors.Parchment
-	b.MouseEnter:Connect(function()
-		TweenService:Create(b, FADE, { BackgroundColor3 = hover }):Play()
-	end)
-	b.MouseLeave:Connect(function()
-		TweenService:Create(b, FADE, { BackgroundColor3 = base }):Play()
-	end)
-	b.Activated:Connect(onActivated)
-	return b
 end
 
 -- Root ----------------------------------------------------------------------------
@@ -114,138 +85,61 @@ local toggle = MurimFrame.dockButton(screenGui, playerGui, "Alchemy", "丹", "Al
 
 local panel = Instance.new("CanvasGroup")
 panel.Name = "AlchemyPavilion"
-panel.AnchorPoint = Vector2.new(1, 1)
-panel.Position = HIDDEN_POSITION
-panel.Size = UDim2.fromOffset(360, 440)
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Position = UDim2.fromScale(0.5, 0.5)
+panel.Size = UDim2.fromOffset(DESIGN.X, DESIGN.Y)
 panel.BackgroundColor3 = Colors.Parchment
+panel.BorderSizePixel = 0
 panel.GroupTransparency = 1
 panel.Active = true
 panel.Parent = screenGui
-local backdrop = PanelRouter.backdrop(screenGui, 0.7)
-local sheet = PhoneSheet.attach({
-	panel = panel,
-	designSize = Vector2.new(360, 440),
-	title = "Alchemy Pavilion",
-	onClose = function()
-		PanelRouter.close("Alchemy")
-	end,
-})
--- Inside the phone sheet the pavilion sits centred; on desktop it slides up from the dock corner.
-local function restPosition(shown: boolean): UDim2
-	if sheet.hosted() then
-		return UDim2.fromScale(0.5, 0.5)
-	end
-	return if shown then SHOWN_POSITION else HIDDEN_POSITION
-end
-corner(panel, UITheme.Sizes.CornerRadius)
-stroke(panel, Colors.GoldMuted, 0.2)
+MurimFrame.dress(panel)
+local backdrop = PanelRouter.backdrop(screenGui, 0.55)
 
-local rule = Instance.new("Frame")
-rule.BorderSizePixel = 0
-rule.BackgroundColor3 = Colors.GoldMuted
-rule.BackgroundTransparency = 0.2
-rule.Size = UDim2.new(1, 0, 0, 4)
-rule.Parent = panel
+-- Crimson-lacquer signboard: 丹房 and the English name.
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Position = UDim2.fromOffset(MARGIN, MurimFrame.ROLLER_HEIGHT + 6)
+header.Size = UDim2.new(1, -(MARGIN * 2 + 44), 0, HEADER - 8)
+header.Parent = panel
+MurimFrame.plaque(header)
+local headerHanzi = label(header, "TitleHanzi", Faces.Hanzi, TextSize.Hanzi)
+headerHanzi.Position = UDim2.fromOffset(12, 0)
+headerHanzi.Size = UDim2.new(0, 64, 1, 0)
+headerHanzi.Text = "丹房"
+UITheme.applyHanzi(headerHanzi, TextSize.Hanzi)
+local headerTitle = label(header, "Title", Faces.Title, TextSize.Heading)
+headerTitle.Position = UDim2.fromOffset(84, 0)
+headerTitle.Size = UDim2.new(1, -96, 1, 0)
+headerTitle.Text = "Alchemy Pavilion"
+MurimFrame.title(headerTitle, TextSize.Heading)
 
-label(panel, "Alchemy Pavilion", {
-	Position = UDim2.fromOffset(20, 16),
-	Size = UDim2.new(1, -40, 0, 28),
-	TextSize = UITheme.Sizes.TitleText,
-})
-InfoTip.attach(panel, "Alchemy", UDim2.new(1, -30, 0, 30))
-local summaryLabel = label(panel, "", {
-	Position = UDim2.fromOffset(20, 46),
-	Size = UDim2.new(1, -40, 0, 18),
-	TextColor3 = Colors.JadeDark,
-	TextSize = UITheme.Sizes.SmallText + 1,
-})
-label(
-	panel,
-	`Herbs keep ripening while you are away (up to {OfflineGainsConfig.formatDuration(HerbConfig.OFFLINE_MAX_SECONDS)}).`,
-	{
-		Position = UDim2.fromOffset(20, 66),
-		Size = UDim2.new(1, -40, 0, 16),
-		TextColor3 = INK_SOFT,
-		TextSize = UITheme.Sizes.SmallText,
-	}
-)
+local infoSeal = InfoTip.attach(panel, "Alchemy", UDim2.new(1, -MARGIN - 18, 0, MurimFrame.ROLLER_HEIGHT + 24))
+
+local furnace = FurnaceFX.build(panel)
+
+local summaryLabel = label(panel, "Summary", Faces.Title, TextSize.Small)
+MurimFrame.textOn(summaryLabel, "parchment", "accent")
 
 local list = Instance.new("ScrollingFrame")
-list.Name = "List"
+list.Name = "Recipes"
 list.BackgroundTransparency = 1
 list.BorderSizePixel = 0
-list.Position = UDim2.fromOffset(16, 92)
-list.Size = UDim2.new(1, -32, 1, -136)
 list.CanvasSize = UDim2.new()
 list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-list.ScrollBarThickness = 3
-list.ScrollBarImageColor3 = Colors.GoldMuted
+list.ScrollingDirection = Enum.ScrollingDirection.Y
+list.ScrollBarThickness = 5
+list.ScrollBarImageColor3 = MurimFrame.BRASS_DARK
 list.Parent = panel
+local listLayout = Instance.new("UIListLayout")
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Padding = UDim.new(0, 8)
+listLayout.Parent = list
 
-local layout = Instance.new("UIListLayout")
-layout.SortOrder = Enum.SortOrder.LayoutOrder
-layout.Padding = UDim.new(0, 6)
-layout.Parent = list
+-- Recipe rows (built once) ------------------------------------------------------------------------------
 
-local noticeLabel = label(panel, "", {
-	AnchorPoint = Vector2.new(0, 1),
-	Position = UDim2.new(0, 20, 1, -12),
-	Size = UDim2.new(1, -40, 0, 28),
-	TextWrapped = true,
-	TextColor3 = INK_SOFT,
-	TextSize = UITheme.Sizes.SmallText,
-	TextTransparency = 1,
-})
-
--- Rendering -------------------------------------------------------------------------
-
-local function sectionHeader(text: string, order: number)
-	label(list, text, {
-		Size = UDim2.new(1, 0, 0, 20),
-		TextColor3 = Colors.GoldMuted:Lerp(INK, 0.35),
-		TextSize = UITheme.Sizes.SmallText,
-		LayoutOrder = order,
-	})
-end
-
-local function row(order: number, height: number, glyph: string, title: string, lines: { string }): Frame
-	local frame = Instance.new("Frame")
-	frame.BackgroundColor3 = ROW_COLOR
-	frame.BackgroundTransparency = 0.35
-	frame.Size = UDim2.new(1, -6, 0, height)
-	frame.LayoutOrder = order
-	frame.Parent = list
-	corner(frame, 6)
-
-	local tile = label(frame, glyph, {
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 8, 0.5, 0),
-		Size = UDim2.fromOffset(38, 38),
-		BackgroundTransparency = 0.1,
-		BackgroundColor3 = Colors.JadeDark:Lerp(INK, 0.45),
-		TextColor3 = UITheme.Colors.HanziCream,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		FontFace = UITheme.Faces.Hanzi,
-		TextSize = UITheme.TextSize.HanziMin,
-	})
-	corner(tile, 4)
-
-	label(frame, title, {
-		Position = UDim2.fromOffset(54, 3),
-		Size = UDim2.new(1, -138, 0, 19),
-		TextSize = UITheme.TextSize.Small,
-	})
-	for index, line in lines do
-		label(frame, line, {
-			Position = UDim2.fromOffset(54, 4 + index * 18),
-			Size = UDim2.new(1, -138, 0, 17),
-			TextColor3 = INK_SOFT,
-			TextSize = UITheme.TextSize.Min,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		})
-	end
-	return frame
-end
+type Row = { frame: Frame, refine: TextButton, take: TextButton, need: TextLabel }
+local rows: { [string]: Row } = {}
 
 local function describeEffect(pill: PillConfig.Pill): string
 	if pill.effect == PillConfig.Effects.Buff and pill.multiplier and pill.durationSeconds then
@@ -262,16 +156,136 @@ local function describeRecipe(pill: PillConfig.Pill): string
 	for _, herb in HerbConfig.List do
 		local needed = pill.herbs[herb.id]
 		if needed then
-			table.insert(parts, `{needed} {herb.glyph}`)
+			table.insert(parts, `{needed} {herb.name}`)
 		end
 	end
 	table.insert(parts, `{pill.coins} Coins`)
-	return table.concat(parts, "  ·  ")
+	return table.concat(parts, ", ")
 end
 
 local function send(action: string, pillId: string?)
 	actionRemote:FireServer(action, pillId)
 end
+
+local function actionButton(parent: Instance, name: string, caption: string, color: Color3): TextButton
+	local b = Instance.new("TextButton")
+	b.Name = name
+	b.AnchorPoint = Vector2.new(1, 0)
+	b.FontFace = Faces.Title
+	b.TextSize = TextSize.Small
+	b.Text = caption
+	b.TextColor3 = UITheme.textOn("dark")
+	b.Parent = parent
+	MurimFrame.button(b, { color = color, textStroke = true })
+	return b
+end
+
+for index, pill in PillConfig.List do
+	local row = Instance.new("Frame")
+	row.Name = "Pill_" .. pill.id
+	row.LayoutOrder = index
+	row.Size = UDim2.new(1, -8, 0, ROW_HEIGHT)
+	row.Parent = list
+	MurimFrame.carve(row, Colors.ParchmentDeep)
+
+	local tile = label(row, "Glyph", Faces.Hanzi, TextSize.Hanzi)
+	tile.Position = UDim2.fromOffset(8, 8)
+	tile.Size = UDim2.fromOffset(44, 44)
+	tile.BackgroundTransparency = 0
+	tile.BackgroundColor3 = Colors.Lacquer
+	tile.TextXAlignment = Enum.TextXAlignment.Center
+	tile.Text = pill.glyph
+	UITheme.applyHanzi(tile, TextSize.Hanzi)
+	MurimFrame.carve(tile, Colors.Lacquer)
+
+	local name = label(row, "PillName", Faces.Title, TextSize.Small)
+	name.Position = UDim2.fromOffset(62, 5)
+	name.Size = UDim2.new(1, -(62 + BUTTON.X + 14), 0, 20)
+	name.Text = pill.name
+	MurimFrame.textOn(name, "parchment")
+	local effect = label(row, "Effect", Faces.Title, TextSize.Min)
+	effect.Position = UDim2.fromOffset(62, 26)
+	effect.Size = UDim2.new(1, -(62 + BUTTON.X + 14), 0, 18)
+	effect.Text = describeEffect(pill)
+	MurimFrame.textOn(effect, "parchment", "accent")
+	local need = label(row, "Recipe", Faces.Body, TextSize.Min)
+	need.Position = UDim2.fromOffset(62, 45)
+	need.Size = UDim2.new(1, -(62 + BUTTON.X + 14), 1, -49)
+	need.TextWrapped = true
+	need.TextYAlignment = Enum.TextYAlignment.Top
+	need.Text = describeRecipe(pill)
+	MurimFrame.textOn(need, "parchment", "soft")
+
+	local refine = actionButton(row, "Refine", "Refine", Colors.JadeDark)
+	refine.Activated:Connect(function()
+		-- A refine in a hurry: the cinematic on screen gives way to the next request.
+		FurnaceFX.stop(furnace, 0)
+		send(Actions.Craft, pill.id)
+	end)
+	local take = actionButton(row, "Take", "Take", MurimFrame.ROSEWOOD)
+	take.Activated:Connect(function()
+		send(Actions.Consume, pill.id)
+	end)
+	rows[pill.id] = { frame = row, refine = refine, take = take, need = need }
+end
+
+-- Layout ----------------------------------------------------------------------------
+
+-- Places everything for a panel of `size`. On a phone the sheet carries the title, so the header goes.
+local function arrange(size: Vector2, phone: boolean)
+	local roller = MurimFrame.ROLLER_HEIGHT
+	local top = roller + (if phone then 6 else HEADER + 6)
+	local bottom = roller + 8
+	header.Visible = not phone
+	panel.Size = UDim2.fromOffset(size.X, size.Y)
+	furnace.stage.Position = UDim2.fromOffset(MARGIN, top)
+	FurnaceFX.layout(furnace, Vector2.new(STAGE_WIDTH, size.Y - top - bottom))
+
+	local left = MARGIN + STAGE_WIDTH + 12
+	local width = size.X - left - MARGIN
+	-- On a phone the info seal sits where the header would be, so the summary stops short of it.
+	summaryLabel.Position = UDim2.fromOffset(left, top)
+	summaryLabel.Size = UDim2.fromOffset(width - (if phone then 44 else 0), 22)
+	list.Position = UDim2.fromOffset(left, top + 28)
+	list.Size = UDim2.fromOffset(width, size.Y - top - 28 - bottom)
+
+	local touch = Viewport.TOUCH_MIN
+	local buttonHeight = if phone then touch else BUTTON.Y
+	local rowHeight = if phone then touch * 2 + Viewport.GAP_MIN * 3 else ROW_HEIGHT
+	for _, row in pairs(rows) do
+		row.frame.Size = UDim2.new(1, -8, 0, rowHeight)
+		row.refine.Size = UDim2.fromOffset(BUTTON.X, buttonHeight)
+		row.take.Size = UDim2.fromOffset(BUTTON.X, buttonHeight)
+		local gap = (rowHeight - buttonHeight * 2) / 3
+		row.refine.Position = UDim2.new(1, -8, 0, gap)
+		row.take.Position = UDim2.new(1, -8, 0, gap * 2 + buttonHeight)
+	end
+end
+
+local sheet = PhoneSheet.attach({
+	panel = panel,
+	designSize = DESIGN,
+	measure = function(room: Vector2): Vector2
+		local phone = Viewport.isPhone()
+		local size = if phone
+			then Vector2.new(
+				math.min(DESIGN.X, room.X),
+				math.max(room.Y, FurnaceFX.MIN_HEIGHT + MurimFrame.ROLLER_HEIGHT * 2 + 14)
+			)
+			else DESIGN
+		arrange(size, phone)
+		return size
+	end,
+	title = "Alchemy Pavilion",
+	onClose = function()
+		PanelRouter.close("Alchemy")
+	end,
+})
+if not sheet.hosted() then
+	arrange(DESIGN, false)
+end
+
+-- Rendering -------------------------------------------------------------------------
 
 local function updateSummary()
 	local data = snapshot
@@ -298,79 +312,41 @@ local function updateSummary()
 end
 
 local function render()
-	for _, child in list:GetChildren() do
-		if child:IsA("GuiObject") then
-			child:Destroy()
-		end
-	end
 	updateSummary()
 	local data = snapshot
 	if not data then
 		return
 	end
-
-	local order = 0
-	sectionHeader("Spirit Garden", order)
 	for _, herb in HerbConfig.List do
-		order += 1
-		local rate = data.herbRates[herb.id] or 0
-		local detail = if rate > 0
-			then `{data.herbs[herb.id] or 0} / {HerbConfig.MAX_STORED}  ·  +{math.floor(rate * 10 + 0.5) / 10}/h`
-			else `Ripens at {(Realms[herb.unlockRealm] or Realms[1]).name}`
-		row(order, 46, herb.glyph, `{herb.name}  ·  {herb.rarity}`, { detail })
+		local unlocked = (data.herbRates[herb.id] or 0) > 0
+		if not unlocked then
+			FurnaceFX.setHerb(furnace, herb.id, "Locked", "locked")
+		elseif shortHerbs[herb.id] then
+			FurnaceFX.setHerb(furnace, herb.id, `{data.herbs[herb.id] or 0}  (-{shortHerbs[herb.id]})`, "short")
+		else
+			FurnaceFX.setHerb(furnace, herb.id, tostring(data.herbs[herb.id] or 0), "ready")
+		end
 	end
-
-	order += 1
-	sectionHeader("Pill Furnace", order)
 	for _, pill in PillConfig.List do
-		order += 1
+		local row = rows[pill.id]
 		local held = data.pills[pill.id] or 0
-		local frame = row(order, 64, pill.glyph, `{pill.name}  ·  held {held}`, {
-			describeEffect(pill),
-			describeRecipe(pill),
-		})
-		local refine = button(frame, "Refine", true, function()
-			send(Actions.Craft, pill.id)
-		end)
-		refine.Position = UDim2.new(1, -8, 0.3, 0)
-		local take = button(frame, "Take", false, function()
-			send(Actions.Consume, pill.id)
-		end)
-		take.Position = UDim2.new(1, -8, 0.72, 0)
-		take.TextTransparency = if held > 0 then 0 else 0.5
-		if Viewport.isPhone() then
-			-- Touch-sized and 8px apart, so Refine and Take cannot be confused.
-			local touch = Viewport.TOUCH_MIN
-			frame.Size = UDim2.new(frame.Size.X.Scale, frame.Size.X.Offset, 0, (touch + Viewport.GAP_MIN) * 2)
-			refine.Size = UDim2.fromOffset(72, touch)
-			refine.Position = UDim2.new(1, -8, 0.25, 0)
-			take.Size = UDim2.fromOffset(72, touch)
-			take.Position = UDim2.new(1, -8, 0.75, 0)
-		end
+		row.take.Text = if held > 0 then `Take ×{held}` else "Take"
+		row.take.TextTransparency = if held > 0 then 0 else 0.45
+		row.frame:SetAttribute("Held", held)
 	end
-end
-
-local function showNotice(text: string, ok: boolean)
-	noticeToken += 1
-	local token = noticeToken
-	noticeLabel.Text = text
-	noticeLabel.TextColor3 = if ok then Colors.JadeDark else Colors.Cinnabar
-	TweenService:Create(noticeLabel, FADE, { TextTransparency = 0 }):Play()
-	task.delay(4, function()
-		if token == noticeToken then
-			TweenService:Create(noticeLabel, FADE, { TextTransparency = 1 }):Play()
-		end
-	end)
 end
 
 local function setOpen(open: boolean)
 	isOpen = open
+	FurnaceFX.setAwake(furnace, open)
 	if open then
+		shortHerbs = {}
 		render()
 		send(Actions.Sync)
-		TweenService:Create(panel, FADE, { GroupTransparency = 0, Position = restPosition(true) }):Play()
+		TweenService:Create(panel, FADE, { GroupTransparency = 0 }):Play()
 	else
-		TweenService:Create(panel, FADE, { GroupTransparency = 1, Position = restPosition(false) }):Play()
+		FurnaceFX.stop(furnace, 0)
+		TweenService:Create(panel, FADE, { GroupTransparency = 1 }):Play()
 	end
 end
 
@@ -387,11 +363,13 @@ PanelRouter.register("Alchemy", {
 	end,
 })
 
+-- Server -> client -------------------------------------------------------------------
+
 local function readCounts(value: any): { [string]: number }
 	local counts: { [string]: number } = {}
 	if typeof(value) == "table" then
 		for key, count in value do
-			if typeof(key) == "string" and typeof(count) == "number" then
+			if typeof(key) == "string" and typeof(count) == "number" and count == count then
 				counts[key] = count
 			end
 		end
@@ -418,24 +396,52 @@ local function readSnapshot(payload: unknown): Snapshot?
 	}
 end
 
+-- The pill the server says it refined; nil unless it names a pill this client knows.
+local function readRefine(value: unknown): FurnaceFX.Refine?
+	if typeof(value) ~= "table" then
+		return nil
+	end
+	local data = value :: any
+	local pill = if typeof(data.pillId) == "string" then PillConfig.get(data.pillId) else nil
+	if not pill then
+		return nil
+	end
+	return {
+		pill = pill,
+		rarity = if typeof(data.rarity) == "string" then data.rarity else pill.rarity,
+		fire = if typeof(data.fire) == "string" then data.fire else pill.fire,
+		herbs = readCounts(data.herbs),
+		held = if typeof(data.held) == "number" and data.held == data.held then math.floor(data.held) else 1,
+	}
+end
+
 syncRemote.OnClientEvent:Connect(function(payload: unknown, notice: unknown)
 	local data = readSnapshot(payload)
+	local message: any = if typeof(notice) == "table" then notice else nil
+	if message and typeof(message.text) == "string" then
+		local ok = message.ok == true
+		shortHerbs = if ok then {} else readCounts(message.missing)
+		FurnaceFX.setStatus(furnace, string.sub(message.text, 1, 160), ok)
+		local refine = if ok then readRefine(message.refine) else nil
+		if refine and isOpen and IntroGate.isOpen(player) then
+			FurnaceFX.play(furnace, refine, Viewport.isPhone())
+		elseif not ok then
+			FurnaceFX.stop(furnace, 0)
+		end
+	end
 	if data then
 		snapshot = data
 		snapshotClock = os.clock()
-		if isOpen then
-			render()
-		end
 	end
-	if typeof(notice) == "table" and typeof((notice :: any).text) == "string" then
-		local ok = (notice :: any).ok == true
-		showNotice(string.sub((notice :: any).text, 1, 160), ok)
-		local effect = (notice :: any).effect
-		if ok and isOpen and (effect == "craft" or effect == "consume") then
-			MurimVFX.PlayInkRipple(panel, if effect == "craft" then Colors.GoldMuted else MurimVFX.Colors.Jade, 1.4)
-		end
+	if isOpen and (data or message) then
+		render()
 	end
 end)
+
+if infoSeal then
+	infoSeal.ZIndex = 20
+end
+FurnaceFX.setStatus(furnace, IDLE_HINT, nil)
 
 task.spawn(function()
 	while true do
