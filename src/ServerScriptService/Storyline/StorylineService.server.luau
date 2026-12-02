@@ -6,12 +6,13 @@
 -- Act VIII: The Root Beneath the Mountains, Act IX: The Stair the Living Cannot Descend,
 -- Act X: The Tongue of the Bell, Act XI: A Bid in Vermilion,
 -- Act XII: What Steel Remembers, Act XIII: The Ground That Walks,
--- Act XIV: The Hammer Falls, Act XV: Two Bowls, Act XVI: What the Well Forgets).
+-- Act XIV: The Hammer Falls, Act XV: Two Bowls, Act XVI: What the Well Forgets,
+-- Act XVII: The Mirror Terrace).
 -- Stage battles are fought in the arena: this service builds the stage's enemy squad and hands it to
 -- ServerStorage.ArenaBattleBridge.RunStoryline (AutoBattleService), which streams the fight to the client with
 -- the BattleConfig combat rules and the arena squad, and returns the outcome. Progress and rewards are decided here. First clears grant Recruitment Edicts through
 -- ServerStorage.SummoningBridge.GrantEdicts and hero shards through HeroLineupBridge.GrantSummons;
--- Act II-XVI first clears pay Coins/Gems through StoryEconomyBridge and Spirit Iron through GearService.
+-- Act II-XVII first clears pay Coins/Gems through StoryEconomyBridge and Spirit Iron through GearService.
 -- Each act's stages are rejected until every stage of the previous act is cleared (StorylineConfig.isActUnlocked).
 -- Progress saves as the optional profile key `storyline` (highest stage cleared + episodes seen).
 
