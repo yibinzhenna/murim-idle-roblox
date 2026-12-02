@@ -12,7 +12,8 @@
 -- auctioneer, verdict slips coming down for the judge of the lower bench,
 -- drops of soup falling to a still waterline for the Mother of the Rooms, mirror shards closing into one pane
 -- for the Keeper of the Mirror, a ledger page ruling itself for the judge of the bench above,
--- the Wheel coming round for its Keeper. About two seconds; a tap anywhere skips it.
+-- the Wheel coming round for its Keeper, court banners let down for the Grand Secretary.
+-- About two seconds; a tap anywhere skips it.
 -- Presentation only. BossEntrance.play(boss) yields until it ends and returns true if it was skipped.
 
 local Players = game:GetService("Players")
@@ -108,6 +109,9 @@ local FELLOES = 8
 local WHEEL_SECONDS = 2
 local SPOKE_COLOR = Color3.fromRGB(58, 44, 40)
 local FELLOE_COLOR = Color3.fromRGB(214, 176, 84)
+local BANNERS = 12
+local BANNER_SECONDS = 1.9
+local BANNER_COLORS = { Color3.fromRGB(226, 184, 72), Color3.fromRGB(176, 36, 40) }
 
 type Refs = {
 	gui: ScreenGui,
@@ -575,6 +579,20 @@ local function turningWheel(ui: Refs, still: boolean)
 	end
 end
 
+-- The old court's canopy: yellow banners let down from above in two ranks, every third one red.
+local function courtBanners(ui: Refs, still: boolean)
+	local spacing = STAGE_SIZE.X / (BANNERS / 2 + 1)
+	for index = 1, BANNERS do
+		local rank = index % 2
+		local column = math.ceil(index / 2)
+		local height = 150 + rank * 50
+		local rest = Vector2.new(column * spacing + rank * spacing / 2, 60 + height / 2)
+		local start = if still then rest else rest - Vector2.new(0, height)
+		local color = BANNER_COLORS[if index % 3 == 0 then 2 else 1]
+		drift(ui, "Banner", Vector2.new(26, height), color, 0.15, start, rest, 0, 0, BANNER_SECONDS)
+	end
+end
+
 -- The signature flourish of each act's final boss, played as the plate lands.
 local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	bai_wuchen = petalBurst,
@@ -596,6 +614,7 @@ local FLOURISHES: { [string]: (ui: Refs, still: boolean) -> () } = {
 	lord_qin_guang = mirrorPane,
 	judge_yin_furong = ruledPage,
 	keeper_zhuan_lun = turningWheel,
+	grand_secretary_cheng_gui = courtBanners,
 }
 
 -- Waits `duration` seconds, or less if the player taps to skip.

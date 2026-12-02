@@ -207,7 +207,7 @@ end
 
 -- Boss table -----------------------------------------------------------------------------------------------
 
--- Every Story boss in the stage data: the arena's story stages and Storyline Acts I-XIX. Each has an entry
+-- Every Story boss in the stage data: the arena's story stages and Storyline Acts I-XX. Each has an entry
 -- whose English name is the boss's `skill`. A boss who returns in a later act (Bai Wuchen) counts once.
 local bossCount = 0
 local bossSeen: { [string]: boolean } = {}
@@ -246,6 +246,7 @@ for _, name in
 		"StorylineActXVII",
 		"StorylineActXVIII",
 		"StorylineActXIX",
+		"StorylineActXX",
 	}
 do
 	local source = fs.readFile(`src/ReplicatedStorage/Shared/{name}.luau`)
@@ -255,7 +256,7 @@ do
 		bossEntry(id, skill)
 	end
 end
-check(bossCount == 113, `{bossCount} story bosses were read from the stage data, expected 113`)
+check(bossCount == 118, `{bossCount} story bosses were read from the stage data, expected 118`)
 local bossKinds: { [string]: boolean } = { strike = true, sweep = true, stun = true, rage = true }
 local bossRows = 0
 for id, technique in Techniques.ByBoss do
