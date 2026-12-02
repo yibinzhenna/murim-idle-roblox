@@ -8,7 +8,7 @@
 --   `StageService.bindBattle({ grantXp = ... })` so collected Hero XP levels the live squad.
 --   Sect Rebirth calls `StageService.resetForRebirth(player)`; idle spoils accrue at the RebirthBonus multiplier.
 --   Collected Coins go through ServerStorage.StoryEconomyBridge.GrantCoins; Spirit Iron caches pay out as
---   idle-wave drops through `GearService.grantArenaRewards`.
+--   idle-wave drops through `GearService.grantIdleCaches`.
 -- Saved as the profile key `stages`.
 
 local Players = game:GetService("Players")
@@ -227,9 +227,7 @@ local function collect(player: Player, save: SaveData)
 			save.bank.xp += rewards.xp
 		end
 	end
-	for _ = 1, rewards.ironCaches do
-		GearService.grantArenaRewards(player, "idle", stage, false)
-	end
+	GearService.grantIdleCaches(player, stage, rewards.ironCaches)
 	collecting[player] = nil
 	BountyProgress.record(player, "spoils")
 

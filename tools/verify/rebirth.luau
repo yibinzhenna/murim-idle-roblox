@@ -178,6 +178,12 @@ do
 		string.find(stageSource, "StageConfig.coinsPerCycle(stage), StageConfig.MAX_POT_COINS)", 1, true) ~= nil,
 		"StageConfig.extendPot does not stop the chest at MAX_POT_COINS"
 	)
+	local service = fs.readFile("src/ServerScriptService/Stages/StageService.luau")
+	check(
+		string.find(service, "GearService.grantIdleCaches(player, stage, rewards.ironCaches)", 1, true) ~= nil
+			and string.find(service, "for _ = 1, rewards.ironCaches", 1, true) == nil,
+		"StageService.collect does not grant its Spirit Iron caches in one call"
+	)
 	check(
 		string.find(stageSource, "readNumber(data.coins, 0, 0, StageConfig.MAX_POT_COINS)", 1, true) ~= nil,
 		"StageConfig.sanitizePot does not clamp stored Coins to MAX_POT_COINS"

@@ -97,6 +97,17 @@ function GearService.grantArenaRewards(player: Player, mode: string, stage: numb
 	sync(player)
 end
 
+-- Server-only. `count` idle Spirit Iron caches at `stage`'s idle-wave rate, in one grant and one sync.
+function GearService.grantIdleCaches(player: Player, stage: number, count: number)
+	local armory = states[player]
+	if not armory or count ~= count or count <= 0 then
+		return
+	end
+	local amount = EconomyConfig.getWaveReward(stage) * math.floor(count)
+	armory.spiritIron = math.min(armory.spiritIron + amount, GearConfig.MAX_SPIRIT_IRON)
+	sync(player)
+end
+
 -- Server-only flat Spirit Iron grant (e.g. Daily Bounties). Returns false when the armory is not loaded.
 function GearService.grantSpiritIron(player: Player, amount: number): boolean
 	local armory = states[player]
