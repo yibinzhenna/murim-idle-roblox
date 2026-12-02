@@ -133,11 +133,7 @@ local function bossLine(boss: Boss, text: string): Line
 	}
 end
 
--- Ink silhouettes for speakers with no sprite: Act I's cast, then Act IV's bosses still waiting for pixel art.
-StorylineConfig.Portraits = table.clone(StorylineActI.portraits)
-for key, portrait in StorylineActIV.portraits do
-	StorylineConfig.Portraits[key] = portrait
-end
+StorylineConfig.Portraits = StorylineActI.portraits
 
 StorylineConfig.Episodes = {} :: { Episode }
 for _, episode in StorylineActI.episodes do

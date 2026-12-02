@@ -3501,25 +3501,21 @@ do
 		end)
 		-- Every Storyline boss, in every act, wears its own sprite: keyed by its boss id, shared with no other
 		-- boss, never an uploaded hero sprite, and spoken with in dialogue under that same face.
-		-- A boss still waiting for pixel art (a sprite gap) must have an ink silhouette under its own id instead.
 		-- A boss who returns in a later act (Bai Wuchen) keeps the one sprite.
 		local bossCount = 0
 		local counted: { [string]: boolean } = {}
-		local spriteGaps = {}
 		for index = 1, #config.Stages do
 			local stage = config.getStage(index)
 			local boss = stage.boss
-			if sprites.has(boss.id) and not counted[boss.id] then
+			if not counted[boss.id] then
+				counted[boss.id] = true
 				bossCount += 1
-			elseif not sprites.has(boss.id) and not counted[boss.id] then
-				table.insert(spriteGaps, boss.id)
 			end
-			counted[boss.id] = true
 			if type(boss.hanzi) ~= "string" or boss.hanzi == "" then
 				fail(where, `{boss.id} has no hanzi epithet`)
 			end
-			if not sprites.has(boss.id) and config.Portraits[boss.id] == nil then
-				fail(where, `{boss.id} has neither a BossSprites entry nor a silhouette portrait of its own`)
+			if not sprites.has(boss.id) then
+				fail(where, `{boss.id} has no BossSprites entry of its own`)
 			elseif boss.portrait ~= boss.id or boss.sprite ~= boss.id then
 				fail(where, `{boss.id} points at "{boss.portrait}" / "{boss.sprite}" instead of its own sprite`)
 			end
@@ -3541,7 +3537,6 @@ do
 		if spriteCount ~= bossCount then
 			fail(where, `{spriteCount} boss sprites for {bossCount} Storyline bosses: a sprite is shared or unused`)
 		end
-		table.insert(notes, `boss sprite gaps (ink silhouette fallback): {table.concat(spriteGaps, ", ")}`)
 		for key, sprite in sprites.Sprites do
 			if #sprite.rows ~= sprites.HEIGHT then
 				fail(where, `{key} sprite has {#sprite.rows} rows, expected {sprites.HEIGHT}`)
@@ -3577,6 +3572,11 @@ do
 					where,
 					`{finalBoss.id}'s flourish uses {#S[shown].children} instances, over the mobile budget of 20`
 				)
+			end
+			-- The entrance after the finale card draws that boss's own pixel sprite.
+			local drawn = findPath(playerGui, "BossEntrance/Stage/Sprite/BossSprite")
+			if not drawn or S[drawn].attrs.SpriteKey ~= finalBoss.id or #S[drawn].children == 0 then
+				fail(where, `{finalBoss.id}'s entrance did not draw its own sprite`)
 			end
 			if actNumber > 1 then
 				press(METHODS.FindFirstChild(METHODS.FindFirstChild(playerGui, "BossEntrance"), "SkipCatcher"))
