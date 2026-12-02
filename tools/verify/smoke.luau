@@ -2937,6 +2937,272 @@ do
 	end
 end
 
+-- 5a2. AlchemyCinematic: the Alchemy Pavilion's furnace. The panel fits the screen with legible text, a
+-- press on Refine only sends a request, and the refining cinematic is drawn from the server's reply alone
+-- (which pill, its grade, its flame), with a clear refusal state, a skip, ReduceMotion and a fixed
+-- Instance count.
+phase("alchemy furnace")
+do
+	local where = "alchemy furnace"
+	local sync, action = remoteNamed("AlchemySync"), remoteNamed("AlchemyAction")
+	local gui = findGui("AlchemyUI")
+	local stage = gui and METHODS.FindFirstChild(gui, "FurnaceStage", true)
+	local panel = gui and METHODS.FindFirstChild(gui, "AlchemyPavilion", true)
+	if not (sync and action and gui and stage and panel) then
+		fail(where, "AlchemyUI, its FurnaceStage or the Alchemy remotes are missing")
+	else
+		local gateBefore = S[player].attrs[INTRO_FINISHED]
+		mutedRemotes[sync] = true
+		METHODS.SetAttribute(player, "ReduceMotion", nil)
+		METHODS.SetAttribute(player, INTRO_FINISHED, true)
+		local requests: { { any } } = {}
+		signalOf(action, "OnServerEvent"):Connect(function(_, kind, pillId)
+			table.insert(requests, { kind, pillId })
+		end)
+		local snapshot = {
+			herbs = { dew_grass = 40, jade_lotus = 12, crimson_ginseng = 9, moonlit_lingzhi = 3 },
+			herbRates = { dew_grass = 30, jade_lotus = 10, crimson_ginseng = 4, moonlit_lingzhi = 1 },
+			pills = { jade_marrow_pill = 2 },
+			buffs = {},
+			multiplier = 1,
+			realmIndex = 6,
+		}
+		local function reply(notice: any)
+			signalOf(sync, "OnClientEvent"):fire(copyAcrossBoundary(snapshot), copyAcrossBoundary(notice))
+			ltask.wait(0.02)
+		end
+		local function refined(pillId: string, rarity: string, fire: string, herbs: any): any
+			return {
+				ok = true,
+				text = "A pill settles from the furnace.",
+				effect = "craft",
+				refine = { pillId = pillId, rarity = rarity, fire = fire, herbs = herbs, coins = 1, held = 2 },
+			}
+		end
+		local function playing(): boolean
+			return S[stage].attrs.Playing == true
+		end
+		local function ended(): boolean
+			return not playing()
+		end
+		local function shownNamed(prefix: string): number
+			local total = 0
+			for _, inst in METHODS.GetDescendants(stage) do
+				if string.sub(S[inst].name, 1, #prefix) == prefix and inst.Visible then
+					total += 1
+				end
+			end
+			return total
+		end
+		local skip = METHODS.FindFirstChild(stage, "Skip")
+		local function tap()
+			asClient(function()
+				fireIfExists(skip, "Activated", nil, 1)
+			end)
+		end
+
+		asClient(function()
+			METHODS.SetAttribute(player, "ActivePanel", "Alchemy")
+		end)
+		ltask.wait(SETTLE)
+		reply(nil)
+		checkPanels("open Alchemy (alchemy furnace)", "Alchemy")
+
+		-- Fits the screen: the furnace and the scroll are inside the viewport's width, and on a phone the
+		-- whole scroll fits the sheet's window, so the cinematic is never half scrolled away.
+		if LAYOUT then
+			local box, furnaceBox = layoutOf(panel), layoutOf(stage)
+			table.insert(
+				measurements,
+				string.format("%-34s panel %dx%d, furnace stage %dx%d", where, box.w, box.h, furnaceBox.w, furnaceBox.h)
+			)
+			for name, inner in { panel = box, ["furnace stage"] = furnaceBox } do
+				if inner.x < -0.5 or inner.x + inner.w > VIEW_W + 0.5 or inner.h > VIEW_H + 0.5 then
+					fail(
+						where,
+						`{name} is {math.floor(inner.w)}x{math.floor(inner.h)} at x={math.floor(inner.x)}: off screen`
+					)
+				end
+			end
+			local scroll = PHONE and METHODS.FindFirstAncestorOfClass(panel, "ScrollingFrame")
+			if PHONE and not scroll then
+				fail(where, "the pavilion is not hosted in the phone sheet")
+			elseif scroll then
+				local window = layoutOf(scroll)
+				if box.w > window.w + 0.5 or box.h > window.h + 0.5 then
+					fail(
+						where,
+						`the {math.floor(box.w)}x{math.floor(box.h)} pavilion does not fit the {math.floor(window.w)}x{math.floor(
+							window.h
+						)} phone sheet window`
+					)
+				end
+			end
+		end
+
+		-- Legibility: nothing under 15px, hanzi at 26px or more. Run once idle and once on the pill card.
+		local function checkText(when: string)
+			local labels = 0
+			for _, inst in METHODS.GetDescendants(gui) do
+				local class = S[inst].class
+				if (class == "TextLabel" or class == "TextButton") and inst.Text ~= "" and isShown(inst) then
+					labels += 1
+					local minimum = if string.find(inst.Text, "[\228-\233]") then 26 else 15
+					if renderedText(inst) < minimum - 0.05 then
+						fail(
+							where,
+							`{when}: {METHODS.GetFullName(inst)} "{inst.Text}" renders at {renderedText(inst)}px, under {minimum}px`
+						)
+					end
+				end
+			end
+			table.insert(measurements, string.format("%-34s %s: %d labels at 15px+ (hanzi 26px+)", where, when, labels))
+		end
+		checkText("idle")
+		for _, herbId in { "dew_grass", "jade_lotus", "crimson_ginseng", "moonlit_lingzhi" } do
+			local count = findPath(stage, `Scene/Herb_{herbId}/Count`)
+			if not count or count.Text ~= tostring(snapshot.herbs[herbId]) then
+				fail(
+					where,
+					`herb bed {herbId} shows "{count and count.Text}", the server said {snapshot.herbs[herbId]}`
+				)
+			end
+		end
+
+		-- A press on Refine is only a request: nothing plays until the server answers.
+		local refine = findPath(panel, "Recipes/Pill_heavens_breath_elixir/Refine")
+		if not refine then
+			fail(where, "the Heaven's Breath Elixir row has no Refine button")
+		else
+			table.clear(requests)
+			press(refine)
+			local sent = requests[1]
+			if #requests ~= 1 or sent[1] ~= "craft" or sent[2] ~= "heavens_breath_elixir" then
+				fail(where, `Refine sent {#requests} request(s): {sent and sent[1]}, {sent and sent[2]}`)
+			elseif playing() or findPath(stage, "Scene/Pill").Visible then
+				fail(where, "the furnace played before the server replied")
+			end
+		end
+
+		-- The reply decides what is shown, even when it is not the pill that was pressed.
+		local instances = #METHODS.GetDescendants(stage)
+		if instances > 220 then
+			fail(where, `the furnace stage is {instances} Instances, over the 220 mobile budget`)
+		end
+		reply(refined("jade_marrow_pill", "epic", "wu", { jade_lotus = 10, crimson_ginseng = 4 }))
+		tap() -- a tap in the first second is ignored
+		if not playing() then
+			fail(where, "no cinematic for a refine reply (or an early tap skipped it)")
+		elseif
+			S[stage].attrs.Pill ~= "jade_marrow_pill"
+			or S[stage].attrs.Grade ~= "epic"
+			or S[stage].attrs.Fire ~= "wu"
+		then
+			fail(where, `cinematic is for {S[stage].attrs.Pill} / {S[stage].attrs.Grade} / {S[stage].attrs.Fire}`)
+		elseif shownNamed("Token_") ~= 2 then
+			fail(where, `{shownNamed("Token_")} herbs flew into the furnace, the server consumed 2 kinds`)
+		else
+			local stamped = waitUntil(3, function()
+				local card = findPath(stage, "Card")
+				return S[stage].attrs.Stamped == true and card.Visible
+			end)
+			local name = findPath(stage, "Card/Face/PillName")
+			local line = findPath(stage, "Card/Face/GradeLine")
+			local grade = findPath(stage, "Card/Face/Grade")
+			local pill = findPath(stage, "Scene/Pill")
+			local stamp = findPath(stage, "Scene/Stamp")
+			if not stamped then
+				fail(where, "the 丹成 stamp and pill card never appeared")
+			elseif not stamp.Visible or findPath(stamp, "Hanzi").Text ~= "丹成" then
+				fail(where, "the stamp does not read 丹成")
+			elseif name.Text ~= "Jade Marrow Pill" or not string.find(line.Text, "held 2", 1, true) then
+				fail(where, `pill card reads "{name.Text}" / "{line.Text}"`)
+			elseif grade.Text ~= "極品" or not pill.Visible or pill.Text ~= "髓" then
+				fail(where, `pill "{pill.Text}" (visible {pill.Visible}) with grade "{grade.Text}"`)
+			elseif S[stage].attrs.Thunder ~= 0 or shownNamed("Bolt") > 0 then
+				fail(where, "丹雷 crackled for a pill below the top grade")
+			end
+			checkText("pill card")
+			tap()
+			if not waitUntil(1, ended) then
+				fail(where, "cinematic still playing after a tap to skip")
+			end
+		end
+
+		-- Top grade: golden 丹雷 before the pill; left alone it ends by itself; a replay builds nothing new.
+		reply(refined("heavens_breath_elixir", "legendary", "wu", { crimson_ginseng = 6, moonlit_lingzhi = 2 }))
+		local thunder = waitUntil(3, function()
+			return S[stage].attrs.Thunder == 3 and S[stage].attrs.Stamped == true
+		end)
+		if not thunder then
+			fail(
+				where,
+				`top grade: {S[stage].attrs.Thunder} 丹雷 crackles (want 3), stamped {S[stage].attrs.Stamped}`
+			)
+		elseif not waitUntil(2, ended) then
+			fail(where, "top-grade cinematic never ended by itself")
+		end
+		ltask.wait(1 / TIME_SCALE)
+		if #METHODS.GetDescendants(stage) ~= instances then
+			fail(where, `replays changed the Instance count ({instances} -> {#METHODS.GetDescendants(stage)})`)
+		elseif findPath(stage, "Scene/Pill").Visible or not findPath(stage, "Status").Visible then
+			fail(where, "the furnace did not return to rest after the cinematic")
+		end
+
+		-- A reply the client cannot trust (unknown pill, or success without a refine) plays nothing.
+		reply(refined("philosophers_stone", "legendary", "wu", {}))
+		reply({ ok = true, text = "Qi flows faster.", effect = "consume" })
+		if playing() then
+			fail(where, "a cinematic played without a valid refine in the reply")
+		end
+
+		-- Refused: the server's reason on the status line, the short herb bed marked, no cinematic.
+		local refusal = "The furnace needs 4 more Jade Heart Lotus."
+		reply({ ok = false, text = refusal, reason = "herbs", missing = { jade_lotus = 4 } })
+		local status = findPath(stage, "Status")
+		local bed = findPath(stage, "Scene/Herb_jade_lotus")
+		if playing() then
+			fail(where, "a refused refine played the cinematic")
+		elseif not status.Visible or status.Text ~= refusal or S[stage].attrs.StatusOk ~= false then
+			fail(where, `refusal reads "{status.Text}" (visible {status.Visible})`)
+		elseif
+			S[bed].attrs.HerbState ~= "short"
+			or S[findPath(stage, "Scene/Herb_dew_grass")].attrs.HerbState ~= "ready"
+		then
+			fail(where, "the herb bed that is short is not marked")
+		end
+
+		-- ReduceMotion: the pill, stamp and card only. No herbs fly, nothing crackles or flashes.
+		METHODS.SetAttribute(player, "ReduceMotion", true)
+		reply(refined("qi_gathering_pill", "common", "wen", { dew_grass = 10 }))
+		local flash = findPath(stage, "Flash")
+		local calm = true
+		local shown = waitUntil(3, function()
+			if shownNamed("Token_") > 0 or shownNamed("Bolt") > 0 or flash.BackgroundTransparency < 1 then
+				calm = false
+			end
+			return S[stage].attrs.Stamped == true
+		end)
+		if not playing() or not shown then
+			fail(where, "ReduceMotion: the stamp never appeared")
+		elseif not calm then
+			fail(where, "ReduceMotion: herbs flew, 丹雷 crackled or the stage flashed")
+		elseif S[bed].attrs.HerbState ~= "ready" then
+			fail(where, "the short herb bed stayed marked after a successful refine")
+		end
+		waitUntil(2, ended)
+		METHODS.SetAttribute(player, "ReduceMotion", nil)
+
+		asClient(function()
+			METHODS.SetAttribute(player, "ActivePanel", "Battle")
+		end)
+		ltask.wait(SETTLE)
+		checkPanels("close Alchemy (alchemy furnace)", nil)
+		METHODS.SetAttribute(player, INTRO_FINISHED, gateBefore)
+		mutedRemotes[sync] = nil
+	end
+end
+
 -- 5b. Elder Shen's onboarding scroll and its focus glow, at the first step ("I am ready").
 phase("onboarding")
 do

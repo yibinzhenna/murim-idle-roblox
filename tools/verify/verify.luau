@@ -15,6 +15,7 @@
 	   Combat feel    tools/verify/combatfeel.luau: damage tiers, hit-stop window, ReduceMotion, pool caps.
 	   Techniques     tools/verify/techniques.luau: every hero has a signature technique, resolver + sim checks.
 	   Breakthrough   tools/verify/breakthroughcinematic.luau: the 天劫 cinematic's timeline spec.
+	   Alchemy        tools/verify/alchemycinematic.luau: the 丹成 pill refining cinematic's timeline spec.
 	5. Boot smoke     tools/verify/smoke.luau against the built place (also plays the prologue cinematic,
 	                  the Skip plaque and an Act I dialogue scene), then again at 844x390 (phone) and
 	                  1024x768 (tablet) with the layout checks on.
@@ -366,6 +367,8 @@ local textSizeChecks, routedPanels = 0, 0
 local inkTextFiles, inkTextChecks = 0, 0
 local INK_TEXT_FILES: { [string]: boolean } = {
 	["src/ReplicatedStorage/Shared/InfoTip.luau"] = true,
+	["src/StarterPlayer/StarterPlayerScripts/AlchemyFurnaceFX.luau"] = true,
+	["src/StarterPlayer/StarterPlayerScripts/AlchemyUI.client.luau"] = true,
 	["src/StarterPlayer/StarterPlayerScripts/BreakthroughCinematicFX.luau"] = true,
 	["src/StarterPlayer/StarterPlayerScripts/HeroesLineupUI.client.luau"] = true,
 	["src/StarterPlayer/StarterPlayerScripts/OnboardingUI.client.luau"] = true,
@@ -568,6 +571,9 @@ tool("techniques", "lune", { "run", "tools/verify/techniques.luau" }, lastLines(
 
 -- BreakthroughCinematic: timeline spec (beat order, 4-6s, ReduceMotion, flash rate <= 3 Hz, seal from config).
 tool("breakthrough cinematic", "lune", { "run", "tools/verify/breakthroughcinematic.luau" }, lastLines(2))
+
+-- AlchemyCinematic: pill refining timeline (beat order, 3-7s, ReduceMotion, flash rate <= 3 Hz, grade flourish).
+tool("alchemy cinematic", "lune", { "run", "tools/verify/alchemycinematic.luau" }, lastLines(2))
 
 if not STATIC_ONLY then
 	tool("rojo build", "rojo", { "build", "-o", BUILD_PATH })
