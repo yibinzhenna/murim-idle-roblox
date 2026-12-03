@@ -1040,7 +1040,7 @@ HeroRoster.Heroes = {
 		base = { ATK = 130, HP = 800, DEF = 42, SPD = 118 },
 		active = {
 			name = "Crescent Return",
-			description = "The blade comes back around: 215% ATK to the rearmost enemy.",
+			description = "The blade comes back around for 215% ATK on the lowest-HP enemy.",
 		},
 		passives = passives({
 			unlockLevel = 25,
