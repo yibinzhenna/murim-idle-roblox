@@ -410,7 +410,7 @@ function MurimVFX.PlayPetalScatter(
 	color: Color3?,
 	duration: number?,
 	still: boolean?
-): Frame
+): (Frame, number)
 	local petals = math.clamp(math.floor(petalCount or 12), 4, 20)
 	local tint = color or MurimVFX.Colors.Jade
 	local length = math.max(0.5, duration or 1.4)
@@ -452,18 +452,22 @@ function MurimVFX.PlayPetalScatter(
 		end
 	end
 
-	destroyLater(layer, length + 0.1)
-	return layer
+	local life = length + 0.1
+	destroyLater(layer, life)
+	return layer, life
 end
 
 --[[
 	Qi strokes draw inward to the centre before a technique. Four arcs, each a single sweep.
-	With `still`, one ring fades where it is.
+	With `still`, one ring fades where it is. The second return is how long the layer lives, including
+	the stagger before the last stroke, so a parent holder can wait for the fade.
 ]]
-function MurimVFX.PlayQiGathering(parent: Instance, color: Color3?, duration: number?, still: boolean?): Frame
+function MurimVFX.PlayQiGathering(parent: Instance, color: Color3?, duration: number?, still: boolean?): (Frame, number)
 	local qiColor = color or MurimVFX.Colors.Jade
 	local length = math.max(0.35, duration or 0.8)
 	local layer = makeLayer(parent, "QiGathering", LAYER_Z + 3)
+	-- Gaps between the four strokes. Not scaled again by the caller: `length` is already the stroke time.
+	local stagger = 0.08
 
 	if still then
 		local ring = makeCircle(layer, 1, qiColor, 0.84)
@@ -475,14 +479,15 @@ function MurimVFX.PlayQiGathering(parent: Instance, color: Color3?, duration: nu
 		stroke.Parent = ring
 		play(ring, length, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
 		play(stroke, length, { Transparency = 1 }, Enum.EasingStyle.Sine)
-		destroyLater(layer, length + 0.1)
-		return layer
+		local life = length + 0.1
+		destroyLater(layer, life)
+		return layer, life
 	end
 
 	local reach = shorterSide(parent)
 	local spiralCount = 4
 	for i = 1, spiralCount do
-		task.delay((i - 1) * 0.08, function()
+		task.delay((i - 1) * stagger, function()
 			if not layer.Parent then
 				return
 			end
@@ -525,8 +530,9 @@ function MurimVFX.PlayQiGathering(parent: Instance, color: Color3?, duration: nu
 		end)
 	end
 
-	destroyLater(layer, length + spiralCount * 0.08 + 0.1)
-	return layer
+	local life = length + spiralCount * stagger + 0.1
+	destroyLater(layer, life)
+	return layer, life
 end
 
 return MurimVFX

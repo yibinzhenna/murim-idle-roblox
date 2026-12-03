@@ -507,32 +507,27 @@ function CombatVFX.clear()
 	frozenUntil = 0
 end
 
--- One tracked holder on the field. Counted in the effect cap and removed by CombatVFX.clear.
-local function effectHold(name: string, at: UDim2, pixels: number, z: number, life: number): Frame?
-	if not layer or not hasRoom() then
-		return nil
-	end
-	local holder = blank(UDim2.fromOffset(pixels, pixels), body(at), z)
-	holder.Name = name
-	track(holder, life)
-	return holder
-end
-
 -- Qi drawing into the caster as a signature technique begins. A still ring under ReduceMotion.
+-- The holder stays until the effect's own cleanup, so the last staggered stroke can finish fading.
+-- CombatVFX.clear still removes it at once.
 function CombatVFX.qiGathering(at: UDim2, style: Style)
-	local life = seconds(0.85)
-	local holder = effectHold("QiGathering", at, 150, 3, life)
-	if holder then
-		MurimVFX.PlayQiGathering(holder, style.arc, seconds(0.7), reducedMotion())
+	if not layer or not hasRoom() then
+		return
 	end
+	local holder = blank(UDim2.fromOffset(150, 150), body(at), 3)
+	holder.Name = "QiGathering"
+	local _, life = MurimVFX.PlayQiGathering(holder, style.arc, seconds(0.7), reducedMotion())
+	track(holder, life)
 end
 
 local function petalScatter(at: UDim2, color: Color3)
-	local life = seconds(1.25)
-	local holder = effectHold("PetalScatter", at, 200, 2, life)
-	if holder then
-		MurimVFX.PlayPetalScatter(holder, 8, color, seconds(1.1), reducedMotion())
+	if not layer or not hasRoom() then
+		return
 	end
+	local holder = blank(UDim2.fromOffset(200, 200), body(at), 2)
+	holder.Name = "PetalScatter"
+	local _, life = MurimVFX.PlayPetalScatter(holder, 8, color, seconds(1.1), reducedMotion())
+	track(holder, life)
 end
 
 -- Called when an attack lands: one styled arc and a flash ring per target (capped).
