@@ -202,8 +202,10 @@ local function pickFrom(random: () -> number, available: { string }): string
 	return available[index]
 end
 
--- A hero not already chosen in this batch. Prefers `rarityId`, then any rarity at or above `minOrder`,
--- then any hero still unused. The returned rarity is the hero's own, so pity and shard grants stay honest.
+-- A hero not already chosen in this batch. Prefers `rarityId`. When that pool is used up, steps to the
+-- nearest rarity that still has someone, one tier up at a time (Rare, then Epic, then Legendary, then
+-- Mythic). Steps down only when nothing above is left, and only below `minOrder` after every hero at or
+-- above that floor is taken. The returned rarity is the hero's own, so pity and shard grants stay honest.
 local function pickDistinct(
 	random: () -> number,
 	rarityId: string,
@@ -214,23 +216,47 @@ local function pickDistinct(
 	if #preferred > 0 then
 		return pickFrom(random, preferred), rarityId
 	end
-	local function collect(floor: number): { string }
-		local rarities = {}
-		for _, id in HeroRoster.RarityOrder do
-			if rarityOrder(id) >= floor and #unusedIn(id, used) > 0 then
-				table.insert(rarities, id)
+	local order = HeroRoster.RarityOrder
+	local start = table.find(order, rarityId) or 1
+	local function take(index: number, respectFloor: boolean): string?
+		local id = order[index]
+		if not id then
+			return nil
+		end
+		if respectFloor and rarityOrder(id) < minOrder then
+			return nil
+		end
+		if #unusedIn(id, used) == 0 then
+			return nil
+		end
+		return id
+	end
+	local chosen: string? = nil
+	for index = start + 1, #order do
+		chosen = take(index, true)
+		if chosen then
+			break
+		end
+	end
+	if not chosen then
+		for index = start - 1, 1, -1 do
+			chosen = take(index, true)
+			if chosen then
+				break
 			end
 		end
-		return rarities
 	end
-	local options = collect(minOrder)
-	if #options == 0 then
-		options = collect(0)
+	if not chosen then
+		for index = start - 1, 1, -1 do
+			chosen = take(index, false)
+			if chosen then
+				break
+			end
+		end
 	end
-	if #options == 0 then
+	if not chosen then
 		return pickHero(random, rarityId), rarityId
 	end
-	local chosen = pickFrom(random, options)
 	return pickFrom(random, unusedIn(chosen, used)), chosen
 end
 
