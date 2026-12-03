@@ -80,7 +80,7 @@ StoryPrologue.PostSummon = {
 		speakerId = "elder_shen",
 		text = "Loyalty before the crown is even found. Remember how that feels. "
 			.. "The summoning horn by the courtyard holds Recruitment Edicts. "
-			.. "Your first tenfold call brings ten different heroes. "
+			.. "Make your first call there a tenfold one, and ten different heroes will answer. "
 			.. "Now cultivate your Qi and break through. Act I awaits.",
 	},
 } :: { Beat }
