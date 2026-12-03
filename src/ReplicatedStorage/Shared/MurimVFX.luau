@@ -1,8 +1,10 @@
 --!strict
 
 --[[
-	Calm, reusable UI effects for murim moments. Every helper parents a self-cleaning,
-	non-interactive layer to `parent` and returns it; destroying the layer cancels the effect.
+	Calm, reusable UI effects for murim moments: ink, jade, petals and gold light. Every helper
+	parents a self-cleaning, non-interactive layer to `parent` and returns it; destroying the layer
+	cancels the effect. Pass `still` to hold the shape in place and fade it (ReduceMotion).
+	Nothing here flashes the screen: a glow fades once, and strokes are thin.
 ]]
 
 local RunService = game:GetService("RunService")
@@ -327,6 +329,203 @@ function MurimVFX.PlaySealReveal(parent: Instance, kanjiMark: string, rarityColo
 		destroyLater(layer, fadeTime + 0.05)
 	end)
 
+	return layer
+end
+
+-- Shorter side of `parent`, in pixels. AbsoluteSize is 0 until the frame has drawn, so a fixed
+-- offset size is used until then.
+local function shorterSide(parent: Instance): number
+	if parent:IsA("GuiObject") then
+		local absolute = parent.AbsoluteSize
+		local seen = math.min(absolute.X, absolute.Y)
+		if seen >= 40 then
+			return seen
+		end
+		local size = parent.Size
+		if size.X.Scale == 0 and size.Y.Scale == 0 and size.X.Offset > 0 and size.Y.Offset > 0 then
+			return math.min(size.X.Offset, size.Y.Offset)
+		end
+	end
+	return 240
+end
+
+--[[
+	Gold light from the centre, like sun through mist. Rays stretch once and fade; they are thin
+	strokes, not a screen flash. With `still`, only the soft disc fades in place.
+]]
+function MurimVFX.PlayGoldenRays(parent: Instance, rayCount: number?, duration: number?, still: boolean?): Frame
+	local length = math.max(0.45, duration or 1.2)
+	local layer = makeLayer(parent, "GoldenRays", LAYER_Z + 5)
+	local glow = makeCircle(layer, 1, MurimVFX.Colors.Gold, 0.72)
+	glow.Size = UDim2.fromScale(0.34, 0.34)
+	play(glow, length, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
+
+	if still then
+		destroyLater(layer, length + 0.1)
+		return layer
+	end
+
+	local rays = math.clamp(math.floor(rayCount or 12), 4, 16)
+	local reach = shorterSide(parent)
+	for i = 1, rays do
+		local ray = Instance.new("Frame")
+		ray.Name = "Ray"
+		ray.AnchorPoint = Vector2.new(0, 0.5)
+		ray.Position = UDim2.fromScale(0.5, 0.5)
+		ray.Size = UDim2.fromOffset(0, 2 + (i % 3))
+		ray.BackgroundColor3 = MurimVFX.Colors.Gold:Lerp(MurimVFX.Colors.Parchment, 0.35)
+		ray.BackgroundTransparency = 0.2
+		ray.BorderSizePixel = 0
+		ray.Rotation = (i / rays) * 360
+		ray.ZIndex = 2
+		ray.Parent = layer
+
+		local gradient = Instance.new("UIGradient")
+		gradient.Color = ColorSequence.new(MurimVFX.Colors.Gold, MurimVFX.Colors.Parchment)
+		gradient.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.15),
+			NumberSequenceKeypoint.new(0.55, 0.45),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		gradient.Parent = ray
+
+		local maxLength = reach * (0.28 + (i % 3) * 0.06)
+		play(ray, length, {
+			Size = UDim2.fromOffset(maxLength, ray.Size.Y.Offset),
+			BackgroundTransparency = 1,
+		}, Enum.EasingStyle.Quad)
+	end
+
+	destroyLater(layer, length + 0.1)
+	return layer
+end
+
+--[[
+	Petals leave the centre and drift, tumbling once as they fade. With `still`, they rest in a
+	ring and only fade. One scatter, not a repeating pulse.
+]]
+function MurimVFX.PlayPetalScatter(
+	parent: Instance,
+	petalCount: number?,
+	color: Color3?,
+	duration: number?,
+	still: boolean?
+): Frame
+	local petals = math.clamp(math.floor(petalCount or 12), 4, 20)
+	local tint = color or MurimVFX.Colors.Jade
+	local length = math.max(0.5, duration or 1.4)
+	local layer = makeLayer(parent, "PetalScatter", LAYER_Z + 2)
+
+	for i = 1, petals do
+		local petal = Instance.new("Frame")
+		petal.Name = "Petal"
+		petal.AnchorPoint = Vector2.new(0.5, 0.5)
+		petal.Size = UDim2.fromOffset(rng:NextInteger(4, 7), rng:NextInteger(10, 16))
+		petal.BackgroundColor3 = tint:Lerp(MurimVFX.Colors.Parchment, rng:NextNumber(0.05, 0.4))
+		petal.BackgroundTransparency = 0.08
+		petal.BorderSizePixel = 0
+		petal.ZIndex = 2
+		petal.Parent = layer
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = petal
+
+		local angle = (i / petals) * math.pi * 2
+		if still then
+			local radius = 0.16 + (i % 3) * 0.05
+			petal.Position = UDim2.fromScale(0.5 + math.cos(angle) * radius, 0.5 + math.sin(angle) * radius)
+			petal.Rotation = math.deg(angle)
+			play(petal, length, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
+		else
+			local speed = rng:NextNumber(0.26, 0.5)
+			petal.Position = UDim2.fromScale(0.5, 0.5)
+			petal.Rotation = rng:NextNumber(0, 360)
+			play(petal, length, {
+				Position = UDim2.fromScale(
+					0.5 + math.cos(angle) * speed,
+					0.5 + math.sin(angle) * speed + rng:NextNumber(0.02, 0.08)
+				),
+				BackgroundTransparency = 1,
+				Rotation = petal.Rotation + rng:NextNumber(-120, 120),
+			}, Enum.EasingStyle.Quad)
+		end
+	end
+
+	destroyLater(layer, length + 0.1)
+	return layer
+end
+
+--[[
+	Qi strokes draw inward to the centre before a technique. Four arcs, each a single sweep.
+	With `still`, one ring fades where it is.
+]]
+function MurimVFX.PlayQiGathering(parent: Instance, color: Color3?, duration: number?, still: boolean?): Frame
+	local qiColor = color or MurimVFX.Colors.Jade
+	local length = math.max(0.35, duration or 0.8)
+	local layer = makeLayer(parent, "QiGathering", LAYER_Z + 3)
+
+	if still then
+		local ring = makeCircle(layer, 1, qiColor, 0.84)
+		ring.Size = UDim2.fromScale(0.55, 0.55)
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = qiColor
+		stroke.Thickness = 2
+		stroke.Transparency = 0.2
+		stroke.Parent = ring
+		play(ring, length, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
+		play(stroke, length, { Transparency = 1 }, Enum.EasingStyle.Sine)
+		destroyLater(layer, length + 0.1)
+		return layer
+	end
+
+	local reach = shorterSide(parent)
+	local spiralCount = 4
+	for i = 1, spiralCount do
+		task.delay((i - 1) * 0.08, function()
+			if not layer.Parent then
+				return
+			end
+
+			local spiral = Instance.new("Frame")
+			spiral.Name = "Spiral"
+			spiral.AnchorPoint = Vector2.new(0.5, 0.5)
+			spiral.Position = UDim2.fromScale(0.5, 0.5)
+			spiral.Size = UDim2.fromOffset(math.floor(reach * (0.46 + i * 0.08)), math.floor(reach * (0.46 + i * 0.08)))
+			spiral.BackgroundTransparency = 1
+			spiral.BorderSizePixel = 0
+			spiral.ZIndex = 1
+			spiral.Parent = layer
+
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(1, 0)
+			corner.Parent = spiral
+
+			local stroke = Instance.new("UIStroke")
+			stroke.Color = qiColor:Lerp(MurimVFX.Colors.Parchment, 0.25)
+			stroke.Thickness = 2.4 - (i - 1) * 0.35
+			stroke.Transparency = 0.35
+			stroke.Parent = spiral
+
+			local gradient = Instance.new("UIGradient")
+			gradient.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.28, 0.05),
+				NumberSequenceKeypoint.new(0.62, 0.2),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			gradient.Rotation = -50 + i * 40
+			gradient.Parent = stroke
+
+			play(spiral, length, {
+				Size = UDim2.fromOffset(math.floor(reach * 0.14), math.floor(reach * 0.14)),
+				Rotation = -150 - i * 28,
+			}, Enum.EasingStyle.Sine)
+			play(stroke, length, { Transparency = 1 }, Enum.EasingStyle.Sine)
+		end)
+	end
+
+	destroyLater(layer, length + spiralCount * 0.08 + 0.1)
 	return layer
 end
 

@@ -387,6 +387,8 @@ local function playBreakthrough(fromIndex: number, toIndex: number, realmName: s
 	AudioConfig.cue("gong")
 	inkSpread(content, viewport.Magnitude * 1.15)
 	MurimVFX.PlayInkRipple(stage, accent, 1.6)
+	-- Gold light with the ink. Still disc when motion is reduced; the tribulation bolts are unchanged.
+	MurimVFX.PlayGoldenRays(stage, if still then 8 else 12, 1.35, still)
 	qiMotes(content, viewport, still)
 	if tribulation then
 		lightning(content, viewport, still)
