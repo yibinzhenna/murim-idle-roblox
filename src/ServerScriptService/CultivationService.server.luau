@@ -2,6 +2,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Characters = require(ReplicatedStorage.Shared.Characters)
 local Realms = require(ReplicatedStorage.Shared.Realms)
@@ -358,6 +359,16 @@ local function onRequestTutorialSummon(player: Player)
 
 	state.lastTutorialSummonTime = now
 	state.tutorialSummonClaimed = true
+
+	-- Hero Edicts are granted by SummoningService, which ignores the call unless this profile has never
+	-- summoned and still holds at most the starter stack. The client does not choose the amount.
+	local summoning = ServerStorage:FindFirstChild("SummoningBridge")
+	local grantEdicts = if summoning then summoning:FindFirstChild("GrantTutorialEdicts") else nil
+	if grantEdicts and grantEdicts:IsA("BindableEvent") then
+		grantEdicts:Fire(player)
+	else
+		warn("[CultivationService] SummoningBridge.GrantTutorialEdicts missing; tutorial Edicts skipped")
+	end
 
 	local rng = Random.new()
 	local pulls: { Summons.SummonPull } = {}

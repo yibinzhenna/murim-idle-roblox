@@ -5,6 +5,9 @@
 -- heroes through ServerStorage.HeroLineupBridge.GrantSummons (new heroes join, duplicates become shards).
 --
 -- Other server systems may award Edicts with ServerStorage.SummoningBridge.GrantEdicts:Fire(player, amount).
+-- The prologue tutorial claim fires GrantTutorialEdicts (no amount). This service adds TUTORIAL_EDICT_GRANT
+-- only while the player has never summoned and still holds at most STARTER_EDICTS, so it cannot be claimed
+-- twice and cannot be aimed at a stack the story has already grown.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -116,7 +119,7 @@ local function summon(player: Player, state: Summoning, count: unknown)
 	busy[player] = true
 	local rolls, nextPity = SummoningConfig.rollBatch(function(): number
 		return rng:NextNumber()
-	end, state.pity, pullCount)
+	end, state.pity, pullCount, state.totalPulls)
 	local requests = {}
 	for _, roll in rolls do
 		table.insert(requests, { heroId = roll.heroId, shards = SummoningConfig.getDuplicateShards(roll.rarity) })
@@ -198,6 +201,27 @@ local function onGrantEdicts(player: Player, amount: unknown)
 	reply(player, true, `+{amount} Recruitment Edict{if amount == 1 then "" else "s"}.`)
 end
 
+-- Server-only. The amount is the config constant; the caller cannot choose it. A second fire in the same
+-- session sees the raised stack and does nothing, and a profile that has already summoned or already holds
+-- more than the starter grant is left alone.
+local function onGrantTutorialEdicts(player: Player)
+	local state = states[player]
+	if not state then
+		warn("[SummoningService] tutorial Edict grant skipped; summoning state is not loaded")
+		return
+	end
+	SummoningConfig.accrue(state, os.time())
+	if state.totalPulls ~= 0 or state.edicts > SummoningConfig.STARTER_EDICTS then
+		return
+	end
+	local amount = SummoningConfig.TUTORIAL_EDICT_GRANT
+	if amount <= 0 or amount > MAX_EDICT_GRANT then
+		return
+	end
+	state.edicts = math.min(state.edicts + amount, SummoningConfig.MAX_EDICTS)
+	reply(player, true, `+{amount} Recruitment Edict{if amount == 1 then "" else "s"}.`)
+end
+
 local function createBridge()
 	local bridge = ServerStorage:FindFirstChild("SummoningBridge")
 	if not bridge then
@@ -206,14 +230,18 @@ local function createBridge()
 		bridge.Parent = ServerStorage
 	end
 	assert(bridge, "SummoningBridge folder missing")
-	local event = bridge:FindFirstChild("GrantEdicts") :: BindableEvent?
-	if not event then
-		local created = Instance.new("BindableEvent")
-		created.Name = "GrantEdicts"
-		created.Parent = bridge
-		event = created
+	local function ensure(name: string, handler: (...any) -> ())
+		local event = bridge:FindFirstChild(name) :: BindableEvent?
+		if not event then
+			local created = Instance.new("BindableEvent")
+			created.Name = name
+			created.Parent = bridge
+			event = created
+		end
+		(event :: BindableEvent).Event:Connect(handler)
 	end
-	(event :: BindableEvent).Event:Connect(onGrantEdicts)
+	ensure("GrantEdicts", onGrantEdicts)
+	ensure("GrantTutorialEdicts", onGrantTutorialEdicts)
 end
 
 local function writeProfile(player: Player, profile: PlayerData.Profile)

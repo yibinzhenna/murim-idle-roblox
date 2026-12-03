@@ -5,9 +5,14 @@
 --
 -- Currency: Recruitment Edicts (令). New profiles start with STARTER_EDICTS; one Edict accrues every
 -- EDICT_INTERVAL seconds (online or offline) until the stack reaches ACCRUAL_CAP.
+-- STARTER_EDICTS must stay at the historical grant. A save with no `summoning` key is filled from
+-- createDefault() (see ProfileSchema.migrate), so raising it would pay that many Edicts to old profiles.
+-- Extra early Edicts are TUTORIAL_EDICT_GRANT, paid once by SummoningService when the prologue tutorial
+-- summon is claimed and only while totalPulls is still 0 and the stack is still at or under the starter grant.
 -- Pity: every summon below PITY_MIN_RARITY advances the counter; at PITY_THRESHOLD the summon is
 -- guaranteed PITY_MIN_RARITY or higher, and any such hero resets it. A 10x summon also guarantees
--- at least one MULTI_FLOOR_RARITY or higher hero.
+-- at least one MULTI_FLOOR_RARITY or higher hero. The first 10x on a profile that has never summoned
+-- (totalPulls == 0) also returns ten different heroes and at least one PITY_MIN_RARITY or higher.
 
 local HeroRoster = require(script.Parent.Parent.HeroRoster)
 
@@ -29,6 +34,8 @@ local SummoningConfig = {
 	MULTI_COUNT = 10,
 	EDICT_COST = 1,
 	STARTER_EDICTS = 20,
+	-- One-time Edicts added on the prologue tutorial claim. Not a save field.
+	TUTORIAL_EDICT_GRANT = 20,
 	EDICT_INTERVAL = 600,
 	ACCRUAL_CAP = 10,
 	MAX_EDICTS = 1e6,
@@ -36,6 +43,8 @@ local SummoningConfig = {
 	PITY_THRESHOLD = 30,
 	PITY_MIN_RARITY = "Legendary",
 	MULTI_FLOOR_RARITY = "Epic",
+	-- Distinct heroes plus a Legendary-or-better on the first 10x. Uses totalPulls; no new save key.
+	FIRST_MULTI_SPREAD = true,
 }
 
 -- Percent chance per summon, keyed by HeroRoster rarity id. Must sum to 100.
@@ -175,13 +184,74 @@ local function pickHero(random: () -> number, rarityId: string): string
 	return pool[index]
 end
 
+local function unusedIn(rarityId: string, used: { [string]: boolean }): { string }
+	local available = {}
+	local pool = heroesByRarity[rarityId]
+	if pool then
+		for _, heroId in pool do
+			if not used[heroId] then
+				table.insert(available, heroId)
+			end
+		end
+	end
+	return available
+end
+
+local function pickFrom(random: () -> number, available: { string }): string
+	local index = math.clamp(math.floor(random() * #available) + 1, 1, #available)
+	return available[index]
+end
+
+-- A hero not already chosen in this batch. Prefers `rarityId`, then any rarity at or above `minOrder`,
+-- then any hero still unused. The returned rarity is the hero's own, so pity and shard grants stay honest.
+local function pickDistinct(
+	random: () -> number,
+	rarityId: string,
+	minOrder: number,
+	used: { [string]: boolean }
+): (string, string)
+	local preferred = unusedIn(rarityId, used)
+	if #preferred > 0 then
+		return pickFrom(random, preferred), rarityId
+	end
+	local function collect(floor: number): { string }
+		local rarities = {}
+		for _, id in HeroRoster.RarityOrder do
+			if rarityOrder(id) >= floor and #unusedIn(id, used) > 0 then
+				table.insert(rarities, id)
+			end
+		end
+		return rarities
+	end
+	local options = collect(minOrder)
+	if #options == 0 then
+		options = collect(0)
+	end
+	if #options == 0 then
+		return pickHero(random, rarityId), rarityId
+	end
+	local chosen = pickFrom(random, options)
+	return pickFrom(random, unusedIn(chosen, used)), chosen
+end
+
 -- Rolls `count` summons from `pity`. `random` returns a number in [0, 1).
 -- Returns the rolls in order and the pity counter afterwards.
-function SummoningConfig.rollBatch(random: () -> number, pity: number, count: number): ({ Roll }, number)
+-- Pass `totalPulls` from the saved counter. When it is 0 and `count` is a 10x, the batch is the
+-- first-multi spread (ten different heroes, and a Legendary or better if none rolled). Omit it, or pass
+-- any count other than 0, for an ordinary batch — the rate and pity checks depend on that.
+function SummoningConfig.rollBatch(
+	random: () -> number,
+	pity: number,
+	count: number,
+	totalPulls: number?
+): ({ Roll }, number)
 	local rolls: { Roll } = {}
 	local pityOrder = rarityOrder(SummoningConfig.PITY_MIN_RARITY)
 	local floorOrder = rarityOrder(SummoningConfig.MULTI_FLOOR_RARITY)
 	local hasFloor = false
+	local hasLegendary = false
+	local used: { [string]: boolean } = {}
+	local isFirstMulti = SummoningConfig.FIRST_MULTI_SPREAD and totalPulls == 0 and count >= SummoningConfig.MULTI_COUNT
 	for index = 1, count do
 		local minOrder = 0
 		local forcedByPity = pity + 1 >= SummoningConfig.PITY_THRESHOLD
@@ -190,17 +260,28 @@ function SummoningConfig.rollBatch(random: () -> number, pity: number, count: nu
 		elseif count >= SummoningConfig.MULTI_COUNT and index == count and not hasFloor then
 			minOrder = floorOrder
 		end
+		if isFirstMulti and index == count and not hasLegendary then
+			minOrder = pityOrder
+		end
 		local rarityId = rollRarity(random, minOrder)
+		local heroId: string
+		if isFirstMulti then
+			heroId, rarityId = pickDistinct(random, rarityId, minOrder, used)
+			used[heroId] = true
+		else
+			heroId = pickHero(random, rarityId)
+		end
 		local order = rarityOrder(rarityId)
 		if order >= floorOrder then
 			hasFloor = true
 		end
 		if order >= pityOrder then
+			hasLegendary = true
 			pity = 0
 		else
 			pity += 1
 		end
-		table.insert(rolls, { heroId = pickHero(random, rarityId), rarity = rarityId, pity = forcedByPity })
+		table.insert(rolls, { heroId = heroId, rarity = rarityId, pity = forcedByPity })
 	end
 	return rolls, pity
 end

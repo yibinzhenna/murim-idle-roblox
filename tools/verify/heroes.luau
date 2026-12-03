@@ -445,6 +445,37 @@ do
 		end
 		check(floor, "a 10x summon with nothing Epic or better")
 	end
+	-- Ordinary batches above omit totalPulls, so they are not the first-multi spread.
+	-- The first 10x (saved totalPulls still 0) is ten different heroes and includes a Legendary or better.
+	for seed = 1, 40 do
+		math.randomseed(seed)
+		local spread = SummoningConfig.rollBatch(random, 0, SummoningConfig.MULTI_COUNT, 0)
+		local seen: { [string]: boolean } = {}
+		local legendary = false
+		equal(#spread, SummoningConfig.MULTI_COUNT, "first 10x length")
+		for _, roll in spread do
+			check(seen[roll.heroId] ~= true, `first 10x repeated {roll.heroId}`)
+			seen[roll.heroId] = true
+			local hero = HeroRoster.getHero(roll.heroId)
+			check(hero ~= nil and hero.rarity == roll.rarity, `first 10x rarity mismatch for {roll.heroId}`)
+			legendary = legendary or SummoningConfig.isPityRarity(roll.rarity)
+		end
+		check(legendary, "first 10x had no Legendary or better")
+	end
+	-- A profile that has already summoned keeps the ordinary 10x, which still repeats heroes.
+	local repeatedLater = false
+	for seed = 1, 40 do
+		math.randomseed(seed)
+		local later = SummoningConfig.rollBatch(random, 0, SummoningConfig.MULTI_COUNT, 10)
+		local laterSeen: { [string]: boolean } = {}
+		for _, roll in later do
+			if laterSeen[roll.heroId] then
+				repeatedLater = true
+			end
+			laterSeen[roll.heroId] = true
+		end
+	end
+	check(repeatedLater, "a later 10x was forced into ten different heroes")
 end
 
 -- Saved data: heroes are saved by id, so a new hero needs no new key and none was added.
