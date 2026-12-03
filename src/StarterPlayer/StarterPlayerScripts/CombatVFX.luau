@@ -2,8 +2,9 @@
 
 --[[
 	Calm 2D combat effects for the Murim Arena courtyard, driven by MurimArenaUI on each landed action:
-	faction-styled slash arcs, brief hit-flash rings and a throttled technique tag on crits. Styles and
-	caps live in CombatVFXConfig.
+	faction-styled slash arcs, brief hit-flash rings and a throttled technique tag on crits. A technique
+	gathers qi on the caster first, and the blow sheds petals in the school's colour. Styles and caps live in
+	CombatVFXConfig. MurimVFX draws the new shapes.
 
 	The mechanisms of combat juice live here too: hit-stop over the fighters' tweens, a small screen shake
 	and the ink puff of a fallen unit. CombatFeelFX decides how hard each blow hits and draws the damage
@@ -18,6 +19,7 @@ local TweenService = game:GetService("TweenService")
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local AudioConfig = require(ReplicatedStorage.AudioConfig)
 local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
+local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
 
 type Style = CombatVFXConfig.Style
 
@@ -505,6 +507,29 @@ function CombatVFX.clear()
 	frozenUntil = 0
 end
 
+-- Qi drawing into the caster as a signature technique begins. A still ring under ReduceMotion.
+-- The holder stays until the effect's own cleanup, so the last staggered stroke can finish fading.
+-- CombatVFX.clear still removes it at once.
+function CombatVFX.qiGathering(at: UDim2, style: Style)
+	if not layer or not hasRoom() then
+		return
+	end
+	local holder = blank(UDim2.fromOffset(150, 150), body(at), 3)
+	holder.Name = "QiGathering"
+	local _, life = MurimVFX.PlayQiGathering(holder, style.arc, seconds(0.7), reducedMotion())
+	track(holder, life)
+end
+
+local function petalScatter(at: UDim2, color: Color3)
+	if not layer or not hasRoom() then
+		return
+	end
+	local holder = blank(UDim2.fromOffset(200, 200), body(at), 2)
+	holder.Name = "PetalScatter"
+	local _, life = MurimVFX.PlayPetalScatter(holder, 8, color, seconds(1.1), reducedMotion())
+	track(holder, life)
+end
+
 -- Called when an attack lands: one styled arc and a flash ring per target (capped).
 function CombatVFX.strike(info: StrikeInfo)
 	local style = info.style
@@ -519,6 +544,9 @@ function CombatVFX.strike(info: StrikeInfo)
 		if index <= CombatVFXConfig.MAX_ARCS_PER_ACTION and hasRoom() then
 			arc(style, center, info.facing)
 			flash(if hit.crit then CombatVFXConfig.Callouts.crit.color else style.flash, center, hit.crit)
+		end
+		if index == 1 and info.ultimate then
+			petalScatter(hit.at, style.arc)
 		end
 	end
 	if info.crit and not info.ultimate then

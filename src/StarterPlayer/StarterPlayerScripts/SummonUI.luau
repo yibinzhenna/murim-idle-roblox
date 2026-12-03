@@ -1,5 +1,6 @@
 --!strict
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -444,7 +445,20 @@ local function getRevealMark(highestRarity: string, entries: { DisplayEntry }): 
 	return UITheme.RarityMarks[highestRarity] or UITheme.RarityMarks.common
 end
 
+-- Same switch as CombatVFX: the ReduceMotion attribute, or Roblox's own reduced-motion setting.
+local function reducedMotion(): boolean
+	if player:GetAttribute("ReduceMotion") == true then
+		return true
+	end
+	local ok, enabled = pcall(function(): boolean
+		return GuiService.ReducedMotionEnabled
+	end)
+	return ok and enabled == true
+end
+
 -- Plays a reveal that deepens with rarity and returns how long to wait before showing cards.
+-- Petals (and, for a legendary pull, gold light) play with the seal. Under ReduceMotion the new
+-- shapes stay put and fade, and the drifting mist is left out.
 local function playRarityReveal(
 	overlay: Frame,
 	centerFrame: Frame,
@@ -453,17 +467,28 @@ local function playRarityReveal(
 ): number
 	local tint = CharacterArt.GetRarityStyle(highestRarity).glow
 	local rank = Summons.getRarityRank(highestRarity)
+	local still = reducedMotion()
+	local petals = if rank >= LEGENDARY_RANK then 16 elseif rank >= EPIC_RANK then 12 else 8
+	local petalColor = if rank >= LEGENDARY_RANK then MurimVFX.Colors.Gold else tint
 
 	if rank >= LEGENDARY_RANK then
-		MurimVFX.PlayJadeMistDrift(overlay, tint, 14).ZIndex = 0
+		if not still then
+			MurimVFX.PlayJadeMistDrift(overlay, tint, 14).ZIndex = 0
+		end
+		MurimVFX.PlayGoldenRays(centerFrame, 14, 1.4, still)
+		MurimVFX.PlayPetalScatter(centerFrame, petals, petalColor, 1.6, still)
 		MurimVFX.PlaySealReveal(centerFrame, getRevealMark(highestRarity, entries), tint, SEAL_HOLD_TIME)
 		return SEAL_SETTLE_TIME + SEAL_HOLD_TIME
 	elseif rank >= EPIC_RANK then
-		MurimVFX.PlayJadeMistDrift(overlay, tint, 8).ZIndex = 0
+		if not still then
+			MurimVFX.PlayJadeMistDrift(overlay, tint, 8).ZIndex = 0
+		end
+		MurimVFX.PlayPetalScatter(centerFrame, petals, petalColor, 1.4, still)
 		MurimVFX.PlayInkRipple(centerFrame, tint, 1.4)
 		return 0.9
 	end
 
+	MurimVFX.PlayPetalScatter(centerFrame, petals, petalColor, 1.2, still)
 	MurimVFX.PlayInkRipple(centerFrame, tint, 1.2)
 	return 0.7
 end

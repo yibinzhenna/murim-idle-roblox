@@ -2050,6 +2050,8 @@ local function onAction(payload: BattleRemotes.ActionPayload)
 	local feelKind: "hit" | "heal" | "skill" = if cast then "skill" elseif action.kind == "heal" then "heal" else "hit"
 	local results: { Techniques.Result } = {}
 	if cast then
+		-- Qi draws into the caster before the lunge lands. Display only.
+		CombatVFX.qiGathering(actor.home, style)
 		-- A signature technique (a hero's, or a boss unleashing), cast by the server. The event is display
 		-- only: an unknown technique shows nothing, and the results are clamped before anything is drawn.
 		local technique = Techniques.get(action.techniqueId, actor.snapshot.isBoss)

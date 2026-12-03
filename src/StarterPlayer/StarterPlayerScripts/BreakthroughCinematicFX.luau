@@ -3,9 +3,10 @@
 --[[
 	Heavenly Tribulation breakthrough cinematic (天劫), the drawing half. Shared/BreakthroughCinematic turns
 	the two realms into a timeline of beats; this module plays those beats on one full-screen ScreenGui:
-	storm-ink sky, clouds rolling in from the top, branching lightning, a Qi vortex, a golden burst, the
-	realm's hanzi slamming in over a crimson-lacquer plaque with its English name and stat gains, then gold
-	motes and a fade back to the game. With ReduceMotion it is a calm fade of the seal and plaque only.
+	storm-ink sky, clouds rolling in from the top, branching lightning, a Qi vortex, a golden burst with
+	a fan of gold light, the realm's hanzi slamming in over a crimson-lacquer plaque with its English name
+	and stat gains, then gold motes and a fade back to the game. With ReduceMotion it is a calm fade of a
+	still gold disc, the seal and the plaque only.
 
 	Display only: BreakthroughFX calls `play(fromIndex, toIndex)` when a StateSync shows a higher realm, and
 	everything shown is read from Shared/Realms. Nothing is sent to the server.
@@ -29,6 +30,7 @@ local CombatVFXConfig = require(ReplicatedStorage.CombatVFXConfig)
 local Cinematic = require(ReplicatedStorage.Shared.BreakthroughCinematic)
 local IntroGate = require(ReplicatedStorage.Shared.IntroGate)
 local MurimFrame = require(ReplicatedStorage.Shared.MurimFrame)
+local MurimVFX = require(ReplicatedStorage.Shared.MurimVFX)
 local Realms = require(ReplicatedStorage.Shared.Realms)
 local UITheme = require(ReplicatedStorage.Shared.UITheme)
 local Viewport = require(ReplicatedStorage.Shared.Viewport)
@@ -81,6 +83,7 @@ type Scene = {
 	vortex: Frame,
 	vortexMotes: { Frame },
 	burst: Frame,
+	raysHost: Frame,
 	safe: Frame,
 	seal: TextLabel,
 	sealScale: UIScale,
@@ -243,6 +246,10 @@ local function build(playerGui: Instance): Scene
 	burst.BackgroundTransparency = 1
 	round(burst)
 
+	local raysHost = frame(stage, "GoldenRays", nil, 5)
+	raysHost.AnchorPoint = Vector2.new(0.5, 0.5)
+	raysHost.Position = UDim2.fromScale(0.5, 0.45)
+
 	local safe = frame(stage, "Safe", nil, 6)
 
 	local seal = text(safe, "SealHanzi", Faces.Hanzi, 7)
@@ -311,6 +318,7 @@ local function build(playerGui: Instance): Scene
 		vortex = vortex,
 		vortexMotes = vortexMotes,
 		burst = burst,
+		raysHost = raysHost,
 		safe = safe,
 		seal = seal,
 		sealScale = sealScale,
@@ -393,6 +401,12 @@ local function layout(view: Scene, spec: Cinematic.Spec, phone: boolean)
 	view.burst.Position = UDim2.fromScale(centreX, centreY)
 	view.burst.Size = UDim2.fromOffset(24, 24)
 	view.burst.BackgroundTransparency = 1
+	local halo = math.floor(math.min(viewport.X, viewport.Y) * 0.72)
+	view.raysHost.Position = UDim2.fromScale(centreX, centreY)
+	view.raysHost.Size = UDim2.fromOffset(math.max(160, halo), math.max(160, halo))
+	for _, child in view.raysHost:GetChildren() do
+		child:Destroy()
+	end
 
 	view.content.GroupTransparency = 1
 	view.stage.Position = UDim2.fromOffset(0, 0)
@@ -549,12 +563,16 @@ function BEATS.burst(view, params)
 	end
 	view.burst.BackgroundTransparency = 0.2
 	tween(view.burst, params.seconds, { Size = UDim2.fromOffset(reach, reach), BackgroundTransparency = 1 })
+	-- Same moment as the burst disc, so it is not a second brightening.
+	MurimVFX.PlayGoldenRays(view.raysHost, 14, math.max(0.9, params.seconds + 0.6), false)
 end
 
 function BEATS.seal(view, params)
 	if params.slam then
 		view.sealScale.Scale = 2.4
 		tween(view.sealScale, params.seconds, { Scale = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	else
+		MurimVFX.PlayGoldenRays(view.raysHost, 8, 1.2, true)
 	end
 	tween(view.seal, params.seconds, { TextTransparency = 0 })
 end
