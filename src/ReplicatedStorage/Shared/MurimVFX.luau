@@ -368,6 +368,19 @@ function MurimVFX.PlayGoldenRays(parent: Instance, rayCount: number?, duration: 
 	local rays = math.clamp(math.floor(rayCount or 12), 4, 16)
 	local reach = shorterSide(parent)
 	for i = 1, rays do
+		-- GuiObject.Rotation spins around the geometric centre, not the anchor. A full-size pivot
+		-- keeps that centre on the host centre, and the ray's left edge stays there as it grows.
+		local pivot = Instance.new("Frame")
+		pivot.Name = "RayPivot"
+		pivot.AnchorPoint = Vector2.new(0.5, 0.5)
+		pivot.Position = UDim2.fromScale(0.5, 0.5)
+		pivot.Size = UDim2.fromScale(1, 1)
+		pivot.BackgroundTransparency = 1
+		pivot.BorderSizePixel = 0
+		pivot.Rotation = (i / rays) * 360
+		pivot.ZIndex = 2
+		pivot.Parent = layer
+
 		local ray = Instance.new("Frame")
 		ray.Name = "Ray"
 		ray.AnchorPoint = Vector2.new(0, 0.5)
@@ -376,9 +389,8 @@ function MurimVFX.PlayGoldenRays(parent: Instance, rayCount: number?, duration: 
 		ray.BackgroundColor3 = MurimVFX.Colors.Gold:Lerp(MurimVFX.Colors.Parchment, 0.35)
 		ray.BackgroundTransparency = 0.2
 		ray.BorderSizePixel = 0
-		ray.Rotation = (i / rays) * 360
 		ray.ZIndex = 2
-		ray.Parent = layer
+		ray.Parent = pivot
 
 		local gradient = Instance.new("UIGradient")
 		gradient.Color = ColorSequence.new(MurimVFX.Colors.Gold, MurimVFX.Colors.Parchment)
