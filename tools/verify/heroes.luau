@@ -380,6 +380,9 @@ do
 end
 
 -- Summoning ---------------------------------------------------------------------------------------
+local firstMultiBatches = 0
+local firstMultiMythicShare = 0
+local firstMultiHighShare = 0
 do
 	local RATES = { Rare = 70, Epic = 22, Legendary = 6.5, Mythic = 1.5 }
 	local sum = 0
@@ -445,6 +448,64 @@ do
 		end
 		check(floor, "a 10x summon with nothing Epic or better")
 	end
+	-- Ordinary batches above omit totalPulls, so they are not the first-multi spread.
+	-- The first 10x (saved totalPulls still 0) is ten different heroes and includes a Legendary or better.
+	-- Exhausted tiers step up one rarity at a time. Picking any leftover rarity uniformly put a Mythic in
+	-- about 70% of these batches. Nearest-up stays near an ordinary 10x whose last card is forced to
+	-- Legendary or better (about 22%). The ceiling catches the uniform fallback without pinning 15%.
+	local BATCHES = 5000
+	local MYTHIC_BATCH_CEILING = 0.40
+	local mythicBatches = 0
+	local highBatches = 0
+	for seed = 1, BATCHES do
+		math.randomseed(seed)
+		local spread = SummoningConfig.rollBatch(random, 0, SummoningConfig.MULTI_COUNT, 0)
+		local seenHero: { [string]: boolean } = {}
+		local legendary = false
+		local mythic = false
+		equal(#spread, SummoningConfig.MULTI_COUNT, "first 10x length")
+		for _, roll in spread do
+			check(seenHero[roll.heroId] ~= true, `first 10x repeated {roll.heroId}`)
+			seenHero[roll.heroId] = true
+			local hero = HeroRoster.getHero(roll.heroId)
+			check(hero ~= nil and hero.rarity == roll.rarity, `first 10x rarity mismatch for {roll.heroId}`)
+			legendary = legendary or SummoningConfig.isPityRarity(roll.rarity)
+			mythic = mythic or roll.rarity == "Mythic"
+		end
+		check(legendary, "first 10x had no Legendary or better")
+		if legendary then
+			highBatches += 1
+		end
+		if mythic then
+			mythicBatches += 1
+		end
+	end
+	firstMultiBatches = BATCHES
+	firstMultiMythicShare = mythicBatches / BATCHES
+	firstMultiHighShare = highBatches / BATCHES
+	check(
+		firstMultiHighShare == 1,
+		`first 10x Legendary-or-better batches: {string.format("%.1f%%", firstMultiHighShare * 100)}`
+	)
+	check(
+		firstMultiMythicShare < MYTHIC_BATCH_CEILING,
+		`first 10x Mythic batches {string.format("%.1f%%", firstMultiMythicShare * 100)} of {BATCHES}; `
+			.. "uniform leftover-rarity fallback is about 70%, nearest-up is about 22%"
+	)
+	-- A profile that has already summoned keeps the ordinary 10x, which still repeats heroes.
+	local repeatedLater = false
+	for seed = 1, 40 do
+		math.randomseed(seed)
+		local later = SummoningConfig.rollBatch(random, 0, SummoningConfig.MULTI_COUNT, 10)
+		local laterSeen: { [string]: boolean } = {}
+		for _, roll in later do
+			if laterSeen[roll.heroId] then
+				repeatedLater = true
+			end
+			laterSeen[roll.heroId] = true
+		end
+	end
+	check(repeatedLater, "a later 10x was forced into ten different heroes")
 end
 
 -- Saved data: heroes are saved by id, so a new hero needs no new key and none was added.
@@ -473,5 +534,7 @@ if #failures > 0 then
 	process.exit(1)
 end
 print(
-	`heroes: {#HeroRoster.Heroes} heroes, {#BondConfig.Bonds} bonds, {pixelSprites} pixel sprites, {checks} checks passed`
+	`heroes: {#HeroRoster.Heroes} heroes, {#BondConfig.Bonds} bonds, {pixelSprites} pixel sprites, {checks} checks passed, `
+		.. `first 10x over {firstMultiBatches}: Mythic {string.format("%.1f%%", firstMultiMythicShare * 100)}, `
+		.. `Legendary or better {string.format("%.1f%%", firstMultiHighShare * 100)}`
 )
